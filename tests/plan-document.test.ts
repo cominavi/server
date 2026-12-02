@@ -2206,7 +2206,7 @@ test("unrelated post-merge edits do not hide circle or need parent branch fronti
   }
 });
 
-test("an unsplittable 1,001-change offline frame fails before reconstruction", async (t) => {
+test("an unsplittable 1,001-change offline frame fails before reconstruction", async () => {
   const current = await documentWithCircle();
   let candidate = Automerge.clone(current, { actor: actorID });
   for (let index = 0; index < 1_001; index += 1) {
@@ -2223,16 +2223,12 @@ test("an unsplittable 1,001-change offline frame fails before reconstruction", a
       }),
     );
   }
-  const started = performance.now();
+  // These changes carry no `operation:` message, so reconstruction would
+  // reject them as invalid_plan_operation; getting the backlog code proves the
+  // limit is checked first. The wall-clock budget is in tests/perf.
   await assert.rejects(
     validatePlanMutation(current, candidate, context()),
     (error: unknown) => hasCode(error, "plan_sync_backlog_limit"),
-  );
-  const elapsed = performance.now() - started;
-  t.diagnostic(`1,001-change preflight rejection: ${elapsed.toFixed(1)}ms`);
-  assert.ok(
-    elapsed < 500,
-    `1,001-change preflight rejection took ${elapsed}ms`,
   );
 });
 
