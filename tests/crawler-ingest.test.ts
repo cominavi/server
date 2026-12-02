@@ -55,19 +55,13 @@ const validPayload = {
   ],
 };
 
-test("crawler batch accepts the collector contract and stable WCID", () => {
-  const parsed = parseCrawlerBatch(
-    new TextEncoder().encode(JSON.stringify(validPayload)),
-  );
-  assert.equal(parsed.events[0]?.circles[0]?.wcID, 10);
-  assert.equal(parsed.events[0]?.stateValue, "sold_out");
-});
-
 test("crawler event identity binds the classifier result and stable WCIDs", async () => {
   const parsed = parseCrawlerBatch(
     new TextEncoder().encode(JSON.stringify(validPayload)),
   );
   const event = parsed.events[0]!;
+  assert.equal(event.circles[0]?.wcID, 10);
+  assert.equal(event.stateValue, "sold_out");
   assert.equal(
     await expectedCrawlerEventKey(event),
     "twitterapi:2090000000000000001:inventory_sold_out:v1:2289b74a43739072f734a567011aac7ec20c78ee3f962e7f4a2889e80aa1587c",

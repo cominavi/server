@@ -129,10 +129,26 @@ test("invitation acceptance requires a ComiNavi bearer session", async () => {
   });
 });
 
-test("HTTP sync bootstrap checks membership and forwards bound authority", async () => {
-  const planID = "00000000-0000-4000-8000-000000000001";
-  const publicUserID = "0123456789abcdef0123456789abcdef";
-  const database = new SQLiteD1Database(`
+// The same membership check and bound-authority forwarding guard both sync
+// transports; only the Upgrade header and the Durable Object path differ.
+for (const transport of [
+  {
+    name: "HTTP sync bootstrap checks membership and forwards bound authority",
+    upgrade: null,
+    objectResponse: { v: 1, document: "AQID", heads: ["a".repeat(64)] },
+    internalURL: undefined,
+  },
+  {
+    name: "WebSocket sync upgrade checks membership and forwards bound authority",
+    upgrade: "websocket",
+    objectResponse: { connected: true },
+    internalURL: "https://plan-sync.internal/connect",
+  },
+] as const) {
+  test(transport.name, async () => {
+    const planID = "00000000-0000-4000-8000-000000000001";
+    const publicUserID = "0123456789abcdef0123456789abcdef";
+    const database = new SQLiteD1Database(`
     CREATE TABLE users (
       id INTEGER PRIMARY KEY,
       public_id TEXT NOT NULL UNIQUE,
@@ -179,158 +195,55 @@ test("HTTP sync bootstrap checks membership and forwards bound authority", async
       '${planID}', 1, 'owner', 1700000000, NULL, 1700000100, 1
     );
   `);
-  const secret = "api-shared-plan-test-secret-at-least-32-bytes";
-  const token = await issueCominaviJWT(
-    { subject: publicUserID, userID: 1, authVersion: 3 },
-    secret,
-  );
-  let internalRequest: Request | undefined;
-  const planSyncNamespace = {
-    idFromName(value: string) {
-      assert.equal(value, planID);
-      return value;
-    },
-    get() {
-      return {
-        fetch(input: RequestInfo | URL, init?: RequestInit) {
-          internalRequest = new Request(input, init);
-          return Response.json({
-            v: 1,
-            document: "AQID",
-            heads: ["a".repeat(64)],
-          });
-        },
-      };
-    },
-  };
-  const app = createHomepageApp(() => new Response("astro"));
-  const response = await app.fetch(
-    new Request(`https://cominavi.net/api/v2/plans/${planID}/sync`, {
-      headers: { Authorization: `Bearer ${token.token}` },
-    }),
-    {
-      COMINAVI_DB: database.binding,
-      COMINAVI_JWT_SECRET: secret,
-      COMINAVI_PLAN_SYNC: planSyncNamespace,
-    } as unknown as Cloudflare.Env,
-    executionContext,
-  );
-
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), {
-    v: 1,
-    document: "AQID",
-    heads: ["a".repeat(64)],
-  });
-  assert.equal(internalRequest?.method, "GET");
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-User-ID"), "1");
-  assert.equal(
-    internalRequest?.headers.get("X-ComiNavi-User-Public-ID"),
-    publicUserID,
-  );
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-Auth-Version"), "3");
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-Plan-ID"), planID);
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-Comiket-No"), "108");
-  assert.equal(internalRequest?.headers.get("Upgrade"), null);
-});
-
-test("WebSocket sync upgrade checks membership and forwards bound authority", async () => {
-  const planID = "00000000-0000-4000-8000-000000000001";
-  const publicUserID = "0123456789abcdef0123456789abcdef";
-  const database = new SQLiteD1Database(`
-    CREATE TABLE users (
-      id INTEGER PRIMARY KEY,
-      public_id TEXT NOT NULL UNIQUE,
-      display_name TEXT NOT NULL,
-      auth_version INTEGER NOT NULL,
-      deletion_pending_at INTEGER,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      last_authenticated_at INTEGER NOT NULL
+    const secret = "api-shared-plan-test-secret-at-least-32-bytes";
+    const token = await issueCominaviJWT(
+      { subject: publicUserID, userID: 1, authVersion: 3 },
+      secret,
     );
-    CREATE TABLE shared_plans (
-      id TEXT PRIMARY KEY,
-      comiket_no INTEGER NOT NULL,
-      name TEXT NOT NULL,
-      owner_user_id INTEGER NOT NULL REFERENCES users(id),
-      archived_at INTEGER,
-      revision INTEGER NOT NULL,
-      notification_epoch INTEGER NOT NULL,
-      last_mutation_scope TEXT,
-      last_mutation_request_id TEXT,
-      last_mutation_payload_hash TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-    CREATE TABLE shared_plan_members (
-      plan_id TEXT NOT NULL REFERENCES shared_plans(id),
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      role TEXT NOT NULL,
-      joined_at INTEGER NOT NULL,
-      revoked_at INTEGER,
-      updated_at INTEGER NOT NULL,
-      notification_epoch INTEGER NOT NULL,
-      PRIMARY KEY (plan_id, user_id)
-    );
-    INSERT INTO users VALUES (
-      1, '${publicUserID}', 'Owner', 3, NULL,
-      1700000000, 1700000000, 1700000000
-    );
-    INSERT INTO shared_plans VALUES (
-      '${planID}', 108, 'Sync Plan', 1,
-      NULL, 7, 1, NULL, NULL, NULL, 1700000000, 1700000100
-    );
-    INSERT INTO shared_plan_members VALUES (
-      '${planID}', 1, 'owner', 1700000000, NULL, 1700000100, 1
-    );
-  `);
-  const secret = "api-shared-plan-test-secret-at-least-32-bytes";
-  const token = await issueCominaviJWT(
-    { subject: publicUserID, userID: 1, authVersion: 3 },
-    secret,
-  );
-  let internalRequest: Request | undefined;
-  const planSyncNamespace = {
-    idFromName(value: string) {
-      assert.equal(value, planID);
-      return value;
-    },
-    get() {
-      return {
-        fetch(input: RequestInfo | URL, init?: RequestInit) {
-          internalRequest = new Request(input, init);
-          return Response.json({ connected: true });
-        },
-      };
-    },
-  };
-  const app = createHomepageApp(() => new Response("astro"));
-  const response = await app.fetch(
-    new Request(`https://cominavi.net/api/v2/plans/${planID}/sync`, {
-      headers: {
-        Authorization: `Bearer ${token.token}`,
-        Upgrade: "websocket",
+    let internalRequest: Request | undefined;
+    const planSyncNamespace = {
+      idFromName(value: string) {
+        assert.equal(value, planID);
+        return value;
       },
-    }),
-    {
-      COMINAVI_DB: database.binding,
-      COMINAVI_JWT_SECRET: secret,
-      COMINAVI_PLAN_SYNC: planSyncNamespace,
-    } as unknown as Cloudflare.Env,
-    executionContext,
-  );
+      get() {
+        return {
+          fetch(input: RequestInfo | URL, init?: RequestInit) {
+            internalRequest = new Request(input, init);
+            return Response.json(transport.objectResponse);
+          },
+        };
+      },
+    };
+    const app = createHomepageApp(() => new Response("astro"));
+    const response = await app.fetch(
+      new Request(`https://cominavi.net/api/v2/plans/${planID}/sync`, {
+        headers: {
+          Authorization: `Bearer ${token.token}`,
+          ...(transport.upgrade ? { Upgrade: transport.upgrade } : {}),
+        },
+      }),
+      {
+        COMINAVI_DB: database.binding,
+        COMINAVI_JWT_SECRET: secret,
+        COMINAVI_PLAN_SYNC: planSyncNamespace,
+      } as unknown as Cloudflare.Env,
+      executionContext,
+    );
 
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { connected: true });
-  assert.equal(internalRequest?.url, "https://plan-sync.internal/connect");
-  assert.equal(internalRequest?.method, "GET");
-  assert.equal(internalRequest?.headers.get("Upgrade"), "websocket");
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-User-ID"), "1");
-  assert.equal(
-    internalRequest?.headers.get("X-ComiNavi-User-Public-ID"),
-    publicUserID,
-  );
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-Auth-Version"), "3");
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-Plan-ID"), planID);
-  assert.equal(internalRequest?.headers.get("X-ComiNavi-Comiket-No"), "108");
-});
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), transport.objectResponse);
+    if (transport.internalURL)
+      assert.equal(internalRequest?.url, transport.internalURL);
+    assert.equal(internalRequest?.method, "GET");
+    assert.equal(internalRequest?.headers.get("Upgrade"), transport.upgrade);
+    assert.equal(internalRequest?.headers.get("X-ComiNavi-User-ID"), "1");
+    assert.equal(
+      internalRequest?.headers.get("X-ComiNavi-User-Public-ID"),
+      publicUserID,
+    );
+    assert.equal(internalRequest?.headers.get("X-ComiNavi-Auth-Version"), "3");
+    assert.equal(internalRequest?.headers.get("X-ComiNavi-Plan-ID"), planID);
+    assert.equal(internalRequest?.headers.get("X-ComiNavi-Comiket-No"), "108");
+  });
+}

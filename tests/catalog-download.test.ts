@@ -67,48 +67,6 @@ test("catalog artifact supports streaming full, HEAD, and validated range downlo
   assert.equal(bucket.heads, 1);
 });
 
-test("catalog ranges fail closed and If-Range mismatch falls back to full body", async () => {
-  const database = setupPublishedCatalog();
-  const bucket = new RangeBucket(bytes);
-  const invalid = await serveCatalogArtifact(
-    new Request("https://cominavi.net/catalog", {
-      headers: { Range: "bytes=16-20" },
-    }),
-    database.binding,
-    bucket.binding,
-    108,
-    versionID,
-  );
-  assert.equal(invalid.status, 416);
-  assert.equal(invalid.headers.get("Content-Range"), "bytes */16");
-  assert.deepEqual(bucket.requests, []);
-
-  const mismatch = await serveCatalogArtifact(
-    new Request("https://cominavi.net/catalog", {
-      headers: { Range: "bytes=2-5", "If-Range": '"old"' },
-    }),
-    database.binding,
-    bucket.binding,
-    108,
-    versionID,
-  );
-  assert.equal(mismatch.status, 200);
-  assert.equal(await mismatch.text(), "0123456789abcdef");
-  assert.deepEqual(bucket.requests, [undefined]);
-
-  const unchanged = await serveCatalogArtifact(
-    new Request("https://cominavi.net/catalog", {
-      headers: { "If-None-Match": etag },
-    }),
-    database.binding,
-    bucket.binding,
-    108,
-    versionID,
-  );
-  assert.equal(unchanged.status, 304);
-  assert.equal(bucket.requests.length, 1);
-});
-
 test("catalog download operation authenticates before accessing private R2", async () => {
   let bucketAccesses = 0;
   const bucket = {

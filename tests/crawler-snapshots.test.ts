@@ -187,72 +187,62 @@ test("snapshot publication accepts media-less attendance, mixed-case handles, an
   );
 });
 
-test("empty append log snapshot does not consume the first realtime cursor", async () => {
-  const database = setup();
-  seedCatalog(database);
-  const bucket = new MemoryBucket();
-  const publication = await fixturePublication();
-  const published = await publishCrawlerSnapshot(
-    database.binding,
-    bucket.binding,
-    auth(publication, "snapshot:c108:g1:empty-watermark"),
-  );
-  assert.equal(published.publicationCursor, 0);
+// The publication cursor is the append-log watermark at publish time: 0 for an
+// empty log, and it keeps a retired (deleted) append sequence. Either way the
+// first post-publication event is delivered after it.
+for (const scenario of [
+  {
+    name: "empty append log snapshot does not consume the first realtime cursor",
+    retireFirstEvent: false,
+    idempotencyKey: "snapshot:c108:g1:empty-watermark",
+    publicationCursor: 0,
+  },
+  {
+    name: "snapshot watermark retains a deleted append sequence",
+    retireFirstEvent: true,
+    idempotencyKey: "snapshot:c108:g1:retired-watermark",
+    publicationCursor: 1,
+  },
+]) {
+  test(scenario.name, async () => {
+    const database = setup();
+    seedCatalog(database);
+    if (scenario.retireFirstEvent) seedAndRetireFirstRealtimeEvent(database);
+    const bucket = new MemoryBucket();
+    const publication = await fixturePublication();
+    const published = await publishCrawlerSnapshot(
+      database.binding,
+      bucket.binding,
+      auth(publication, scenario.idempotencyKey),
+    );
+    assert.equal(published.publicationCursor, scenario.publicationCursor);
 
-  seedFirstPostPublicationPresence(database);
-  const app = createHomepageApp(() => new Response("astro"));
-  const response = await app.fetch(
-    new Request(
-      `https://cominavi.net/api/v2/events/108/updates?afterCursor=0&publicationRevision=${published.revision}`,
-    ),
-    environment(database, bucket),
-    executionContext,
-  );
-  assert.equal(response.status, 200);
-  const body = await response.json<{
-    resetRequired: boolean;
-    updates: Array<{ cursor: number; eventKey: string }>;
-  }>();
-  assert.equal(body.resetRequired, false);
-  assert.deepEqual(
-    body.updates.map(({ cursor, eventKey }) => ({ cursor, eventKey })),
-    [{ cursor: 1, eventKey: "state:presence:first-after-publication" }],
-  );
-});
-
-test("snapshot watermark retains a deleted append sequence", async () => {
-  const database = setup();
-  seedCatalog(database);
-  seedAndRetireFirstRealtimeEvent(database);
-  const bucket = new MemoryBucket();
-  const publication = await fixturePublication();
-  const published = await publishCrawlerSnapshot(
-    database.binding,
-    bucket.binding,
-    auth(publication, "snapshot:c108:g1:retired-watermark"),
-  );
-  assert.equal(published.publicationCursor, 1);
-
-  seedFirstPostPublicationPresence(database);
-  const app = createHomepageApp(() => new Response("astro"));
-  const response = await app.fetch(
-    new Request(
-      `https://cominavi.net/api/v2/events/108/updates?afterCursor=1&publicationRevision=${published.revision}`,
-    ),
-    environment(database, bucket),
-    executionContext,
-  );
-  assert.equal(response.status, 200);
-  const body = await response.json<{
-    resetRequired: boolean;
-    updates: Array<{ cursor: number; eventKey: string }>;
-  }>();
-  assert.equal(body.resetRequired, false);
-  assert.deepEqual(
-    body.updates.map(({ cursor, eventKey }) => ({ cursor, eventKey })),
-    [{ cursor: 2, eventKey: "state:presence:first-after-publication" }],
-  );
-});
+    seedFirstPostPublicationPresence(database);
+    const app = createHomepageApp(() => new Response("astro"));
+    const response = await app.fetch(
+      new Request(
+        `https://cominavi.net/api/v2/events/108/updates?afterCursor=${scenario.publicationCursor}&publicationRevision=${published.revision}`,
+      ),
+      environment(database, bucket),
+      executionContext,
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json<{
+      resetRequired: boolean;
+      updates: Array<{ cursor: number; eventKey: string }>;
+    }>();
+    assert.equal(body.resetRequired, false);
+    assert.deepEqual(
+      body.updates.map(({ cursor, eventKey }) => ({ cursor, eventKey })),
+      [
+        {
+          cursor: scenario.publicationCursor + 1,
+          eventKey: "state:presence:first-after-publication",
+        },
+      ],
+    );
+  });
+}
 
 test("reset baseline projects a multi-target state event to its current heads", async () => {
   const database = setup();

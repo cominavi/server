@@ -612,20 +612,13 @@ test("abandoned staged Apple authority is retried and erased only after revocati
   );
 });
 
+// Operation IDs and `security: []` for both Apple operations are asserted in
+// api-auth-openapi.test.ts; the AASA paths are asserted on the served JSON in
+// api-contract-fixtures.test.ts ("AASA is direct JSON ...").
 test("Apple operations remain special-entry only and AASA includes the deliberate path", async () => {
   const document = await generateOpenAPIDocument();
-  const entryGrant = document.paths?.["/api/v2/auth/apple/entry-grant"]?.post;
   const authentication = document.paths?.["/api/v2/auth/apple"]?.post;
-  assert.equal(entryGrant?.operationId, "issueAppleAuthenticationEntryGrant");
-  assert.deepEqual(entryGrant?.security, []);
-  assert.equal(authentication?.operationId, "authenticateWithApple");
-  assert.deepEqual(authentication?.security, []);
   assert.ok(authentication?.requestBody);
-  const association = readFileSync(
-    "src/pages/.well-known/apple-app-site-association.ts",
-    "utf8",
-  );
-  assert.ok(association.includes('"/auth/apple"'));
   assert.ok(
     readFileSync("src/pages/auth/apple.ts", "utf8").includes("no-store"),
   );
