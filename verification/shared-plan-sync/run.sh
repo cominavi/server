@@ -87,32 +87,36 @@ fi
 
 # --- runs -------------------------------------------------------------------
 # name | constants | invariant | expected
-#   constants: Edits,MembershipChanges,Replicas,ServerBindsReplicaAtBootstrap,Break
+#   constants: MaxEdits,MaxMembershipChanges,MaxReplicas,
+#              ServerBindsReplicaAtBootstrap,AssumeRegisteredReplica,Break
 #   expected:  pass, or violated (the invariant must fail), or
 #              finding (violated, and it is a known bug in the current code)
 RUNS="
-code/revoked-edits                  |4,5,4,FALSE,none                |RevokedEditsNeverAdmitted |finding
-code/generation-binding             |4,5,4,FALSE,none                |ReplicaGenerationBinding  |finding
-revoke-only/revoked-edits           |4,1,3,FALSE,none                |RevokedEditsNeverAdmitted |pass
-revoke-only/generation-binding      |4,1,3,FALSE,none                |ReplicaGenerationBinding  |pass
-revoke-only/reachable               |4,1,3,FALSE,none                |NoEditEverAdmitted        |violated
-revoke-only+break-frame/edits       |4,1,3,FALSE,no_frame_membership |RevokedEditsNeverAdmitted |violated
-revoke-only+break-frame/generation  |4,1,3,FALSE,no_frame_membership |ReplicaGenerationBinding  |violated
-hypothetical-fix/revoked-edits      |4,5,4,TRUE,none                 |RevokedEditsNeverAdmitted |pass
-hypothetical-fix/generation-binding |4,5,4,TRUE,none                 |ReplicaGenerationBinding  |pass
-hypothetical-fix/reachable          |4,5,4,TRUE,none                 |NoEditEverAdmitted        |violated
-fix+break-epoch/edits               |4,5,4,TRUE,no_epoch_check       |RevokedEditsNeverAdmitted |violated
-fix+break-epoch/generation          |4,5,4,TRUE,no_epoch_check       |ReplicaGenerationBinding  |violated
+code/revoked-edits                     |4,5,4,FALSE,FALSE,none                |RevokedEditsNeverAdmitted |finding
+code/generation-binding                |4,5,4,FALSE,FALSE,none                |ReplicaGenerationBinding  |finding
+code-registered/revoked-edits          |4,5,4,FALSE,TRUE,none                 |RevokedEditsNeverAdmitted |pass
+code-registered/generation-binding     |4,5,4,FALSE,TRUE,none                 |ReplicaGenerationBinding  |pass
+code-registered/reachable              |4,5,4,FALSE,TRUE,none                 |NoEditEverAdmitted        |violated
+code-registered+break-epoch/edits      |4,5,4,FALSE,TRUE,no_epoch_check       |RevokedEditsNeverAdmitted |violated
+code-registered+break-epoch/generation |4,5,4,FALSE,TRUE,no_epoch_check       |ReplicaGenerationBinding  |violated
+revoke-only/revoked-edits              |4,1,3,FALSE,FALSE,none                |RevokedEditsNeverAdmitted |pass
+revoke-only/generation-binding         |4,1,3,FALSE,FALSE,none                |ReplicaGenerationBinding  |pass
+revoke-only/reachable                  |4,1,3,FALSE,FALSE,none                |NoEditEverAdmitted        |violated
+revoke-only+break-frame/edits          |4,1,3,FALSE,FALSE,no_frame_membership |RevokedEditsNeverAdmitted |violated
+revoke-only+break-frame/generation     |4,1,3,FALSE,FALSE,no_frame_membership |ReplicaGenerationBinding  |violated
+hypothetical-fix/revoked-edits         |4,5,4,TRUE,FALSE,none                 |RevokedEditsNeverAdmitted |pass
+hypothetical-fix/generation-binding    |4,5,4,TRUE,FALSE,none                 |ReplicaGenerationBinding  |pass
+hypothetical-fix/reachable             |4,5,4,TRUE,FALSE,none                 |NoEditEverAdmitted        |violated
 "
 
 trim() { printf '%s' "$1" | sed 's/^ *//;s/ *$//'; }
 start=$(date +%s)
 failures=0
-printf '%-36s %-26s %-9s %-9s %s\n' RUN INVARIANT EXPECTED RESULT MATCH
+printf '%-39s %-26s %-9s %-9s %s\n' RUN INVARIANT EXPECTED RESULT MATCH
 while IFS='|' read -r name consts inv expect; do
   name="$(trim "$name")"; [ -z "$name" ] && continue
   consts="$(trim "$consts")"; inv="$(trim "$inv")"; expect="$(trim "$expect")"
-  IFS=',' read -r edits changes replicas bind brk <<EOF
+  IFS=',' read -r edits changes replicas bind assume brk <<EOF
 $consts
 EOF
   dir="$out/$name"
@@ -125,6 +129,7 @@ CONSTANTS
   MaxMembershipChanges = $changes
   MaxReplicas = $replicas
   ServerBindsReplicaAtBootstrap = $bind
+  AssumeRegisteredReplica = $assume
   Break = "$brk"
 INVARIANT TypeOK
 INVARIANT $inv
@@ -142,7 +147,7 @@ EOF
     *) want="$expect" ;;
   esac
   if [ "$result" = "$want" ]; then match=ok; else match=MISMATCH; failures=$((failures + 1)); fi
-  printf '%-36s %-26s %-9s %-9s %s\n' "$name" "$inv" "$expect" "$result" "$match"
+  printf '%-39s %-26s %-9s %-9s %s\n' "$name" "$inv" "$expect" "$result" "$match"
   if [ "$match" != ok ] || [ "$expect" = finding ]; then echo "    log: $log"; fi
 done <<EOF
 $RUNS

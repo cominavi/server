@@ -109,8 +109,7 @@ accepts a change by the old actor (a scratch test using the
 
 The run `hypothetical-fix/*` sets `ServerBindsReplicaAtBootstrap = TRUE`: the
 server records the replica's generation before the device can edit. Both
-invariants then hold, and removing the epoch check breaks them again
-(`fix+break-epoch/*`). That is one fix shape, not a decision. With it, an old
+invariants then hold. That is one fix shape, not a decision. With it, an old
 replica after a missed revoke and reinstate gets `unregistered_plan_actor`,
 so iOS would need a rebuild path for that error as well.
 
@@ -128,13 +127,17 @@ About 20 seconds. It writes each run's config and `tlc.out` under OUT_DIR
 `RESULT:`. Exit 0 means every run matched its expectation. Exit 1 means a
 mismatch. Exit 2 means the tool could not run.
 
-| Run                         | Configuration                                             | Expected                      |
-| --------------------------- | --------------------------------------------------------- | ----------------------------- |
-| `code/*`                    | current code, revoke and reinstate                        | `finding` (F1)                |
-| `revoke-only/*`             | current code, the owner only removes                      | `pass`; `reachable` must fail |
-| `revoke-only+break-frame/*` | no `hasAuthority` and no revoked filter on the frame path | must fail                     |
-| `hypothetical-fix/*`        | replica generation bound at bootstrap (not in code)       | `pass`; `reachable` must fail |
-| `fix+break-epoch/*`         | the fix, without the `membership_epoch` comparison        | must fail                     |
+| Run                             | Configuration                                                                                                                                   | Expected                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `code/*`                        | current code, revoke and reinstate                                                                                                              | `finding` (F1)                |
+| `code-registered/*`             | current code; the owner changes membership only while the device's replica has an `actor_registry` row (`AssumeRegisteredReplica`, excludes F1) | `pass`; `reachable` must fail |
+| `code-registered+break-epoch/*` | as above, without the `membership_epoch` comparison in `preparePlanActorAuthorities`                                                            | must fail                     |
+| `revoke-only/*`                 | current code, the owner only removes                                                                                                            | `pass`; `reachable` must fail |
+| `revoke-only+break-frame/*`     | as above, without `hasAuthority` and the revoked filter on the frame path                                                                       | must fail                     |
+| `hypothetical-fix/*`            | replica generation bound at bootstrap (not in the code)                                                                                         | `pass`; `reachable` must fail |
+
+Because `code/*` already fails on F1, a new break of the current code shows
+up in `code-registered/*` or `revoke-only/*`, not in `code/*`.
 
 Read every TLC result with the pstack `/statechart` skill. Give it
 `MembershipFence.tla`, the config of the run (OUT_DIR/RUN/MembershipFence.cfg,
@@ -200,6 +203,7 @@ For drift across many commits that skipped this skill, use the pstack
 - One plan, one editor member, one iPhone of that member, the owner as the
   environment. Up to 4 edits, 5 membership changes (revoke, reinstate, revoke,
   reinstate, revoke), 4 replicas. `revoke-only` uses 1 change and 3 replicas.
+  The largest run has about 82,000 distinct states.
 - The iPhone is the honest iOS app. A client that forges frames is out of
   scope.
 - Automerge sync is abstract: a frame carries exactly the local edits the
