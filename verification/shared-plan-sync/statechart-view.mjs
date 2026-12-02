@@ -57,7 +57,7 @@ export const step = (action, from, to) => {
       return "the iPhone sends its edits";
     case "ServerChecksFrameAuthority":
       return to.pc === "idle"
-        ? "the server rejects the frame: no access"
+        ? "the server rejects the frame: no access in this generation"
         : "the server sees access";
     case "ServerTakesAuthoritySnapshot":
       return to.pc === "idle"
