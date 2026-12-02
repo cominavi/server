@@ -12,6 +12,7 @@ import {
 import {
   hasPlanSyncAuthority,
   loadPlanSyncAuthoritySnapshot,
+  loadPlanSyncMembershipEpoch,
   type PlanSyncAuthoritySnapshot,
 } from "./plan-sync-authority";
 import { sendPlanSyncFrameIfAuthorized } from "./plan-sync-send-gate";
@@ -241,7 +242,12 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
       }
 
       const authority = parseAuthorityHeaders(request);
-      if (!(await this.hasAuthority(authority, false))) {
+      const membershipEpoch = await loadPlanSyncMembershipEpoch(
+        this.env.COMINAVI_DB,
+        authority,
+        false,
+      );
+      if (membershipEpoch === null) {
         return Response.json({ error: "plan_not_found" }, { status: 404 });
       }
       const document = this.loadOrCreateDocument(
@@ -285,6 +291,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         userPublicID: authority.userPublicID,
         planID: authority.planID,
         authVersion: authority.authVersion,
+        membershipEpoch,
       };
       server.serializeAttachment(attachment);
       this.ctx.acceptWebSocket(server);
@@ -333,7 +340,12 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           return this.closeProtocol(socket, "invalid_sync_frame");
         }
         const attachment = attachmentFor(socket);
-        if (!attachment || !(await this.hasAuthority(attachment, true))) {
+        // A session from before membership generations were recorded: end it
+        // without an error frame so the client reconnects with a new hello.
+        if (!attachment) return socket.close(4400, "sync_session_stale");
+        // Also ends a session whose member was revoked and reinstated since
+        // its hello (attachment.membershipEpoch is no longer current).
+        if (!(await this.hasAuthority(attachment, true))) {
           return this.closeProtocol(socket, "membership_revoked", 4403);
         }
         const envelope = parseSyncEnvelope(message, attachment);
@@ -1093,6 +1105,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
       userPublicID: string;
       planID: string;
       authVersion: number;
+      membershipEpoch?: number;
     },
     requireActivePlan: boolean,
   ): Promise<boolean> {
@@ -1168,7 +1181,9 @@ function parseAuthorityHeaders(request: Request): {
 
 function attachmentFor(socket: WebSocket): SocketAttachment | null {
   const value: unknown = socket.deserializeAttachment();
-  return isRecord(value) && value.v === 1
+  return isRecord(value) &&
+    value.v === 1 &&
+    Number.isSafeInteger(value.membershipEpoch)
     ? (value as unknown as SocketAttachment)
     : null;
 }

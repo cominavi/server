@@ -27,7 +27,13 @@ export function preparePlanActorAuthorities(
       member.userPublicID === attachment.userPublicID &&
       member.authVersion === attachment.authVersion,
   );
-  if (!frameMember) throw unregisteredActor();
+  // The frame belongs to the session's membership generation. A content
+  // frame is never admitted under a later generation (revoke + reinstate).
+  if (
+    !frameMember ||
+    frameMember.notificationEpoch !== attachment.membershipEpoch
+  )
+    throw unregisteredActor();
   const existingActor = rows.find((row) => row.actor_id === actorID);
   const existingReplica = rows.find(
     (row) => row.user_id === attachment.userID && row.replica_id === replicaID,

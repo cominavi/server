@@ -635,6 +635,7 @@ test("revocation generation rejects an offline old actor after reinstatement and
     userID: 1,
     userPublicID: oldActor.userPublicID,
     authVersion: 1,
+    membershipEpoch: 3,
   };
   const snapshot = {
     membershipEpoch: 4,
@@ -738,6 +739,43 @@ test("revocation generation rejects an offline old actor after reinstatement and
     membershipEpoch: snapshot.membershipEpoch,
   });
   assert.equal(accepted.operations[0]!.actorID, freshActorID);
+});
+
+test("a content frame of a session from an older membership generation is rejected", () => {
+  const attachment = {
+    v: 1 as const,
+    planID: "11111111-1111-4111-8111-111111111111",
+    sessionID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    userID: 1,
+    userPublicID: "00000000000000000000000000000001",
+    authVersion: 1,
+    membershipEpoch: 3,
+  };
+  const replicaID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const actorID = "dddddddddddddddddddddddddddddddd";
+  // A content frame of a session from an older generation.
+  assert.throws(
+    () =>
+      preparePlanActorAuthorities(
+        { ...attachment, membershipEpoch: 1 },
+        replicaID,
+        actorID,
+        {
+          membershipEpoch: 4,
+          planNotificationEpoch: 1,
+          members: [
+            {
+              userID: 1,
+              userPublicID: attachment.userPublicID,
+              authVersion: 1,
+              notificationEpoch: 3,
+            },
+          ],
+        },
+        [],
+      ),
+    (error: unknown) => hasCode(error, "unregistered_plan_actor"),
+  );
 });
 
 test("a close queued during suspended frame work purges the completed session receipt", async () => {
@@ -1056,7 +1094,9 @@ test("the live socket queues hello behind the HTTP 101 response", () => {
     "return new Response(null, { status: 101, webSocket: client })",
     deferredSend,
   );
-  assert.ok(hello > 0 && deferredSend > hello && upgradeResponse > deferredSend);
+  assert.ok(
+    hello > 0 && deferredSend > hello && upgradeResponse > deferredSend,
+  );
   assert.equal(
     source.includes("await this.sendIfAuthorized(server, attachment, hello)"),
     false,

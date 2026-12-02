@@ -651,6 +651,24 @@ test("replayed member revocation does not fence an explicitly reinstated member"
     ),
     [{ notification_epoch: 3 }],
   );
+  // A sync session opened in the first generation stays fenced after the
+  // reinstatement: its membership generation ended.
+  assert.equal(
+    await hasPlanSyncAuthority(
+      database.binding,
+      { ...socketAuthority, membershipEpoch: 1 },
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    await hasPlanSyncAuthority(
+      database.binding,
+      { ...socketAuthority, membershipEpoch: 3 },
+      true,
+    ),
+    true,
+  );
   const replay = await setPlanMemberRevoked(
     database.binding,
     owner,
