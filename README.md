@@ -202,6 +202,9 @@ Miniflare state under `.wrangler/`; never pass `--remote` for this.
 | `pnpm preview`           | Preview the production build locally                       |
 | `pnpm deploy`            | Build and deploy to Cloudflare Workers                     |
 
+`verification/shared-plan-sync/run.sh` model-checks the Shared Plan membership
+fence with TLA+. Agents: see `.claude/skills/verify-shared-plan-sync/SKILL.md`.
+
 ## Deployment
 
 GitHub Actions deploys production after every push to `main`, with a manual
