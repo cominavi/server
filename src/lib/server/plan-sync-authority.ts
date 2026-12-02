@@ -18,13 +18,42 @@ export interface PlanSyncAuthoritySnapshot {
   members: PlanSyncMemberAuthority[];
 }
 
+/**
+ * Returns true while the member may use the plan. When `membershipEpoch` is
+ * given (a live sync session), the member must also still be in that
+ * membership generation: a revoke followed by a reinstate ends the session.
+ */
 export async function hasPlanSyncAuthority(
+  database: D1Database,
+  authority: PlanSyncAuthority & { membershipEpoch?: number },
+  requireActivePlan: boolean,
+): Promise<boolean> {
+  const epoch = await loadPlanSyncMembershipEpoch(
+    database,
+    authority,
+    requireActivePlan,
+  );
+  return (
+    epoch !== null &&
+    (authority.membershipEpoch === undefined ||
+      authority.membershipEpoch === epoch)
+  );
+}
+
+/**
+ * The member's current `notification_epoch` (membership generation), or null
+ * when the member has no access to the plan.
+ */
+export async function loadPlanSyncMembershipEpoch(
   database: D1Database,
   authority: PlanSyncAuthority,
   requireActivePlan: boolean,
-): Promise<boolean> {
+): Promise<number | null> {
   const row = await createDatabase(database)
-    .select({ archivedAt: sharedPlans.archivedAt })
+    .select({
+      archivedAt: sharedPlans.archivedAt,
+      notificationEpoch: sharedPlanMembers.notificationEpoch,
+    })
     .from(users)
     .innerJoin(sharedPlanMembers, eq(sharedPlanMembers.userID, users.id))
     .innerJoin(sharedPlans, eq(sharedPlans.id, sharedPlanMembers.planID))
@@ -39,7 +68,8 @@ export async function hasPlanSyncAuthority(
       ),
     )
     .get();
-  return Boolean(row && (!requireActivePlan || row.archivedAt === null));
+  if (!row || (requireActivePlan && row.archivedAt !== null)) return null;
+  return row.notificationEpoch;
 }
 
 export async function loadPlanSyncAuthoritySnapshot(
