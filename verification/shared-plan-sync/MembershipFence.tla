@@ -4,7 +4,8 @@
 (*                                                                         *)
 (* Property. An edit reaches the server's canonical plan document only if  *)
 (* it was authored while its member was active, and only under the        *)
-(* membership generation that the authoring replica was created in.        *)
+(* membership generation whose hello gave the replica the authority that   *)
+(* the edit was made under.                                                *)
 (*                                                                         *)
 (* Harm when it breaks. Edits that a removed member makes while removed    *)
 (* become part of everyone's plan and fan out as notifications, which      *)
@@ -23,29 +24,36 @@ CONSTANTS
     MaxEdits,              \* edits the device may author in one behavior
     MaxMembershipChanges,  \* owner revoke + reinstate actions in one behavior
     MaxReplicas,           \* replicas the device may create (bootstrap + rebuilds)
-    ServerBindsReplicaAtBootstrap,
-        \* FALSE models the current code. TRUE is a HYPOTHETICAL fix (not in
-        \* the code): the server records the replica's generation when it
-        \* serves the bootstrap, so actor_registry has a row before any edit.
-    AssumeRegisteredReplica,
-        \* Environment assumption, not code. TRUE: the owner removes or
-        \* reinstates the member only while the device's current replica has
-        \* an actor_registry row. It excludes finding F1, so the remaining
-        \* guards of the current code are checked with reinstatement.
+    AssumeNoReconnectBeforeRow,
+        \* Environment assumption, not code. TRUE: a replica that got
+        \* authority from a hello connects again only after actor_registry
+        \* has a row for it. It excludes finding F1 offline, so the other
+        \* guards are checked with revoke and reinstate.
     Break
-        \* "none" models the code. Any other value removes one guard, to
-        \* show that the invariants can fail (see the SKILL.md run table).
+        \* "none" models the code. Any other value removes a guard, to show
+        \* that the invariants can fail (see the SKILL.md run table).
+        \* "no_session_generation" is the code before the session fence.
 
-Breaks == {"none", "no_frame_membership", "no_epoch_check"}
+Breaks == {"none", "no_frame_membership", "no_epoch_check",
+           "no_session_generation"}
 ASSUME Break \in Breaks
-ASSUME ServerBindsReplicaAtBootstrap \in BOOLEAN
-ASSUME AssumeRegisteredReplica \in BOOLEAN
+ASSUME AssumeNoReconnectBeforeRow \in BOOLEAN
 ASSUME MaxEdits \in Nat /\ MaxMembershipChanges \in Nat /\ MaxReplicas \in Nat
+
+\* The guards of the code. Each Break value turns some of them off.
+\* D1 membership reads in the frame path: hasAuthority and the authority
+\* snapshot (with the comparisons against frameMember.notificationEpoch).
+ChecksD1Membership == Break # "no_frame_membership"
+\* SocketAttachment.membershipEpoch: the session's generation is compared
+\* with the member's current notification_epoch.
+ChecksSessionGeneration == Break # "no_session_generation"
+\* actor_registry.membership_epoch is compared with the generation.
+ChecksStoredEpoch == Break # "no_epoch_check"
 
 Edits == 1..MaxEdits
 Replicas == 1..MaxReplicas
 NoReplica == 0
-NoFrame == [edits |-> {}, replica |-> NoReplica]
+NoFrame == [edits |-> {}, replica |-> NoReplica, sess |-> 0]
 Issues == {"none", "revoked", "unavailable"}
 
 VARIABLES
@@ -59,9 +67,11 @@ VARIABLES
     registry,           \* actor_registry.membership_epoch per replica, 0 = no row
     \* --- the one WebSocket between the device and the Durable Object
     conn,               \* "connected" | "offline"
+    sessGen,            \* SocketAttachment.membershipEpoch of that socket
     \* --- PlanSyncObject.webSocketMessage for the one frame it handles
     pc,                 \* "idle" | "received" | "snapshot" | "confirm"
-    frame,              \* [edits, replica] that the frame carries
+    frame,              \* [edits, replica, sess] that the frame carries; sess
+                        \* is the attachment of the socket it came on
     snapGen,            \* notificationEpoch in the first authority snapshot
     attempt,            \* validateCandidateForAuthority loop counter (0..2)
     \* --- iOS device (ios/ComiNavi/Features/SharedPlans)
@@ -74,16 +84,18 @@ VARIABLES
     nextEdit,
     \* --- ghost history, not in the code: facts that the invariants read
     authoredActive,     \* edit -> D1 said the member was active at authoring
-    editReplica,        \* edit -> replica that authored it
-    replicaGen,         \* replica -> notification_epoch when it was bootstrapped
-    admittedGen         \* edit -> generation of the authority read that admitted it
+    authGen,            \* notification_epoch at the hello that gave the
+                        \* current replica its authority, 0 = none
+    editGen,            \* edit -> authGen when it was authored
+    admittedGen         \* edit -> generation the server admitted it under
 
 d1Vars     == <<memberActive, memberGen, membershipChanges, fenceDue>>
 storeVars  == <<serverDoc, registry>>
+connVars   == <<conn, sessGen>>
 frameVars  == <<pc, frame, snapGen, attempt>>
 deviceVars == <<replica, replicasUsed, authority, issue, localEdits, nextEdit>>
-ghostVars  == <<authoredActive, editReplica, replicaGen, admittedGen>>
-vars == <<d1Vars, storeVars, conn, frameVars, deviceVars, ghostVars>>
+ghostVars  == <<authoredActive, authGen, editGen, admittedGen>>
+vars == <<d1Vars, storeVars, connVars, frameVars, deviceVars, ghostVars>>
 
 TypeOK ==
     /\ memberActive \in BOOLEAN
@@ -92,17 +104,19 @@ TypeOK ==
     /\ serverDoc \subseteq Edits
     /\ registry \in [Replicas -> Nat]
     /\ conn \in {"connected", "offline"}
+    /\ sessGen \in Nat
     /\ pc \in {"idle", "received", "snapshot", "confirm"}
     /\ frame.edits \subseteq Edits
     /\ frame.replica \in Replicas \cup {NoReplica}
+    /\ frame.sess \in Nat
     /\ attempt \in 0..2
     /\ replica \in Replicas \cup {NoReplica}
     /\ authority \in BOOLEAN
     /\ issue \in Issues
     /\ localEdits \subseteq Edits
     /\ authoredActive \in [Edits -> BOOLEAN]
-    /\ editReplica \in [Edits -> Replicas \cup {NoReplica}]
-    /\ replicaGen \in [Replicas -> Nat]
+    /\ authGen \in Nat
+    /\ editGen \in [Edits -> Nat]
     /\ admittedGen \in [Edits -> Nat]
 
 Init ==
@@ -113,6 +127,7 @@ Init ==
     /\ serverDoc = {}
     /\ registry = [r \in Replicas |-> 0]
     /\ conn = "offline"
+    /\ sessGen = 0
     /\ pc = "idle"
     /\ frame = NoFrame
     /\ snapGen = 0
@@ -124,18 +139,12 @@ Init ==
     /\ localEdits = {}
     /\ nextEdit = 1
     /\ authoredActive = [e \in Edits |-> TRUE]
-    /\ editReplica = [e \in Edits |-> NoReplica]
-    /\ replicaGen = [r \in Replicas |-> 0]
+    /\ authGen = 0
+    /\ editGen = [e \in Edits |-> 0]
     /\ admittedGen = [e \in Edits |-> 0]
 
 -----------------------------------------------------------------------------
 (* Owner and D1                                                            *)
-
-\* The environment assumption AssumeRegisteredReplica (see CONSTANTS).
-OwnerMayChangeMembership ==
-    IF AssumeRegisteredReplica /\ replica # NoReplica
-      THEN registry[replica] # 0
-      ELSE TRUE
 
 \* src/lib/server/shared-plans.ts setPlanMemberRevoked(..., revoked = true),
 \* called by revokeSharedPlanMember (src/api/routers/plans-control.ts). One D1
@@ -144,25 +153,27 @@ OwnerMayChangeMembership ==
 OwnerRevokesMember ==
     /\ memberActive
     /\ membershipChanges < MaxMembershipChanges
-    /\ OwnerMayChangeMembership
     /\ memberActive' = FALSE
     /\ memberGen' = memberGen + 1
     /\ membershipChanges' = membershipChanges + 1
     /\ fenceDue' = TRUE
-    /\ UNCHANGED <<storeVars, conn, frameVars, deviceVars, ghostVars>>
+    /\ UNCHANGED <<storeVars, connVars, frameVars, deviceVars, ghostVars>>
 
 \* PlanSyncObject.fetch "/fence-member" (src/api/shared-plans.ts
 \* fencePlanMember). It runs inside runSerialized, so it never interleaves
 \* with webSocketMessage: pc = "idle". It closes the member's sockets that fail
-\* hasAuthority. iOS sees the close as a lost connection
-\* (SharedPlanWebSocketTransport didCloseWith -> networkConnectionLost).
+\* hasAuthority (src/lib/server/plan-sync-authority.ts hasPlanSyncAuthority:
+\* active member, and still in the session's generation). iOS sees the close
+\* as a lost connection (SharedPlanWebSocketTransport didCloseWith ->
+\* networkConnectionLost).
 WorkerFencesMember ==
     /\ fenceDue
     /\ pc = "idle"
     /\ fenceDue' = FALSE
-    /\ conn' = IF memberActive THEN conn ELSE "offline"
+    /\ conn' = IF memberActive /\ (~ChecksSessionGeneration \/ memberGen = sessGen)
+                 THEN conn ELSE "offline"
     /\ UNCHANGED <<memberActive, memberGen, membershipChanges, storeVars,
-                   frameVars, deviceVars, ghostVars>>
+                   sessGen, frameVars, deviceVars, ghostVars>>
 
 \* setPlanMemberRevoked(..., revoked = false), called by
 \* reinstateSharedPlanMember: one D1 batch clears revoked_at and sets
@@ -170,27 +181,25 @@ WorkerFencesMember ==
 OwnerReinstatesMember ==
     /\ ~memberActive
     /\ membershipChanges < MaxMembershipChanges
-    /\ OwnerMayChangeMembership
     /\ memberActive' = TRUE
     /\ memberGen' = memberGen + 1
     /\ membershipChanges' = membershipChanges + 1
-    /\ UNCHANGED <<fenceDue, storeVars, conn, frameVars, deviceVars, ghostVars>>
+    /\ UNCHANGED <<fenceDue, storeVars, connVars, frameVars, deviceVars,
+                   ghostVars>>
 
 -----------------------------------------------------------------------------
 (* iOS device                                                              *)
 
 \* A new local document with replica r. The bootstrap snapshot comes from
 \* GET /api/v2/plans/{id}/sync: loadPlanSyncSnapshot (assertPlanMember) ->
-\* PlanSyncObject.fetch "/snapshot" (hasAuthority). The current code records
-\* nothing about r on the server here. offlineMutationAuthority starts FALSE.
+\* PlanSyncObject.fetch "/snapshot" (hasAuthority). It records nothing about
+\* r on the server and grants no authority: offlineMutationAuthority starts
+\* FALSE.
 NewReplica(r) ==
     /\ replica' = r
     /\ replicasUsed' = r
-    /\ replicaGen' = [replicaGen EXCEPT ![r] = memberGen]
-    /\ registry' = IF ServerBindsReplicaAtBootstrap
-                     THEN [registry EXCEPT ![r] = memberGen]
-                     ELSE registry
     /\ authority' = FALSE
+    /\ authGen' = 0
     /\ issue' = "none"
     /\ localEdits' = {}
 
@@ -201,8 +210,8 @@ DeviceBootstraps ==
     /\ replicasUsed < MaxReplicas
     /\ memberActive
     /\ NewReplica(replicasUsed + 1)
-    /\ UNCHANGED <<d1Vars, serverDoc, conn, frameVars, nextEdit,
-                   authoredActive, editReplica, admittedGen>>
+    /\ UNCHANGED <<d1Vars, storeVars, connVars, frameVars, nextEdit,
+                   authoredActive, editGen, admittedGen>>
 
 \* SharedPlanStore.refresh(): the plan is listed again and the stored
 \* syncIssue is .membershipRevoked, so it fetches a new bootstrap with
@@ -214,8 +223,8 @@ DeviceRebuildsAfterReinstatement ==
     /\ memberActive
     /\ replicasUsed < MaxReplicas
     /\ NewReplica(replicasUsed + 1)
-    /\ UNCHANGED <<d1Vars, serverDoc, conn, frameVars, nextEdit,
-                   authoredActive, editReplica, admittedGen>>
+    /\ UNCHANGED <<d1Vars, storeVars, connVars, frameVars, nextEdit,
+                   authoredActive, editGen, admittedGen>>
 
 \* The device learns of the removal: SharedPlanStore.refresh() does not find
 \* the plan (removedPlanIDs -> .membershipRevoked, coordinator.stop()). A
@@ -226,23 +235,29 @@ DeviceSeesRemoval ==
     /\ ~memberActive
     /\ issue' = "revoked"
     /\ conn' = "offline"
-    /\ UNCHANGED <<d1Vars, storeVars, frameVars, replica, replicasUsed,
-                   authority, localEdits, nextEdit, ghostVars>>
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, frameVars, replica,
+                   replicasUsed, authority, localEdits, nextEdit, ghostVars>>
 
 \* SharedPlanSyncCoordinator connects: src/api/app.ts upgrade route
-\* (assertPlanMember) -> PlanSyncObject.fetch "/connect" (hasAuthority,
-\* sync_sessions row) -> hello via sendIfAuthorized with
-\* mutationsEnabled = true -> SharedPlanStore.updateSyncStatus persists
-\* offlineMutationAuthority = true. No replica or actor is sent or recorded.
+\* (assertPlanMember) -> PlanSyncObject.fetch "/connect"
+\* (loadPlanSyncMembershipEpoch; the SocketAttachment records it as
+\* membershipEpoch; sync_sessions row) -> hello via sendIfAuthorized with
+\* mutationsEnabled = true -> SharedPlanWebSocketTransport.runLiveSession
+\* publishes .connected before it sends a frame -> SharedPlanStore.
+\* updateSyncStatus persists offlineMutationAuthority = true. The upgrade
+\* carries no replica or actor ID; the first frame does.
 DeviceConnects ==
     /\ replica # NoReplica
     /\ issue = "none"
     /\ conn = "offline"
     /\ memberActive
+    /\ AssumeNoReconnectBeforeRow => (authGen = 0 \/ registry[replica] # 0)
     /\ conn' = "connected"
+    /\ sessGen' = memberGen
     /\ authority' = TRUE
+    /\ authGen' = memberGen
     /\ UNCHANGED <<d1Vars, storeVars, frameVars, replica, replicasUsed, issue,
-                   localEdits, nextEdit, ghostVars>>
+                   localEdits, nextEdit, authoredActive, editGen, admittedGen>>
 
 \* Network loss, editor close, Retry Sync: SharedPlanSyncSession.disconnect();
 \* PlanSyncObject.webSocketClose. A frame that the Durable Object already
@@ -250,7 +265,8 @@ DeviceConnects ==
 DeviceDisconnects ==
     /\ conn = "connected"
     /\ conn' = "offline"
-    /\ UNCHANGED <<d1Vars, storeVars, frameVars, deviceVars, ghostVars>>
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, frameVars, deviceVars,
+                   ghostVars>>
 
 \* A content edit: SharedPlanStore.hasContentMutationAuthority (connected ->
 \* mutationsEnabled, offline -> offlineMutationAuthority, quarantined ->
@@ -264,22 +280,23 @@ DeviceAuthorsEdit ==
     /\ localEdits' = localEdits \cup {nextEdit}
     /\ nextEdit' = nextEdit + 1
     /\ authoredActive' = [authoredActive EXCEPT ![nextEdit] = memberActive]
-    /\ editReplica' = [editReplica EXCEPT ![nextEdit] = replica]
-    /\ UNCHANGED <<d1Vars, storeVars, conn, frameVars, replica, replicasUsed,
-                   authority, issue, replicaGen, admittedGen>>
+    /\ editGen' = [editGen EXCEPT ![nextEdit] = authGen]
+    /\ UNCHANGED <<d1Vars, storeVars, connVars, frameVars, replica,
+                   replicasUsed, authority, issue, authGen, admittedGen>>
 
 \* SharedPlanSyncSession.nextOutboundFrame: Automerge sync carries the local
-\* changes that the server lacks, with this replicaID and actorID. The
-\* Durable Object receives it, and webSocketMessage enters runSerialized.
+\* changes that the server lacks, with this replicaID and actorID. A frame
+\* with no new change writes nothing that this model reads. The Durable Object receives it, and webSocketMessage enters runSerialized.
 \* Assumption: the Durable Object handles one frame at a time; a later frame
 \* waits behind it and gets the same checks.
 DeviceSendsFrame ==
     /\ conn = "connected"
     /\ pc = "idle"
     /\ localEdits \ serverDoc # {}
-    /\ frame' = [edits |-> localEdits \ serverDoc, replica |-> replica]
+    /\ frame' = [edits |-> localEdits \ serverDoc, replica |-> replica,
+                 sess |-> sessGen]
     /\ pc' = "received"
-    /\ UNCHANGED <<d1Vars, storeVars, conn, snapGen, attempt, deviceVars,
+    /\ UNCHANGED <<d1Vars, storeVars, connVars, snapGen, attempt, deviceVars,
                    ghostVars>>
 
 -----------------------------------------------------------------------------
@@ -297,60 +314,72 @@ Reject(newIssue) ==
     /\ issue' = IF conn = "connected" THEN newIssue ELSE issue
     /\ conn' = "offline"
 
-\* `if (!attachment || !(await this.hasAuthority(attachment, true)))
-\*    return this.closeProtocol(socket, "membership_revoked", 4403)`.
-\* Break "no_frame_membership" drops this check.
+\* The generation that the commit binds the replica to and admits the edits
+\* under: attachment.membershipEpoch (the snapshot's frameMember epoch must
+\* equal it). Before the session fence: the snapshot's notificationEpoch.
+BindGen == IF ChecksSessionGeneration THEN frame.sess ELSE snapGen
+
+\* Step 1: `if (!(await this.hasAuthority(attachment, true)))
+\*    return this.closeProtocol(socket, "membership_revoked", 4403)`;
+\* hasPlanSyncAuthority requires an active member still in
+\* attachment.membershipEpoch.
 ServerChecksFrameAuthority ==
     /\ pc = "received"
-    /\ IF memberActive \/ Break = "no_frame_membership"
-         THEN /\ pc' = "snapshot"
-              /\ attempt' = 0
-              /\ UNCHANGED <<frame, snapGen, issue, conn>>
-         ELSE Reject("revoked")
-    /\ UNCHANGED <<d1Vars, storeVars, replica, replicasUsed, authority,
-                   localEdits, nextEdit, ghostVars>>
+    /\ LET d1OK == \/ ~ChecksD1Membership
+                   \/ memberActive /\ (~ChecksSessionGeneration
+                                       \/ memberGen = frame.sess)
+       IN IF d1OK
+            THEN /\ pc' = "snapshot"
+                 /\ attempt' = 0
+                 /\ UNCHANGED <<frame, snapGen, issue, conn>>
+            ELSE Reject("revoked")
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, replica, replicasUsed,
+                   authority, localEdits, nextEdit, ghostVars>>
 
 \* validateCandidateForAuthority, one attempt: loadPlanSyncAuthoritySnapshot
 \* (null when the member is revoked) -> actorAuthorities ->
-\* preparePlanActorAuthorities in src/lib/server/plan-actor-authority.ts (an
-\* existing actor or replica row must carry the member's current
-\* notificationEpoch; no row means a fresh binding at the current epoch) ->
-\* validatePlanMutation (every new change is by the frame actor) ->
-\* prepareNotificationOutbox -> setAlarm. A failure throws
-\* PlanDocumentError("unregistered_plan_actor"), closed with 4422.
-\* Break "no_frame_membership" lets a revoked member through the snapshot.
-\* Break "no_epoch_check" drops the membership_epoch comparison.
+\* preparePlanActorAuthorities in src/lib/server/plan-actor-authority.ts
+\* (frameMember.notificationEpoch must equal attachment.membershipEpoch; an
+\* existing actor or replica row must carry frameMember.notificationEpoch;
+\* no row binds at frameMember.notificationEpoch) -> validatePlanMutation
+\* (every new change is by the frame actor) -> prepareNotificationOutbox ->
+\* setAlarm. A failure throws PlanDocumentError("unregistered_plan_actor").
 ServerTakesAuthoritySnapshot ==
     /\ pc = "snapshot"
-    /\ LET memberListed == memberActive \/ Break = "no_frame_membership"
-           epochOK == \/ registry[frame.replica] = 0
-                      \/ registry[frame.replica] = memberGen
-                      \/ Break = "no_epoch_check"
-       IN IF memberListed /\ epochOK
+    /\ LET row == registry[frame.replica]
+           memberListed == ~ChecksD1Membership \/ memberActive
+           sessionOK == \/ ~ChecksD1Membership
+                        \/ ~ChecksSessionGeneration
+                        \/ memberGen = frame.sess
+           rowOK == \/ ~ChecksD1Membership
+                    \/ ~ChecksStoredEpoch
+                    \/ row = 0
+                    \/ row = memberGen
+       IN IF memberListed /\ sessionOK /\ rowOK
             THEN /\ snapGen' = memberGen
                  /\ pc' = "confirm"
                  /\ UNCHANGED <<frame, attempt, issue, conn>>
             ELSE Reject("unavailable")
-    /\ UNCHANGED <<d1Vars, storeVars, replica, replicasUsed, authority,
-                   localEdits, nextEdit, ghostVars>>
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, replica, replicasUsed,
+                   authority, localEdits, nextEdit, ghostVars>>
 
 \* validateCandidateForAuthority: the `confirmation` re-read. An equal
 \* authoritySnapshotDigest returns, and webSocketMessage commits in one
 \* ctx.storage.transactionSync with no await in between: plan_document,
-\* actor_registry upsert at actorBinding.membershipEpoch, ledgers, outbox,
+\* actor_registry upsert (actorBinding), ledgers, outbox,
 \* sync_sessions, frame_receipts. A different digest retries (3 attempts in
 \* all), then throws unregistered_plan_actor. A D1 change after this read
 \* and before the commit is the same, for the Durable Object, as a D1 change
 \* just after this step, so the read and the commit are one step here.
 ServerConfirmsAndCommits ==
     /\ pc = "confirm"
-    /\ LET confirmed == /\ memberActive \/ Break = "no_frame_membership"
-                        /\ memberGen = snapGen
+    /\ LET confirmed == \/ ~ChecksD1Membership
+                        \/ memberActive /\ memberGen = snapGen
        IN IF confirmed
             THEN /\ serverDoc' = serverDoc \cup frame.edits
-                 /\ registry' = [registry EXCEPT ![frame.replica] = snapGen]
+                 /\ registry' = [registry EXCEPT ![frame.replica] = BindGen]
                  /\ admittedGen' = [e \in Edits |->
-                        IF e \in frame.edits \ serverDoc THEN snapGen
+                        IF e \in frame.edits \ serverDoc THEN BindGen
                                                          ELSE admittedGen[e]]
                  /\ pc' = "idle"
                  /\ frame' = NoFrame
@@ -364,8 +393,8 @@ ServerConfirmsAndCommits ==
                                   admittedGen>>
               ELSE /\ Reject("unavailable")
                    /\ UNCHANGED <<storeVars, admittedGen>>
-    /\ UNCHANGED <<d1Vars, replica, replicasUsed, authority, localEdits,
-                   nextEdit, authoredActive, editReplica, replicaGen>>
+    /\ UNCHANGED <<d1Vars, sessGen, replica, replicasUsed, authority,
+                   localEdits, nextEdit, authoredActive, authGen, editGen>>
 
 -----------------------------------------------------------------------------
 
@@ -397,9 +426,10 @@ RevokedEditsNeverAdmitted ==
 \* AGENTS.md (Shared Plans): "Bind every Automerge actor/replica to the
 \* member's current membership generation. Revocation permanently
 \* tombstones that actor generation". The server admits an edit only under
-\* the generation that its replica was created in.
+\* the generation whose hello gave its replica the authority that the edit
+\* was made under.
 ReplicaGenerationBinding ==
-    \A e \in serverDoc : admittedGen[e] = replicaGen[editReplica[e]]
+    \A e \in serverDoc : admittedGen[e] = editGen[e]
 
 \* Expected to FAIL: proves that the model can admit edits at all, so a
 \* pass of the two invariants above is not vacuous.
