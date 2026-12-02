@@ -534,8 +534,7 @@ test("Google proof must be issued after the latest logout fence", async () => {
 test("Google operation exposes the durable request contract and uses durable avatar enrichment", async () => {
   const document = await generateOpenAPIDocument();
   const operation = document.paths?.["/api/v2/auth/google"]?.post;
-  assert.equal(operation?.operationId, "authenticateWithGoogle");
-  assert.deepEqual(operation?.security, []);
+  // operationId and `security: []` are asserted in api-auth-openapi.test.ts.
   assert.ok(operation?.requestBody);
   assert.ok(operation?.responses?.["200"]);
   const worker = readFileSync("src/worker.ts", "utf8");

@@ -348,10 +348,9 @@ test("join page sends beta testers to the current TestFlight build", () => {
     "utf8",
   );
   const wranglerSource = readFileSync("wrangler.jsonc", "utf8");
+  // The homepage wiring and rendered TestFlight link are asserted in
+  // page-authoring.test.ts; this test covers the join page and wrangler.
   assert.match(pageSource, /env\.COMINAVI_TESTFLIGHT_URL/);
-  assert.match(homeSource, /env\.COMINAVI_TESTFLIGHT_URL/);
-  assert.match(homeComponentSource, /href=\{testFlightURL\}/);
-  assert.match(homeComponentSource, /TestFlight で試す/);
   assert.match(pageSource, /TestFlight で試す/);
   assert.match(pageSource, /TestFlight を開く/);
   assert.doesNotMatch(
@@ -559,9 +558,6 @@ test("account deletion first execution and lost-response replay are identical 20
     await serialized.json(),
     fixture.accountDeletion.acceptedResponse,
   );
-  const document = await generateOpenAPIDocument();
-  const operation = document.paths?.["/api/v2/me"]?.delete;
-  assert.equal(operation?.operationId, "deleteCurrentUserAccount");
-  assert.deepEqual(operation?.security, [{ bearerAuth: [] }]);
-  assert.ok(operation?.responses?.["202"]);
+  // The DELETE /api/v2/me operation contract is asserted in
+  // account-deletion.test.ts.
 });
