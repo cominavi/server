@@ -23,7 +23,10 @@ import {
   advancePlanPeerSession,
   advancePlanPeerSessions,
 } from "../src/lib/server/plan-sync-peer";
-import { preparePlanActorAuthorities } from "../src/lib/server/plan-actor-authority";
+import {
+  preparePlanActorAuthorities,
+  registerPlanActorForSession,
+} from "../src/lib/server/plan-actor-authority";
 import {
   notificationOutboxFitsBounds,
   type SharedPlanOutboxEvent,
@@ -741,7 +744,7 @@ test("revocation generation rejects an offline old actor after reinstatement and
   assert.equal(accepted.operations[0]!.actorID, freshActorID);
 });
 
-test("a content frame of a session from an older membership generation is rejected", () => {
+test("a replica is bound to its session's membership generation on its first frame", () => {
   const attachment = {
     v: 1 as const,
     planID: "11111111-1111-4111-8111-111111111111",
@@ -753,6 +756,49 @@ test("a content frame of a session from an older membership generation is reject
   };
   const replicaID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   const actorID = "dddddddddddddddddddddddddddddddd";
+  const stored = (membershipEpoch: number) => [
+    {
+      actor_id: actorID,
+      user_id: 1,
+      user_public_id: attachment.userPublicID,
+      replica_id: replicaID,
+      auth_version: 1,
+      membership_epoch: membershipEpoch,
+    },
+  ];
+  assert.equal(
+    registerPlanActorForSession(attachment, replicaID, actorID, [], true)
+      ?.membershipEpoch,
+    3,
+  );
+  assert.equal(
+    registerPlanActorForSession(
+      attachment,
+      replicaID,
+      actorID,
+      stored(3),
+      false,
+    ),
+    null,
+  );
+  // New to the server but already holding changes the server lacks.
+  assert.throws(
+    () =>
+      registerPlanActorForSession(attachment, replicaID, actorID, [], false),
+    (error: unknown) => hasCode(error, "unregistered_plan_actor"),
+  );
+  // Registered in the generation before a revoke and reinstate.
+  assert.throws(
+    () =>
+      registerPlanActorForSession(
+        attachment,
+        replicaID,
+        actorID,
+        stored(1),
+        true,
+      ),
+    (error: unknown) => hasCode(error, "unregistered_plan_actor"),
+  );
   // A content frame of a session from an older generation.
   assert.throws(
     () =>

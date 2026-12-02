@@ -8,11 +8,10 @@ export interface SocketAttachment {
   /**
    * The member's `shared_plan_members.notification_epoch` when this session's
    * hello granted it authority: the membership generation of the session.
-   * A content frame commits only while the member is still in it, and a
-   * replica first bound in this session gets it as
-   * `actor_registry.membership_epoch`. The session ends once the member is in
-   * another generation, so a revoke and a reinstate during the session can
-   * never re-admit it.
+   * Every replica first seen in this session is bound to it
+   * (`actor_registry.membership_epoch`), and the session ends once the member
+   * is in another generation, so a revoke and a reinstate during the session
+   * can never re-admit it.
    */
   membershipEpoch: number;
 }

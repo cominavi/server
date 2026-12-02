@@ -41,6 +41,7 @@ import {
 } from "./plan-notifications";
 import {
   preparePlanActorAuthorities,
+  registerPlanActorForSession,
   type StoredPlanActor,
 } from "./plan-actor-authority";
 import { compactSerializedJSONValues } from "./compact-json-batches";
@@ -414,6 +415,23 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         }
 
         const current = this.loadDocument();
+        // Bind a replica to the session's generation on its first frame, and
+        // reject a known replica from another generation or a new replica that
+        // already holds changes the server lacks.
+        const registration = registerPlanActorForSession(
+          attachment,
+          envelope.replicaID,
+          envelope.actorID,
+          this.storedActorsFor(
+            attachment.userID,
+            envelope.replicaID,
+            envelope.actorID,
+          ),
+          Automerge.hasHeads(
+            current,
+            Automerge.decodeSyncMessage(payload).heads,
+          ),
+        );
         const priorHeads = sortedHeads(current);
         const syncState = Automerge.decodeSyncState(
           new Uint8Array(session.sync_state),
@@ -504,6 +522,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             (outbox?.events ?? []).map((event) => canonicalJSON(event)),
           ),
         );
+        const binding = actorBinding ?? registration;
         this.ctx.storage.transactionSync(() => {
           if (validated) {
             this.ctx.storage.sql.exec(
@@ -511,7 +530,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
               validated.saved.buffer,
             );
           }
-          if (actorBinding) {
+          if (binding) {
             this.ctx.storage.sql.exec(
               `INSERT INTO actor_registry (
                  actor_id, plan_id, user_id, user_public_id, replica_id,
@@ -525,13 +544,13 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
                  AND actor_registry.user_id = excluded.user_id
                  AND actor_registry.user_public_id = excluded.user_public_id
                  AND actor_registry.replica_id = excluded.replica_id`,
-              actorBinding.actorID,
+              binding.actorID,
               attachment.planID,
-              actorBinding.userID,
-              actorBinding.userPublicID,
-              actorBinding.replicaID,
-              actorBinding.authVersion,
-              actorBinding.membershipEpoch,
+              binding.userID,
+              binding.userPublicID,
+              binding.replicaID,
+              binding.authVersion,
+              binding.membershipEpoch,
               now,
               now,
             );
@@ -758,6 +777,24 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
       }
     }
     throw new PlanDocumentError("unregistered_plan_actor");
+  }
+
+  private storedActorsFor(
+    userID: number,
+    replicaID: string,
+    actorID: string,
+  ): ActorRegistryRow[] {
+    return this.ctx.storage.sql
+      .exec<ActorRegistryRow>(
+        `SELECT actor_id, user_id, user_public_id, replica_id,
+                auth_version, membership_epoch
+         FROM actor_registry
+         WHERE actor_id = ? OR (user_id = ? AND replica_id = ?)`,
+        actorID,
+        userID,
+        replicaID,
+      )
+      .toArray();
   }
 
   private actorAuthorities(
