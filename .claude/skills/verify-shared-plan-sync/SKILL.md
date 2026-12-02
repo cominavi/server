@@ -59,68 +59,68 @@ three parties, which is a model checker's question. `run.sh` downloads the jar
 to `~/.cache/cominavi-tla/v1.7.4/` (outside git) and checks its SHA-256 on
 every run.
 
-## Finding F1 offline (open)
+## Finding F1 (fixed in `68deee8b09fb` and `e575491818e2`)
 
-`preparePlanActorAuthorities` (`src/lib/server/plan-actor-authority.ts`)
-binds an actor and replica with no `actor_registry` row to the member's
-**current** `notificationEpoch`. A row is written only when a frame commits a
-content change. The hello grants iOS `offlineMutationAuthority` before any row
-exists. So a replica that never committed an edit looks like a fresh one after
-a revoke and a reinstate.
+Before commits `68deee8b09fbb93fa54de271ec33bd1b75a286bb` (session
+generation fence) and `e575491818e2b1c7e5fab08e6da094a46d39f899` (offline
+replica fence), `preparePlanActorAuthorities` bound any actor and replica with no
+`actor_registry` row to the member's **current** `notificationEpoch`, and a row
+was written only when a frame committed a content change. The hello granted
+iOS `offlineMutationAuthority` before any row existed. So a replica that never
+committed an edit looked like a fresh one after a revoke and a reinstate, and
+it could upload edits made while the member was removed.
 
-Counterexample in the code's words (the path TLC prints for `code/*`):
+TLC found three routes with that cause:
 
-1. The member opens the plan online. iOS bootstraps replica R with actor A,
-   gets a hello with `mutationsEnabled: true`, and
-   `SharedPlanStore.updateSyncStatus` saves `offlineMutationAuthority = true`.
-   The member makes no edit online, so `actor_registry` has no row for A.
-2. The owner removes the member: `setPlanMemberRevoked(revoked: true)` sets
-   `revoked_at` and `notification_epoch` 1 to 2. `fencePlanMember` closes the
-   socket.
-3. The iPhone is offline and never runs `refresh()`, so `syncIssue` stays
-   unset. `hasContentMutationAuthority` returns the offline authority, and the
-   member edits the plan.
-4. The owner reinstates the member: `notification_epoch` 2 to 3.
-5. The iPhone connects again. `/connect` records `membershipEpoch` 3 for the
-   new session. The frame passes `hasAuthority`, and
-   `preparePlanActorAuthorities` finds no row and binds A at epoch 3. One
-   `transactionSync` saves the edit made while removed. It is broadcast and
-   notified.
+1. Offline. The device misses the revoke and the reinstate, edits offline
+   while removed, then uploads.
+2. Open socket. `fencePlanMember` did not run before the reinstate (it can
+   fail with `plan_sync_unavailable` after D1 commits), and the old socket
+   uploads the edit.
+3. Queued frame. A frame waits in `runSerialized` across the revoke and the
+   reinstate.
 
-`ReplicaGenerationBinding` also fails: an edit made before the removal and
-uploaded after the reinstatement is admitted under epoch 3.
+The fix (the first two items are `68deee8b09fb`, the third is
+`e575491818e2`):
 
-A server-only fix strands devices. If the server rejects a new replica that
-holds changes it lacks, it also rejects valid offline edits made while the
-member was active, and iOS maps `unregistered_plan_actor` to `.unavailable`
-and keeps the same replica in its discard and rebuild path. The fix needs a
-protocol change on both sides. The branch `quality/sync-offline-replica-fence`
-holds the strict server part.
+- `/connect` records the member's `notification_epoch` in the
+  `SocketAttachment` (`membershipEpoch`). `hasPlanSyncAuthority` also
+  requires that generation. The per-frame check, every send gate, and
+  `/fence-member` end the session after a revoke and a reinstate, with
+  `membership_revoked`.
+- `preparePlanActorAuthorities` requires `frameMember.notificationEpoch` to
+  equal the session generation.
+- `registerPlanActorForSession` (`src/lib/server/plan-actor-authority.ts`)
+  runs on every frame. It binds a new replica to the session generation in
+  the frame's `transactionSync`, and it rejects a known replica from another
+  generation. It also rejects a new replica that holds changes the server
+  lacks, because those edits have no recorded generation. The rejection is
+  `unregistered_plan_actor`.
 
-`code/*` expects `finding` until the code changes.
+`tests/plan-sync-membership-fence.test.ts` drives the real `PlanSyncObject`
+through each route, and through a fourth one: a hello whose frames never
+arrived. Each test now fails closed. The run `pre-fix/*` models the code
+before both commits and must fail. Without `e575491818e2`, the offline route
+stays open (finding F1 offline on the session fence branch).
 
-## Fixed: the session generation fence (`68deee8b09fb`)
+`e575491818e2` is a draft. It is blocked on a protocol change in which the
+server sends the membership generation with bootstrap and hello authority,
+iOS persists it with the replica and presents it, and iOS rotates to a fresh
+replica on `unregistered_plan_actor`. Costs of the strict rule that the model
+does not check (liveness):
 
-Before commit `68deee8b09fbb93fa54de271ec33bd1b75a286bb`, two more routes had the same cause:
-
-- Open socket. `fencePlanMember` did not run before the reinstate (it can
-  fail with `plan_sync_unavailable` after D1 commits), and the old socket
-  uploaded an edit made while removed.
-- Queued frame. A frame waited in `runSerialized` across the revoke and the
-  reinstate.
-
-The fix: `/connect` records the member's `notification_epoch` in the
-`SocketAttachment` (`membershipEpoch`). `hasPlanSyncAuthority` requires that
-generation, so the per-frame check, every send gate, and `/fence-member` end
-the session after a revoke and a reinstate, with `membership_revoked`.
-`preparePlanActorAuthorities` requires `frameMember.notificationEpoch` to equal
-the session generation. `tests/plan-sync-membership-fence.test.ts` drives the
-real `PlanSyncObject` through both routes, and checks that valid offline edits
-made while active still sync on the first connect.
-
-The `first-session/*` runs check this fence. They assume that a replica
-connects again only after it has an `actor_registry` row
-(`AssumeNoReconnectBeforeRow`), which excludes F1 offline.
+- A new replica whose first frame already holds an edit is rejected, even
+  when the member was active. iOS can make such an edit only between the
+  hello and the first frame (`SharedPlanWebSocketTransport.runLiveSession`
+  publishes `.connected` before it sends a frame), or offline after a session
+  whose frames never arrived.
+- After `unregistered_plan_actor`, iOS records `.unavailable`. The user's
+  discard and rebuild (`discardUnsyncedContentAndRebootstrap`) keeps the same
+  replica ID and actor (`serverBootstrapDocument`), so the server rejects it
+  again. Only the `.membershipRevoked` path rotates to a fresh replica.
+  `tests/plan-sync-membership-fence.test.ts` records the first cost ("a new
+  replica's first frame that holds offline edits is rejected even while
+  active").
 
 ## Run it
 
@@ -128,21 +128,18 @@ connects again only after it has an `actor_registry` row
 verification/shared-plan-sync/run.sh [OUT_DIR]
 ```
 
-About 20 seconds. It writes each run's config and `tlc.out` under OUT_DIR
+About 40 seconds. It writes each run's config and `tlc.out` under OUT_DIR
 (a new temp folder by default), prints one row per run, and ends with
 `RESULT:`. Exit 0 means every run matched its expectation. Exit 1 means a
 mismatch. Exit 2 means the tool could not run.
 
-| Run                             | Configuration                                                             | Expected                      |
-| ------------------------------- | ------------------------------------------------------------------------- | ----------------------------- |
-| `code/*`                        | current code, revoke and reinstate                                        | `finding` (F1 offline)        |
-| `first-session/*`               | current code, `AssumeNoReconnectBeforeRow` (excludes F1 offline)          | `pass`; `reachable` must fail |
-| `first-session+break-session/*` | as above, without the session generation (the code before `68deee8b09fb`) | must fail                     |
-| `first-session+break-epoch/*`   | as above, without the comparisons of `actor_registry.membership_epoch`    | must fail                     |
-| `first-session+break-frame/*`   | as above, without the D1 membership reads on the frame path               | must fail                     |
-
-Because `code/*` already fails on F1 offline, a new break of the current code
-shows up in `first-session/*`, not in `code/*`.
+| Run                  | Configuration                                                                                              | Expected                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `code/*`             | current code, revoke and reinstate                                                                         | `pass`; `reachable` must fail |
+| `code+break-frame/*` | without the D1 membership reads on the frame path (`hasAuthority`, the snapshot and its epoch comparisons) | must fail                     |
+| `code+break-epoch/*` | without the comparisons of `actor_registry.membership_epoch`                                               | must fail                     |
+| `code+break-heads/*` | without the check that a new replica holds no change that the server lacks (`registerPlanActorForSession`) | must fail                     |
+| `pre-fix/*`          | the code before `68deee8b09fb`: no session generation, a row only on a content commit, F1                  | must fail                     |
 
 Read every TLC result with the pstack `/statechart` skill. Give it
 `MembershipFence.tla`, the config of the run (OUT_DIR/RUN/MembershipFence.cfg,
@@ -173,9 +170,8 @@ When a run does not match:
 
 Special cases:
 
-- A `code/*` run now passes: F1 offline may be fixed. Confirm it in the
-  code, update the model to describe the fix, change the expectation to
-  `pass`, and add a break of the new guard that must fail.
+- A `code/*` run now fails: replay the path. A new break of the fence is a
+  real bug until the replay shows a modeling error.
 - A `must fail` run now passes: the model lost the ability to fail, or the
   change made that guard redundant. Find out which before you trust any pass.
 - `RESULT` shows `error`: TLC could not parse or evaluate the spec. Read
@@ -206,12 +202,14 @@ For drift across many commits that skipped this skill, use the pstack
 
 - One plan, one editor member, one iPhone of that member, the owner as the
   environment. Up to 4 edits, 5 membership changes (revoke, reinstate, revoke,
-  reinstate, revoke), 4 replicas.
+  reinstate, revoke), 4 replicas. A `code/*` run has about 623,000 distinct
+  states.
 - The iPhone is the honest iOS app. A client that forges frames is out of
   scope.
 - Automerge sync is abstract: a frame carries exactly the local edits the
-  server lacks, by the current replica's actor. A frame with no new change
-  writes nothing that the model reads, so the model leaves it out.
+  server lacks, by the current replica's actor. A frame with no edit is sent
+  only for a replica with no `actor_registry` row (the first frame of a
+  session); other negotiation frames change nothing here.
 - The Durable Object handles one frame at a time (`runSerialized`). A later
   frame waits behind it and gets the same checks.
 - `ServerConfirmsAndCommits` is one step: there is no `await` between the
@@ -219,6 +217,9 @@ For drift across many commits that skipped this skill, use the pstack
   to the Durable Object the same as a change just after the commit.
 - `DeviceConnects` grants authority in one step. A revoke between the 101
   response and the hello only removes behaviors.
+- `ServerChecksFrameAuthority` is one step: after the `hasAuthority` read,
+  `registerPlanActorForSession` reads only Durable Object storage, and a frame
+  with no new change commits with no `await` on D1 in between.
 
 ## Not covered
 
@@ -232,12 +233,12 @@ For drift across many commits that skipped this skill, use the pstack
   not load-bearing in the model.
 - Semantic validation of change content (`exact_change_proof` and the rest of
   `validatePlanMutation`), limits, and liveness (for example a device stuck in
-  quarantine).
+  quarantine, or a rejected first frame; see F1).
 - The explicit "discard and rebuild" recovery from `.unavailable`.
 
 ## Coverage record
 
-Server sync commit: `68deee8b09fbb93fa54de271ec33bd1b75a286bb` (cominavi/server)
+Server sync commit: `e575491818e2b1c7e5fab08e6da094a46d39f899` (cominavi/server)
 
 iOS sync commit: `4febf3631a717b6b595e47d2687da2474cee01bf` (cominavi/ios)
 
@@ -245,19 +246,19 @@ The model describes these files and functions at those commits. iOS paths
 start with `ios/` and are relative to the `cominavi/ios` checkout (`run.sh`
 looks for it at `../ios` beside this repository, or `COMINAVI_IOS_REPO`).
 
-| Path                                                                   | Functions                                                                                                                                                                                                                           | Model actions                                                                                                                                                  |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/server/plan-sync-object.ts`                                   | `PlanSyncObject.fetch` (`/connect`, `/snapshot`, `/fence-member`), `webSocketMessage`, `validateCandidateForAuthority`, `actorAuthorities`, `attachmentFor`, `webSocketClose`, `sendIfAuthorized`, `closeProtocol`, `runSerialized` | `DeviceConnects`, `DeviceBootstraps`, `WorkerFencesMember`, `ServerChecksFrameAuthority`, `ServerTakesAuthoritySnapshot`, `ServerConfirmsAndCommits`, `Reject` |
-| `src/lib/server/plan-actor-authority.ts`                               | `preparePlanActorAuthorities`                                                                                                                                                                                                       | `ServerChecksFrameAuthority`, `ServerTakesAuthoritySnapshot`                                                                                                   |
-| `src/lib/server/sync-protocol.ts`                                      | `SocketAttachment.membershipEpoch`                                                                                                                                                                                                  | `DeviceConnects`, `DeviceSendsFrame` (`frame.sess`)                                                                                                            |
-| `src/lib/server/plan-sync-authority.ts`                                | `hasPlanSyncAuthority` (with `membershipEpoch`), `loadPlanSyncMembershipEpoch`, `loadPlanSyncAuthoritySnapshot`                                                                                                                     | `DeviceConnects`, `WorkerFencesMember`, `ServerChecksFrameAuthority`, `ServerTakesAuthoritySnapshot`, `ServerConfirmsAndCommits`                               |
-| `src/lib/server/plan-document.ts`                                      | `validatePlanMutation` (actor checks only)                                                                                                                                                                                          | `ServerTakesAuthoritySnapshot`                                                                                                                                 |
-| `src/lib/server/serialized-operation-queue.ts`                         | `SerializedOperationQueue.run`                                                                                                                                                                                                      | one frame at a time; `WorkerFencesMember` needs `pc = "idle"`                                                                                                  |
-| `src/lib/server/plan-sync-send-gate.ts`                                | `sendPlanSyncFrameIfAuthorized`                                                                                                                                                                                                     | `DeviceConnects` (hello)                                                                                                                                       |
-| `src/lib/server/shared-plans.ts`                                       | `setPlanMemberRevoked`                                                                                                                                                                                                              | `OwnerRevokesMember`, `OwnerReinstatesMember`                                                                                                                  |
-| `src/api/shared-plans.ts`                                              | `loadPlanSyncSnapshot`, `fencePlanMember`                                                                                                                                                                                           | `DeviceBootstraps`, `WorkerFencesMember`                                                                                                                       |
-| `src/api/routers/plans-control.ts`                                     | `revokeSharedPlanMember`, `reinstateSharedPlanMember`                                                                                                                                                                               | `OwnerRevokesMember`, `OwnerReinstatesMember`                                                                                                                  |
-| `src/api/app.ts`                                                       | `GET /api/v2/plans/:planID/sync` upgrade route                                                                                                                                                                                      | `DeviceConnects`                                                                                                                                               |
-| `ios/ComiNavi/Features/SharedPlans/SharedPlanStore.swift`              | `refresh()` (removed plans, reinstatement rebuild), `updateSyncStatus`, `hasContentMutationAuthority`, sync error mapping (`membership_revoked`, other codes to `.unavailable`)                                                     | `DeviceSeesRemoval`, `DeviceRebuildsAfterReinstatement`, `DeviceConnects`, `DeviceAuthorsEdit`, `Reject`                                                       |
-| `ios/ComiNavi/Features/SharedPlans/SharedPlanSync.swift`               | `SharedPlanSyncSession.nextOutboundFrame`, `disconnect`                                                                                                                                                                             | `DeviceSendsFrame`, `DeviceDisconnects`                                                                                                                        |
-| `ios/ComiNavi/Features/SharedPlans/SharedPlanWebSocketTransport.swift` | `runLiveSession` (`.connected` before the first frame; error frames are terminal), `didCloseWith` (close is a lost connection)                                                                                                      | `DeviceConnects`, `Reject`, `WorkerFencesMember`                                                                                                               |
+| Path                                                                   | Functions                                                                                                                                                                                                                                              | Model actions                                                                                                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/server/plan-sync-object.ts`                                   | `PlanSyncObject.fetch` (`/connect`, `/snapshot`, `/fence-member`), `webSocketMessage`, `validateCandidateForAuthority`, `actorAuthorities`, `storedActorsFor`, `attachmentFor`, `webSocketClose`, `sendIfAuthorized`, `closeProtocol`, `runSerialized` | `DeviceConnects`, `DeviceBootstraps`, `WorkerFencesMember`, `ServerChecksFrameAuthority`, `ServerTakesAuthoritySnapshot`, `ServerConfirmsAndCommits`, `Reject` |
+| `src/lib/server/plan-actor-authority.ts`                               | `preparePlanActorAuthorities`, `registerPlanActorForSession`                                                                                                                                                                                           | `ServerChecksFrameAuthority`, `ServerTakesAuthoritySnapshot`                                                                                                   |
+| `src/lib/server/sync-protocol.ts`                                      | `SocketAttachment.membershipEpoch`                                                                                                                                                                                                                     | `DeviceConnects`, `DeviceSendsFrame` (`frame.sess`)                                                                                                            |
+| `src/lib/server/plan-sync-authority.ts`                                | `hasPlanSyncAuthority` (with `membershipEpoch`), `loadPlanSyncMembershipEpoch`, `loadPlanSyncAuthoritySnapshot`                                                                                                                                        | `DeviceConnects`, `WorkerFencesMember`, `ServerChecksFrameAuthority`, `ServerTakesAuthoritySnapshot`, `ServerConfirmsAndCommits`                               |
+| `src/lib/server/plan-document.ts`                                      | `validatePlanMutation` (actor checks only)                                                                                                                                                                                                             | `ServerTakesAuthoritySnapshot`                                                                                                                                 |
+| `src/lib/server/serialized-operation-queue.ts`                         | `SerializedOperationQueue.run`                                                                                                                                                                                                                         | one frame at a time; `WorkerFencesMember` needs `pc = "idle"`                                                                                                  |
+| `src/lib/server/plan-sync-send-gate.ts`                                | `sendPlanSyncFrameIfAuthorized`                                                                                                                                                                                                                        | `DeviceConnects` (hello)                                                                                                                                       |
+| `src/lib/server/shared-plans.ts`                                       | `setPlanMemberRevoked`                                                                                                                                                                                                                                 | `OwnerRevokesMember`, `OwnerReinstatesMember`                                                                                                                  |
+| `src/api/shared-plans.ts`                                              | `loadPlanSyncSnapshot`, `fencePlanMember`                                                                                                                                                                                                              | `DeviceBootstraps`, `WorkerFencesMember`                                                                                                                       |
+| `src/api/routers/plans-control.ts`                                     | `revokeSharedPlanMember`, `reinstateSharedPlanMember`                                                                                                                                                                                                  | `OwnerRevokesMember`, `OwnerReinstatesMember`                                                                                                                  |
+| `src/api/app.ts`                                                       | `GET /api/v2/plans/:planID/sync` upgrade route                                                                                                                                                                                                         | `DeviceConnects`                                                                                                                                               |
+| `ios/ComiNavi/Features/SharedPlans/SharedPlanStore.swift`              | `refresh()` (removed plans, reinstatement rebuild), `updateSyncStatus`, `hasContentMutationAuthority`, sync error mapping (`membership_revoked`, other codes to `.unavailable`)                                                                        | `DeviceSeesRemoval`, `DeviceRebuildsAfterReinstatement`, `DeviceConnects`, `DeviceAuthorsEdit`, `Reject`                                                       |
+| `ios/ComiNavi/Features/SharedPlans/SharedPlanSync.swift`               | `SharedPlanSyncSession.nextOutboundFrame`, `disconnect`                                                                                                                                                                                                | `DeviceSendsFrame`, `DeviceDisconnects`                                                                                                                        |
+| `ios/ComiNavi/Features/SharedPlans/SharedPlanWebSocketTransport.swift` | `runLiveSession` (`.connected` before the first frame; error frames are terminal), `didCloseWith` (close is a lost connection)                                                                                                                         | `DeviceConnects`, `Reject`, `WorkerFencesMember`                                                                                                               |

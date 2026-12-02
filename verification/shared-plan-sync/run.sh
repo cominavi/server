@@ -87,21 +87,21 @@ fi
 
 # --- runs -------------------------------------------------------------------
 # name | constants | invariant | expected
-#   constants: MaxEdits,MaxMembershipChanges,MaxReplicas,
-#              AssumeNoReconnectBeforeRow,Break
+#   constants: MaxEdits,MaxMembershipChanges,MaxReplicas,Break
 #   expected:  pass, or violated (the invariant must fail), or
 #              finding (violated, and it is a known bug in the current code)
+#   pre-fix:   the code before the fix of finding F1; it must still fail
 RUNS="
-code/revoked-edits                 |4,5,4,FALSE,none                  |RevokedEditsNeverAdmitted |finding
-code/generation-binding            |4,5,4,FALSE,none                  |ReplicaGenerationBinding  |finding
-first-session/revoked-edits        |4,5,4,TRUE,none                   |RevokedEditsNeverAdmitted |pass
-first-session/generation-binding   |4,5,4,TRUE,none                   |ReplicaGenerationBinding  |pass
-first-session/reachable            |4,5,4,TRUE,none                   |NoEditEverAdmitted        |violated
-first-session+break-session/edits  |4,5,4,TRUE,no_session_generation |RevokedEditsNeverAdmitted |violated
-first-session+break-session/gen    |4,5,4,TRUE,no_session_generation |ReplicaGenerationBinding  |violated
-first-session+break-epoch/edits    |4,5,4,TRUE,no_epoch_check        |RevokedEditsNeverAdmitted |violated
-first-session+break-epoch/gen      |4,5,4,TRUE,no_epoch_check        |ReplicaGenerationBinding  |violated
-first-session+break-frame/edits    |4,5,4,TRUE,no_frame_membership   |RevokedEditsNeverAdmitted |violated
+code/revoked-edits                 |4,5,4,none                |RevokedEditsNeverAdmitted |pass
+code/generation-binding            |4,5,4,none                |ReplicaGenerationBinding  |pass
+code/reachable                     |4,5,4,none                |NoEditEverAdmitted        |violated
+code+break-frame/edits             |4,5,4,no_frame_membership |RevokedEditsNeverAdmitted |violated
+code+break-epoch/edits             |4,5,4,no_epoch_check      |RevokedEditsNeverAdmitted |violated
+code+break-epoch/generation        |4,5,4,no_epoch_check      |ReplicaGenerationBinding  |violated
+code+break-heads/edits             |4,5,4,no_heads_check      |RevokedEditsNeverAdmitted |violated
+code+break-heads/generation        |4,5,4,no_heads_check      |ReplicaGenerationBinding  |violated
+pre-fix/edits                      |4,5,4,pre_fix             |RevokedEditsNeverAdmitted |violated
+pre-fix/generation                 |4,5,4,pre_fix             |ReplicaGenerationBinding  |violated
 "
 
 trim() { printf '%s' "$1" | sed 's/^ *//;s/ *$//'; }
@@ -111,7 +111,7 @@ printf '%-34s %-26s %-9s %-9s %s\n' RUN INVARIANT EXPECTED RESULT MATCH
 while IFS='|' read -r name consts inv expect; do
   name="$(trim "$name")"; [ -z "$name" ] && continue
   consts="$(trim "$consts")"; inv="$(trim "$inv")"; expect="$(trim "$expect")"
-  IFS=',' read -r edits changes replicas assume brk <<EOF
+  IFS=',' read -r edits changes replicas brk <<EOF
 $consts
 EOF
   dir="$out/$name"
@@ -123,7 +123,6 @@ CONSTANTS
   MaxEdits = $edits
   MaxMembershipChanges = $changes
   MaxReplicas = $replicas
-  AssumeNoReconnectBeforeRow = $assume
   Break = "$brk"
 INVARIANT TypeOK
 INVARIANT $inv
@@ -160,4 +159,4 @@ if [ "$failures" -gt 0 ]; then
   echo "RESULT: $failures run(s) did not match. Follow SKILL.md: real bug or modeling error."
   exit 1
 fi
-echo "RESULT: all runs matched. Known finding F1 offline still reproduces (see SKILL.md)."
+echo "RESULT: all runs matched. The membership fence holds within the bounds (see SKILL.md)."

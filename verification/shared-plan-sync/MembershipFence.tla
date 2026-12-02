@@ -24,20 +24,14 @@ CONSTANTS
     MaxEdits,              \* edits the device may author in one behavior
     MaxMembershipChanges,  \* owner revoke + reinstate actions in one behavior
     MaxReplicas,           \* replicas the device may create (bootstrap + rebuilds)
-    AssumeNoReconnectBeforeRow,
-        \* Environment assumption, not code. TRUE: a replica that got
-        \* authority from a hello connects again only after actor_registry
-        \* has a row for it. It excludes finding F1 offline, so the other
-        \* guards are checked with revoke and reinstate.
     Break
-        \* "none" models the code. Any other value removes a guard, to show
+        \* "none" models the code. Any other value removes guards, to show
         \* that the invariants can fail (see the SKILL.md run table).
-        \* "no_session_generation" is the code before the session fence.
+        \* "pre_fix" is the code before the fix of finding F1.
 
-Breaks == {"none", "no_frame_membership", "no_epoch_check",
-           "no_session_generation"}
+Breaks == {"none", "no_frame_membership", "no_epoch_check", "no_heads_check",
+           "pre_fix"}
 ASSUME Break \in Breaks
-ASSUME AssumeNoReconnectBeforeRow \in BOOLEAN
 ASSUME MaxEdits \in Nat /\ MaxMembershipChanges \in Nat /\ MaxReplicas \in Nat
 
 \* The guards of the code. Each Break value turns some of them off.
@@ -46,9 +40,14 @@ ASSUME MaxEdits \in Nat /\ MaxMembershipChanges \in Nat /\ MaxReplicas \in Nat
 ChecksD1Membership == Break # "no_frame_membership"
 \* SocketAttachment.membershipEpoch: the session's generation is compared
 \* with the member's current notification_epoch.
-ChecksSessionGeneration == Break # "no_session_generation"
+ChecksSessionGeneration == Break # "pre_fix"
 \* actor_registry.membership_epoch is compared with the generation.
 ChecksStoredEpoch == Break # "no_epoch_check"
+\* registerPlanActorForSession: a replica new to the server must not hold
+\* changes that the server lacks (Automerge.hasHeads of the client heads).
+ChecksNewReplicaHeads == Break \notin {"no_heads_check", "pre_fix"}
+\* registerPlanActorForSession runs on every frame, not only on content.
+RegistersOnEveryFrame == Break # "pre_fix"
 
 Edits == 1..MaxEdits
 Replicas == 1..MaxReplicas
@@ -251,7 +250,6 @@ DeviceConnects ==
     /\ issue = "none"
     /\ conn = "offline"
     /\ memberActive
-    /\ AssumeNoReconnectBeforeRow => (authGen = 0 \/ registry[replica] # 0)
     /\ conn' = "connected"
     /\ sessGen' = memberGen
     /\ authority' = TRUE
@@ -285,14 +283,17 @@ DeviceAuthorsEdit ==
                    replicasUsed, authority, issue, authGen, admittedGen>>
 
 \* SharedPlanSyncSession.nextOutboundFrame: Automerge sync carries the local
-\* changes that the server lacks, with this replicaID and actorID. A frame
-\* with no new change writes nothing that this model reads. The Durable Object receives it, and webSocketMessage enters runSerialized.
+\* changes that the server lacks, with this replicaID and actorID. The first
+\* frame of a session goes out even with no local change (sync negotiation);
+\* only that frame matters here, for a replica with no actor_registry row.
+\* The Durable Object receives it, and webSocketMessage enters runSerialized.
 \* Assumption: the Durable Object handles one frame at a time; a later frame
 \* waits behind it and gets the same checks.
 DeviceSendsFrame ==
     /\ conn = "connected"
     /\ pc = "idle"
-    /\ localEdits \ serverDoc # {}
+    /\ \/ localEdits \ serverDoc # {}
+       \/ RegistersOnEveryFrame /\ registry[replica] = 0
     /\ frame' = [edits |-> localEdits \ serverDoc, replica |-> replica,
                  sess |-> sessGen]
     /\ pc' = "received"
@@ -316,24 +317,45 @@ Reject(newIssue) ==
 
 \* The generation that the commit binds the replica to and admits the edits
 \* under: attachment.membershipEpoch (the snapshot's frameMember epoch must
-\* equal it). Before the session fence: the snapshot's notificationEpoch.
+\* equal it). Before the fix: the snapshot's notificationEpoch.
 BindGen == IF ChecksSessionGeneration THEN frame.sess ELSE snapGen
 
 \* Step 1: `if (!(await this.hasAuthority(attachment, true)))
 \*    return this.closeProtocol(socket, "membership_revoked", 4403)`;
 \* hasPlanSyncAuthority requires an active member still in
-\* attachment.membershipEpoch.
+\* attachment.membershipEpoch. Then, with no await on D1 in between and
+\* inside runSerialized: registerPlanActorForSession in
+\* src/lib/server/plan-actor-authority.ts against actor_registry. A known
+\* replica must carry the session's generation; a new replica must hold no
+\* change that the server lacks. A failure throws
+\* PlanDocumentError("unregistered_plan_actor"), closed with 4422. A frame
+\* with no new change commits the registration in the transactionSync at
+\* the end of webSocketMessage, with no await before it.
 ServerChecksFrameAuthority ==
     /\ pc = "received"
-    /\ LET d1OK == \/ ~ChecksD1Membership
+    /\ LET row == registry[frame.replica]
+           d1OK == \/ ~ChecksD1Membership
                    \/ memberActive /\ (~ChecksSessionGeneration
                                        \/ memberGen = frame.sess)
-       IN IF d1OK
-            THEN /\ pc' = "snapshot"
-                 /\ attempt' = 0
-                 /\ UNCHANGED <<frame, snapGen, issue, conn>>
-            ELSE Reject("revoked")
-    /\ UNCHANGED <<d1Vars, storeVars, sessGen, replica, replicasUsed,
+           regOK == IF row # 0
+                      THEN ~ChecksStoredEpoch \/ row = frame.sess
+                      ELSE ~ChecksNewReplicaHeads \/ frame.edits = {}
+       IN IF ~d1OK THEN /\ Reject("revoked")
+                        /\ UNCHANGED registry
+          ELSE IF RegistersOnEveryFrame /\ ~regOK
+            THEN /\ Reject("unavailable")
+                 /\ UNCHANGED registry
+          ELSE IF frame.edits = {}
+            THEN /\ registry' = IF row = 0
+                                  THEN [registry EXCEPT ![frame.replica] = frame.sess]
+                                  ELSE registry
+                 /\ pc' = "idle"
+                 /\ frame' = NoFrame
+                 /\ UNCHANGED <<snapGen, attempt, issue, conn>>
+          ELSE /\ pc' = "snapshot"
+               /\ attempt' = 0
+               /\ UNCHANGED <<registry, frame, snapGen, issue, conn>>
+    /\ UNCHANGED <<d1Vars, serverDoc, sessGen, replica, replicasUsed,
                    authority, localEdits, nextEdit, ghostVars>>
 
 \* validateCandidateForAuthority, one attempt: loadPlanSyncAuthoritySnapshot
@@ -366,7 +388,7 @@ ServerTakesAuthoritySnapshot ==
 \* validateCandidateForAuthority: the `confirmation` re-read. An equal
 \* authoritySnapshotDigest returns, and webSocketMessage commits in one
 \* ctx.storage.transactionSync with no await in between: plan_document,
-\* actor_registry upsert (actorBinding), ledgers, outbox,
+\* actor_registry upsert (actorBinding ?? registration), ledgers, outbox,
 \* sync_sessions, frame_receipts. A different digest retries (3 attempts in
 \* all), then throws unregistered_plan_actor. A D1 change after this read
 \* and before the commit is the same, for the Durable Object, as a D1 change
