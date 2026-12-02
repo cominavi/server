@@ -195,6 +195,8 @@ Miniflare state under `.wrangler/`; never pass `--remote` for this.
 | `pnpm build`             | Type-check and create the production Worker bundle         |
 | `pnpm check`             | Run Astro and TypeScript diagnostics                       |
 | `pnpm test`              | Run deterministic service, migration, and race tests       |
+| `pnpm test:agent [name]` | Same tests; prints only failures and one summary line      |
+| `pnpm test:perf`         | Opt-in serial wall-clock budgets in `tests/perf`           |
 | `pnpm fixture:automerge` | Regenerate the Automerge 3.2.6 wire vectors                |
 | `pnpm seed:c108`         | Regenerate the idempotent D1 seed from local retained data |
 | `pnpm preview`           | Preview the production build locally                       |
