@@ -27,6 +27,11 @@ CONSTANTS
         \* FALSE models the current code. TRUE is a HYPOTHETICAL fix (not in
         \* the code): the server records the replica's generation when it
         \* serves the bootstrap, so actor_registry has a row before any edit.
+    AssumeRegisteredReplica,
+        \* Environment assumption, not code. TRUE: the owner removes or
+        \* reinstates the member only while the device's current replica has
+        \* an actor_registry row. It excludes finding F1, so the remaining
+        \* guards of the current code are checked with reinstatement.
     Break
         \* "none" models the code. Any other value removes one guard, to
         \* show that the invariants can fail (see the SKILL.md run table).
@@ -34,6 +39,7 @@ CONSTANTS
 Breaks == {"none", "no_frame_membership", "no_epoch_check"}
 ASSUME Break \in Breaks
 ASSUME ServerBindsReplicaAtBootstrap \in BOOLEAN
+ASSUME AssumeRegisteredReplica \in BOOLEAN
 ASSUME MaxEdits \in Nat /\ MaxMembershipChanges \in Nat /\ MaxReplicas \in Nat
 
 Edits == 1..MaxEdits
@@ -125,6 +131,12 @@ Init ==
 -----------------------------------------------------------------------------
 (* Owner and D1                                                            *)
 
+\* The environment assumption AssumeRegisteredReplica (see CONSTANTS).
+OwnerMayChangeMembership ==
+    IF AssumeRegisteredReplica /\ replica # NoReplica
+      THEN registry[replica] # 0
+      ELSE TRUE
+
 \* src/lib/server/shared-plans.ts setPlanMemberRevoked(..., revoked = true),
 \* called by revokeSharedPlanMember (src/api/routers/plans-control.ts). One D1
 \* batch sets revoked_at and notification_epoch + 1. The route then awaits
@@ -132,6 +144,7 @@ Init ==
 OwnerRevokesMember ==
     /\ memberActive
     /\ membershipChanges < MaxMembershipChanges
+    /\ OwnerMayChangeMembership
     /\ memberActive' = FALSE
     /\ memberGen' = memberGen + 1
     /\ membershipChanges' = membershipChanges + 1
@@ -157,6 +170,7 @@ WorkerFencesMember ==
 OwnerReinstatesMember ==
     /\ ~memberActive
     /\ membershipChanges < MaxMembershipChanges
+    /\ OwnerMayChangeMembership
     /\ memberActive' = TRUE
     /\ memberGen' = memberGen + 1
     /\ membershipChanges' = membershipChanges + 1
