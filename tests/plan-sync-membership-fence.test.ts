@@ -1,7 +1,6 @@
 // End-to-end checks of the Shared Plan membership fence against the real
 // PlanSyncObject: the paths that the TLA+ model in
-// verification/shared-plan-sync/MembershipFence.tla found and the session
-// generation fence closes. Each test drives the
+// verification/shared-plan-sync/MembershipFence.tla found. Each test drives the
 // Durable Object with real Automerge sync messages, a node:sqlite Durable
 // Object storage, and the D1 revoke/reinstate code in shared-plans.ts.
 import * as Automerge from "@automerge/automerge";
@@ -71,19 +70,56 @@ test("a frame queued behind other Durable Object work across a revoke and reinst
   assert.equal(plan.serverHasOperation(operationID), false);
 });
 
-test("valid offline edits made while active still sync on first connect", async () => {
+test("an offline replica that negotiated before removal cannot upload after reinstatement", async () => {
+  const plan = await planFixture();
+  const device = await plan.bootstrapDevice();
+  const first = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, first), null);
+  await plan.disconnect(first);
+
+  await plan.revokeEditor({ fence: true });
+  const operationID = device.edit(9003);
+  await plan.reinstateEditor();
+
+  const second = await plan.connect(device);
+  const error = await plan.syncUntilQuiet(device, second);
+  assert.equal(error?.code, "unregistered_plan_actor");
+  assert.equal(plan.serverHasOperation(operationID), false);
+});
+
+test("a replica granted authority by a hello whose frames never arrived cannot upload after reinstatement", async () => {
   const plan = await planFixture();
   const device = await plan.bootstrapDevice();
   const first = await plan.connect(device);
   // iOS persists offlineMutationAuthority on the hello; the connection drops
-  // before any frame of this session reaches the Durable Object, so the
-  // server has no actor_registry row for the replica.
+  // before any frame of this session reaches the Durable Object.
   await plan.disconnect(first);
+
+  await plan.revokeEditor({ fence: true });
   const operationID = device.edit(9004);
+  await plan.reinstateEditor();
 
   const second = await plan.connect(device);
-  assert.equal(await plan.syncUntilQuiet(device, second), null);
-  assert.equal(plan.serverHasOperation(operationID), true);
+  const error = await plan.syncUntilQuiet(device, second);
+  assert.equal(error?.code, "unregistered_plan_actor");
+  assert.equal(plan.serverHasOperation(operationID), false);
+});
+
+test("a new replica's first frame that holds offline edits is rejected even while active", async () => {
+  // The known cost of the strict fence (SKILL.md, F1): the server cannot
+  // tell these edits from edits made while removed, and iOS keeps the same
+  // replica after unregistered_plan_actor. Blocked on the protocol change
+  // that presents the replica's generation.
+  const plan = await planFixture();
+  const device = await plan.bootstrapDevice();
+  const first = await plan.connect(device);
+  await plan.disconnect(first);
+  const operationID = device.edit(9008);
+
+  const second = await plan.connect(device);
+  const error = await plan.syncUntilQuiet(device, second);
+  assert.equal(error?.code, "unregistered_plan_actor");
+  assert.equal(plan.serverHasOperation(operationID), false);
 });
 
 test("edits in the replica's own generation and a fresh replica after reinstatement are admitted", async () => {

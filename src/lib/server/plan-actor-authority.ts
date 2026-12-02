@@ -82,6 +82,53 @@ export function preparePlanActorAuthorities(
   return { actors, actorBinding };
 }
 
+/**
+ * Binds the frame's replica and actor to the session's membership generation
+ * the first time the Durable Object sees them, on any frame, not only on a
+ * content change. Returns the binding to store, or null when the stored
+ * binding already matches.
+ *
+ * A replica can edit offline as soon as a hello grants it authority, before
+ * any of its frames arrives. So a replica that is new to the server must hold
+ * no change that the server lacks (`clientHeadsKnown`): otherwise its edits
+ * were made without a recorded generation, possibly while the member was
+ * removed, and are rejected. A known replica must be in this session's
+ * generation; after a revoke and a reinstate the member uses a fresh replica.
+ */
+export function registerPlanActorForSession(
+  attachment: SocketAttachment,
+  replicaID: string,
+  actorID: string,
+  rows: readonly StoredPlanActor[],
+  clientHeadsKnown: boolean,
+): PlanActorAuthority | null {
+  const existing = rows.filter(
+    (row) =>
+      row.actor_id === actorID ||
+      (row.user_id === attachment.userID && row.replica_id === replicaID),
+  );
+  for (const row of existing) {
+    if (
+      row.actor_id !== actorID ||
+      row.user_id !== attachment.userID ||
+      row.user_public_id !== attachment.userPublicID ||
+      row.replica_id !== replicaID ||
+      row.membership_epoch !== attachment.membershipEpoch
+    )
+      throw unregisteredActor();
+  }
+  if (existing.length > 0) return null;
+  if (!clientHeadsKnown) throw unregisteredActor();
+  return {
+    actorID,
+    userID: attachment.userID,
+    userPublicID: attachment.userPublicID,
+    replicaID,
+    authVersion: attachment.authVersion,
+    membershipEpoch: attachment.membershipEpoch,
+  };
+}
+
 function unregisteredActor(): PlanDocumentError {
   return new PlanDocumentError("unregistered_plan_actor");
 }
