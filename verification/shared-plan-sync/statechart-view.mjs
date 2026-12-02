@@ -54,11 +54,16 @@ export const step = (action, from, to) => {
         ? "the user edits the plan"
         : "the user edits the plan [while removed]";
     case "DeviceSendsFrame":
-      return "the iPhone sends its edits";
+      return from.localEdits.some((e) => !from.serverDoc.includes(e))
+        ? "the iPhone sends its edits"
+        : "the iPhone sends its first sync frame";
     case "ServerChecksFrameAuthority":
-      return to.pc === "idle"
-        ? "the server rejects the frame: no access in this generation"
-        : "the server sees access";
+      if (to.pc !== "idle") return "the server sees access";
+      if (to.issue !== from.issue || to.conn !== from.conn)
+        return to.issue === "revoked"
+          ? "the server rejects the frame: no access in this generation"
+          : "the server rejects the replica";
+      return "the server records the replica's generation";
     case "ServerTakesAuthoritySnapshot":
       return to.pc === "idle"
         ? "the server rejects the replica"
