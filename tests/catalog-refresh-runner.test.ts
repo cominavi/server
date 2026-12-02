@@ -235,16 +235,16 @@ test("OS advisory locking admits one runner and never wedges on stale file bytes
 test("an unexpected advisory-lock helper exit is fatal to the owning runner", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-run-lock-loss-test-"));
   try {
-    let lost: Error | null = null;
-    const first = await acquireCatalogRefreshRunLock(directory, (error) => {
-      lost = error;
+    // Await the loss callback itself rather than polling for a fixed 500ms:
+    // the helper's exit event can arrive later than that on a loaded machine.
+    // The runner's --test-timeout still fails this test if it never fires.
+    let reportLoss!: (error: Error) => void;
+    const lost = new Promise<Error>((resolve) => {
+      reportLoss = resolve;
     });
+    const first = await acquireCatalogRefreshRunLock(directory, reportLoss);
     process.kill(first.helperPID, "SIGKILL");
-    for (let attempt = 0; attempt < 50 && !lost; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    assert.ok(lost);
-    assert.match((lost as Error).message, /exited unexpectedly/);
+    assert.match((await lost).message, /exited unexpectedly/);
     const successor = await acquireCatalogRefreshRunLock(directory);
     await successor.release();
   } finally {

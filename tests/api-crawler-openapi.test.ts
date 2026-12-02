@@ -191,9 +191,11 @@ test("crawler ingress rejects an open oversized request stream without waiting o
     const response = await Promise.race([
       app.fetch(request, env, executionContext),
       new Promise<never>((_, reject) => {
+        // Only a hang guard: a correct rejection takes milliseconds, so the
+        // bound is generous enough not to trip on a loaded parallel run.
         timeout = setTimeout(
           () => reject(new Error("oversized crawler body rejection timed out")),
-          1_000,
+          10_000,
         );
       }),
     ]);
