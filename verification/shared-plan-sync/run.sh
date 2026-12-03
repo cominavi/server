@@ -87,31 +87,47 @@ fi
 
 # --- runs -------------------------------------------------------------------
 # name | constants | invariant | expected
-#   constants: MaxEdits,MaxMembershipChanges,MaxReplicas,Break
+#   constants: MaxEdits,MaxMembershipChanges,MaxReplicas,Client,
+#              RequireGeneration,Break
+#   Client:    presents (the iOS app presents its replica's generation) or
+#              legacy (an iOS build from before cominavi/cominavi#69)
 #   expected:  pass, or violated (the invariant must fail), or
 #              finding (violated, and it is a known bug in the current code)
+#   legacy/*:  F1 offline stays open for clients that present no generation
+#              until COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION is "true".
+#   legacy+switch/*: the switch is on, and the device starts with a replica
+#              that a legacy session bound before the flip (LegacyRowAtStart).
+#              Only that replica can still sync.
 #   pre-fix:   the code before the fix of finding F1; it must still fail
 RUNS="
-code/revoked-edits                 |4,5,4,none                |RevokedEditsNeverAdmitted |pass
-code/generation-binding            |4,5,4,none                |ReplicaGenerationBinding  |pass
-code/reachable                     |4,5,4,none                |NoEditEverAdmitted        |violated
-code+break-frame/edits             |4,5,4,no_frame_membership |RevokedEditsNeverAdmitted |violated
-code+break-epoch/edits             |4,5,4,no_epoch_check      |RevokedEditsNeverAdmitted |violated
-code+break-epoch/generation        |4,5,4,no_epoch_check      |ReplicaGenerationBinding  |violated
-code+break-heads/edits             |4,5,4,no_heads_check      |RevokedEditsNeverAdmitted |violated
-code+break-heads/generation        |4,5,4,no_heads_check      |ReplicaGenerationBinding  |violated
-pre-fix/edits                      |4,5,4,pre_fix             |RevokedEditsNeverAdmitted |violated
-pre-fix/generation                 |4,5,4,pre_fix             |ReplicaGenerationBinding  |violated
+code/revoked-edits                  |4,5,4,presents,FALSE,none                     |RevokedEditsNeverAdmitted |pass
+code/generation-binding             |4,5,4,presents,FALSE,none                     |ReplicaGenerationBinding  |pass
+code/reachable                      |4,5,4,presents,FALSE,none                     |NoEditEverAdmitted        |violated
+code+switch/revoked-edits           |4,5,4,presents,TRUE,none                      |RevokedEditsNeverAdmitted |pass
+legacy/edits                        |4,5,4,legacy,FALSE,none                       |RevokedEditsNeverAdmitted |finding
+legacy/generation                   |4,5,4,legacy,FALSE,none                       |ReplicaGenerationBinding  |finding
+legacy+switch/edits                 |4,5,4,legacy,TRUE,none                        |RevokedEditsNeverAdmitted |pass
+legacy+switch/generation            |4,5,4,legacy,TRUE,none                        |ReplicaGenerationBinding  |pass
+legacy+switch/reachable             |4,5,4,legacy,TRUE,none                        |NoEditEverAdmitted        |violated
+code+break-frame/edits              |4,5,4,presents,FALSE,no_frame_membership      |RevokedEditsNeverAdmitted |violated
+legacy+switch+break-epoch/edits     |4,5,4,legacy,TRUE,no_epoch_check              |RevokedEditsNeverAdmitted |violated
+legacy+switch+break-epoch/generation|4,5,4,legacy,TRUE,no_epoch_check              |ReplicaGenerationBinding  |violated
+code+break-presented/edits          |4,5,4,presents,FALSE,no_presented_check       |RevokedEditsNeverAdmitted |violated
+code+break-presented/generation     |4,5,4,presents,FALSE,no_presented_check       |ReplicaGenerationBinding  |violated
+code+break-ios-overwrite/edits      |4,5,4,presents,FALSE,ios_overwrites_generation|RevokedEditsNeverAdmitted |violated
+code+break-ios-overwrite/generation |4,5,4,presents,FALSE,ios_overwrites_generation|ReplicaGenerationBinding  |violated
+pre-fix/edits                       |4,5,4,legacy,FALSE,pre_fix                    |RevokedEditsNeverAdmitted |violated
+pre-fix/generation                  |4,5,4,legacy,FALSE,pre_fix                    |ReplicaGenerationBinding  |violated
 "
 
 trim() { printf '%s' "$1" | sed 's/^ *//;s/ *$//'; }
 start=$(date +%s)
 failures=0
-printf '%-34s %-26s %-9s %-9s %s\n' RUN INVARIANT EXPECTED RESULT MATCH
+printf '%-36s %-26s %-9s %-9s %s\n' RUN INVARIANT EXPECTED RESULT MATCH
 while IFS='|' read -r name consts inv expect; do
   name="$(trim "$name")"; [ -z "$name" ] && continue
   consts="$(trim "$consts")"; inv="$(trim "$inv")"; expect="$(trim "$expect")"
-  IFS=',' read -r edits changes replicas brk <<EOF
+  IFS=',' read -r edits changes replicas client require brk <<EOF
 $consts
 EOF
   dir="$out/$name"
@@ -123,6 +139,8 @@ CONSTANTS
   MaxEdits = $edits
   MaxMembershipChanges = $changes
   MaxReplicas = $replicas
+  Client = "$client"
+  RequireGeneration = $require
   Break = "$brk"
 INVARIANT TypeOK
 INVARIANT $inv
@@ -140,7 +158,7 @@ EOF
     *) want="$expect" ;;
   esac
   if [ "$result" = "$want" ]; then match=ok; else match=MISMATCH; failures=$((failures + 1)); fi
-  printf '%-34s %-26s %-9s %-9s %s\n' "$name" "$inv" "$expect" "$result" "$match"
+  printf '%-36s %-26s %-9s %-9s %s\n' "$name" "$inv" "$expect" "$result" "$match"
   if [ "$match" != ok ] || [ "$expect" = finding ]; then echo "    log: $log"; fi
 done <<EOF
 $RUNS
