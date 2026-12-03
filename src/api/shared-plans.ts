@@ -58,6 +58,12 @@ export const syncSnapshotSchema = z.object({
   v: z.literal(1),
   document: z.string().regex(/^[A-Za-z0-9_-]+$/),
   heads: z.array(z.string().regex(/^[0-9a-f]{64}$/)),
+  /**
+   * The member's membership generation (`notification_epoch`) that grants
+   * the authority of this snapshot. A client stores it with the replica that
+   * it builds from this snapshot and presents it on every sync connection.
+   */
+  membershipGeneration: z.number().int().positive(),
 });
 
 export const listSharedPlansOperation = authenticatedProcedure

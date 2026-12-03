@@ -260,6 +260,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           v: 1,
           document: base64URL(Automerge.save(document)),
           heads: Automerge.getHeads(document),
+          membershipGeneration: membershipEpoch,
         });
       }
       if (
