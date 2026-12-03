@@ -135,7 +135,12 @@ for (const transport of [
   {
     name: "HTTP sync bootstrap checks membership and forwards bound authority",
     upgrade: null,
-    objectResponse: { v: 1, document: "AQID", heads: ["a".repeat(64)] },
+    objectResponse: {
+      v: 1,
+      document: "AQID",
+      heads: ["a".repeat(64)],
+      membershipGeneration: 1,
+    },
     internalURL: undefined,
   },
   {
