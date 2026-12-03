@@ -5,6 +5,8 @@ import {
   classifySyncFrame,
   hasPlanSessionCapacity,
   isCanonicalSyncUUID,
+  membershipGenerationHeader,
+  parsePresentedMembershipGeneration,
   parseSyncEnvelope,
   planSyncErrorEnvelope,
   type SocketAttachment,
@@ -270,6 +272,18 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         return new Response("Not found", { status: 404 });
       }
 
+      // The generation that the device stored with its replica, forwarded
+      // by the upgrade route (which already rejected a malformed value).
+      const presentedGeneration = parsePresentedMembershipGeneration(
+        request.headers.get(membershipGenerationHeader),
+      );
+      if (presentedGeneration === null) {
+        return Response.json(
+          { error: "invalid_membership_generation" },
+          { status: 400 },
+        );
+      }
+
       this.cleanupStaleSessions();
       const activeAttachments = this.ctx
         .getWebSockets()
@@ -294,6 +308,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         planID: authority.planID,
         authVersion: authority.authVersion,
         membershipEpoch,
+        ...(presentedGeneration === undefined ? {} : { presentedGeneration }),
       };
       server.serializeAttachment(attachment);
       this.ctx.acceptWebSocket(server);
@@ -321,6 +336,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         nextServerSeq: 1,
         mutationsEnabled:
           String(this.env.COMINAVI_SHARED_PLAN_MUTATIONS_ENABLED) === "true",
+        // The generation that this session's authority belongs to. iOS keeps
+        // the generation it stored with the replica at bootstrap and presents
+        // that one; a hello in another generation means the replica is stale.
+        membershipGeneration: membershipEpoch,
       });
       // Complete the HTTP 101 response before emitting the first data frame.
       // Foundation's WebSocket implementation treats a frame delivered while
@@ -416,9 +435,9 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         }
 
         const current = this.loadDocument();
-        // Bind a replica to the session's generation on its first frame, and
-        // reject a known replica from another generation or a new replica that
-        // already holds changes the server lacks.
+        // Bind a replica to the session's generation on its first frame,
+        // only when the device presented that generation, and reject a known
+        // replica from another generation.
         const registration = registerPlanActorForSession(
           attachment,
           envelope.replicaID,
@@ -428,10 +447,8 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             envelope.replicaID,
             envelope.actorID,
           ),
-          Automerge.hasHeads(
-            current,
-            Automerge.decodeSyncMessage(payload).heads,
-          ),
+          String(this.env.COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION) ===
+            "true",
         );
         const priorHeads = sortedHeads(current);
         const syncState = Automerge.decodeSyncState(
@@ -1221,7 +1238,9 @@ function attachmentFor(socket: WebSocket): SocketAttachment | null {
   const value: unknown = socket.deserializeAttachment();
   return isRecord(value) &&
     value.v === 1 &&
-    Number.isSafeInteger(value.membershipEpoch)
+    Number.isSafeInteger(value.membershipEpoch) &&
+    (value.presentedGeneration === undefined ||
+      Number.isSafeInteger(value.presentedGeneration))
     ? (value as unknown as SocketAttachment)
     : null;
 }

@@ -49,6 +49,14 @@
     "COMINAVI_APPLE_TEAM_ID": "F25GFFJL49",
     "COMINAVI_TESTFLIGHT_URL": "https://testflight.apple.com/join/HrDC1xuC",
     "COMINAVI_SHARED_PLAN_MUTATIONS_ENABLED": "true",
+    // Rollout switch for the presented membership generation (step 5 of
+    // cominavi/cominavi#69). While "false", a Shared Plan sync session that
+    // presents no X-ComiNavi-Membership-Generation binds a new replica to the
+    // current generation (legacy clients; the offline route of finding F1
+    // stays open for them). Set it to "true" once the iOS release that
+    // presents the generation is out: such a replica is then rejected with
+    // unregistered_plan_actor.
+    "COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION": "false",
   },
   "d1_databases": [
     {

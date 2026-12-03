@@ -142,12 +142,14 @@ for (const transport of [
       membershipGeneration: 1,
     },
     internalURL: undefined,
+    presentedGeneration: null,
   },
   {
     name: "WebSocket sync upgrade checks membership and forwards bound authority",
     upgrade: "websocket",
     objectResponse: { connected: true },
     internalURL: "https://plan-sync.internal/connect",
+    presentedGeneration: "7",
   },
 ] as const) {
   test(transport.name, async () => {
@@ -226,6 +228,12 @@ for (const transport of [
         headers: {
           Authorization: `Bearer ${token.token}`,
           ...(transport.upgrade ? { Upgrade: transport.upgrade } : {}),
+          ...(transport.presentedGeneration
+            ? {
+                "X-ComiNavi-Membership-Generation":
+                  transport.presentedGeneration,
+              }
+            : {}),
         },
       }),
       {
@@ -250,5 +258,36 @@ for (const transport of [
     assert.equal(internalRequest?.headers.get("X-ComiNavi-Auth-Version"), "3");
     assert.equal(internalRequest?.headers.get("X-ComiNavi-Plan-ID"), planID);
     assert.equal(internalRequest?.headers.get("X-ComiNavi-Comiket-No"), "108");
+    assert.equal(
+      internalRequest?.headers.get("X-ComiNavi-Membership-Generation"),
+      transport.presentedGeneration,
+    );
   });
 }
+
+test("WebSocket sync upgrade refuses a malformed presented membership generation", async () => {
+  const app = createHomepageApp(() => new Response("astro"));
+  for (const value of ["0", "007", "-3", "2.5", "x", "9007199254740992"]) {
+    const response = await app.fetch(
+      new Request(
+        "https://cominavi.net/api/v2/plans/00000000-0000-4000-8000-000000000001/sync",
+        {
+          headers: {
+            Upgrade: "websocket",
+            "X-ComiNavi-Membership-Generation": value,
+          },
+        },
+      ),
+      {
+        COMINAVI_PLAN_SYNC: {
+          idFromName: () => assert.fail("must not reach the Durable Object"),
+        },
+      } as unknown as Cloudflare.Env,
+      executionContext,
+    );
+    assert.equal(response.status, 400, value);
+    assert.deepEqual(await response.json(), {
+      error: "invalid_membership_generation",
+    });
+  }
+});

@@ -29,9 +29,13 @@ export function preparePlanActorAuthorities(
   );
   // The frame belongs to the session's membership generation. A content
   // frame is never admitted under a later generation (revoke + reinstate).
+  // The device's presented generation (the one stored with its replica) must
+  // be the generation that the edit is admitted under.
   if (
     !frameMember ||
-    frameMember.notificationEpoch !== attachment.membershipEpoch
+    frameMember.notificationEpoch !== attachment.membershipEpoch ||
+    (attachment.presentedGeneration !== undefined &&
+      attachment.presentedGeneration !== frameMember.notificationEpoch)
   )
     throw unregisteredActor();
   const existingActor = rows.find((row) => row.actor_id === actorID);
@@ -89,19 +93,28 @@ export function preparePlanActorAuthorities(
  * binding already matches.
  *
  * A replica can edit offline as soon as a hello grants it authority, before
- * any of its frames arrives. So a replica that is new to the server must hold
- * no change that the server lacks (`clientHeadsKnown`): otherwise its edits
- * were made without a recorded generation, possibly while the member was
- * removed, and are rejected. A known replica must be in this session's
- * generation; after a revoke and a reinstate the member uses a fresh replica.
+ * any of its frames arrives, so the server cannot tell from the frame when its
+ * edits were made. The device therefore presents the generation that it
+ * stored with the replica (`attachment.presentedGeneration`), and a new
+ * replica is bound only when that is the session's generation. A stale
+ * generation means the member was revoked (and possibly reinstated) since the
+ * replica got authority; its edits are rejected and the device rotates to a
+ * fresh replica. A known replica must be in this session's generation and
+ * match a presented generation.
+ *
+ * A client that presents no generation is bound to the session's generation
+ * (the legacy behavior, which leaves the offline route of finding F1 open)
+ * until `requirePresentedGeneration`
+ * (`COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION`) is switched on.
  */
 export function registerPlanActorForSession(
   attachment: SocketAttachment,
   replicaID: string,
   actorID: string,
   rows: readonly StoredPlanActor[],
-  clientHeadsKnown: boolean,
+  requirePresentedGeneration: boolean,
 ): PlanActorAuthority | null {
+  const presented = attachment.presentedGeneration;
   const existing = rows.filter(
     (row) =>
       row.actor_id === actorID ||
@@ -113,12 +126,18 @@ export function registerPlanActorForSession(
       row.user_id !== attachment.userID ||
       row.user_public_id !== attachment.userPublicID ||
       row.replica_id !== replicaID ||
-      row.membership_epoch !== attachment.membershipEpoch
+      row.membership_epoch !== attachment.membershipEpoch ||
+      (presented !== undefined && row.membership_epoch !== presented)
     )
       throw unregisteredActor();
   }
   if (existing.length > 0) return null;
-  if (!clientHeadsKnown) throw unregisteredActor();
+  if (
+    presented === undefined
+      ? requirePresentedGeneration
+      : presented !== attachment.membershipEpoch
+  )
+    throw unregisteredActor();
   return {
     actorID,
     userID: attachment.userID,

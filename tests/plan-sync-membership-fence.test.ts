@@ -87,12 +87,16 @@ test("an offline replica that negotiated before removal cannot upload after rein
   assert.equal(plan.serverHasOperation(operationID), false);
 });
 
-test("a replica granted authority by a hello whose frames never arrived cannot upload after reinstatement", async () => {
+test("F1 offline: a replica that presents the generation of its bootstrap cannot upload edits made while removed", async () => {
+  // The counterexample of cominavi/cominavi#69: the replica bootstraps in
+  // generation 1 and gets authority from a hello whose frames never arrive,
+  // so the server has no actor_registry row for it. The member is revoked
+  // (2) and reinstated (3) while the device is offline and edits.
   const plan = await planFixture();
+  const observer = await plan.connectObserver();
   const device = await plan.bootstrapDevice();
+  assert.equal(device.generation, 1);
   const first = await plan.connect(device);
-  // iOS persists offlineMutationAuthority on the hello; the connection drops
-  // before any frame of this session reaches the Durable Object.
   await plan.disconnect(first);
 
   await plan.revokeEditor({ fence: true });
@@ -100,26 +104,111 @@ test("a replica granted authority by a hello whose frames never arrived cannot u
   await plan.reinstateEditor();
 
   const second = await plan.connect(device);
+  assert.equal(second.hello.membershipGeneration, 3);
+  const error = await plan.syncUntilQuiet(device, second);
+  assert.equal(error?.code, "unregistered_plan_actor");
+  assert.equal(plan.serverHasOperation(operationID), false);
+  assert.equal(plan.actorRegistryRows(), 0);
+  assert.equal(observer.socket.sent.filter(isSync).length, 0);
+  assert.equal(plan.notificationCount(), 0);
+});
+
+test("valid offline edits made while active sync on the next connect in the same generation", async () => {
+  const plan = await planFixture();
+  const observer = await plan.connectObserver();
+  const device = await plan.bootstrapDevice();
+  const first = await plan.connect(device);
+  // iOS persists offlineMutationAuthority on the hello; the connection drops
+  // before any frame of this session reaches the Durable Object, so the
+  // server has no actor_registry row for the replica.
+  await plan.disconnect(first);
+  const operationID = device.edit(9008);
+
+  const second = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, second), null);
+  assert.equal(plan.serverHasOperation(operationID), true);
+  assert.equal(plan.actorRegistryRows(), 1);
+  await plan.drain();
+  assert.ok(observer.socket.sent.filter(isSync).length > 0);
+  assert.ok(plan.notificationCount() > 0);
+});
+
+test("a client that presents no generation is bound until the rollout switch is on", async () => {
+  for (const requireGeneration of [false, true]) {
+    const plan = await planFixture({ requireGeneration });
+    const device = await plan.bootstrapDevice();
+    const first = await plan.connect(device, { present: null });
+    await plan.disconnect(first);
+    const operationID = device.edit(9009);
+
+    const second = await plan.connect(device, { present: null });
+    const error = await plan.syncUntilQuiet(device, second);
+    if (requireGeneration) {
+      assert.equal(error?.code, "unregistered_plan_actor");
+      assert.equal(plan.serverHasOperation(operationID), false);
+    } else {
+      assert.equal(error, null);
+      assert.equal(plan.serverHasOperation(operationID), true);
+    }
+  }
+});
+
+test("F1 offline stays open for a client that presents no generation until the rollout switch is on", async () => {
+  // Legacy iOS builds cannot present the generation. While
+  // COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION is "false" the server keeps
+  // their old behavior, so this route of finding F1 stays open for them.
+  for (const requireGeneration of [false, true]) {
+    const plan = await planFixture({ requireGeneration });
+    const device = await plan.bootstrapDevice();
+    const first = await plan.connect(device, { present: null });
+    await plan.disconnect(first);
+
+    await plan.revokeEditor({ fence: true });
+    const operationID = device.edit(9010);
+    await plan.reinstateEditor();
+
+    const second = await plan.connect(device, { present: null });
+    const error = await plan.syncUntilQuiet(device, second);
+    assert.equal(
+      plan.serverHasOperation(operationID),
+      !requireGeneration,
+      `requireGeneration=${requireGeneration}`,
+    );
+    if (requireGeneration) assert.equal(error?.code, "unregistered_plan_actor");
+  }
+});
+
+test("a known replica that presents another generation than its binding is rejected", async () => {
+  const plan = await planFixture();
+  const device = await plan.bootstrapDevice();
+  const first = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, first), null);
+  assert.equal(plan.actorRegistryRows(), 1);
+  await plan.disconnect(first);
+  const operationID = device.edit(9011);
+
+  const second = await plan.connect(device, { present: 2 });
   const error = await plan.syncUntilQuiet(device, second);
   assert.equal(error?.code, "unregistered_plan_actor");
   assert.equal(plan.serverHasOperation(operationID), false);
 });
 
-test("a new replica's first frame that holds offline edits is rejected even while active", async () => {
-  // The known cost of the strict fence (SKILL.md, F1): the server cannot
-  // tell these edits from edits made while removed, and iOS keeps the same
-  // replica after unregistered_plan_actor. Blocked on the protocol change
-  // that presents the replica's generation.
+test("the hello carries the session's membership generation and a malformed presented generation is refused", async () => {
   const plan = await planFixture();
   const device = await plan.bootstrapDevice();
   const first = await plan.connect(device);
+  assert.equal(first.hello.membershipGeneration, 1);
   await plan.disconnect(first);
-  const operationID = device.edit(9008);
+  await plan.revokeEditor({ fence: true });
+  await plan.reinstateEditor();
+  const rebuilt = await plan.bootstrapDevice();
+  assert.equal(rebuilt.generation, 3);
+  const second = await plan.connect(rebuilt);
+  assert.equal(second.hello.membershipGeneration, 3);
 
-  const second = await plan.connect(device);
-  const error = await plan.syncUntilQuiet(device, second);
-  assert.equal(error?.code, "unregistered_plan_actor");
-  assert.equal(plan.serverHasOperation(operationID), false);
+  for (const value of ["0", "01", "-1", "1.0", "abc", "", "9007199254740992"]) {
+    assert.equal(await plan.connectStatus(value), 400, value);
+  }
 });
 
 test("edits in the replica's own generation and a fresh replica after reinstatement are admitted", async () => {
@@ -154,6 +243,7 @@ test("edits in the replica's own generation and a fresh replica after reinstatem
 interface ServerMessage {
   type: string;
   code?: string;
+  membershipGeneration?: number;
   sessionID?: string;
   seq?: number;
   frameID?: string;
@@ -183,12 +273,21 @@ class FakeSocket {
   }
 }
 
+function isSync(message: ServerMessage): boolean {
+  return message.type === "sync";
+}
+
 class Device {
   readonly replicaID = crypto.randomUUID();
   readonly actorID = randomHex(16);
   document: Automerge.Doc<PlanDocument>;
 
-  constructor(bytes: Uint8Array) {
+  // generation: the membership generation that the bootstrap snapshot sent,
+  // stored with the replica and presented on every upgrade.
+  constructor(
+    bytes: Uint8Array,
+    readonly generation: number,
+  ) {
     this.document = Automerge.load<PlanDocument>(bytes, {
       actor: this.actorID,
     });
@@ -217,6 +316,7 @@ class Session {
   constructor(
     readonly sessionID: string,
     readonly socket: FakeSocket,
+    readonly hello: ServerMessage,
   ) {}
 
   lastError(): ServerMessage | null {
@@ -226,7 +326,7 @@ class Session {
   }
 }
 
-async function planFixture() {
+async function planFixture(options: { requireGeneration?: boolean } = {}) {
   const d1 = new SQLiteD1Database(d1Schema);
   d1.native.exec(`
     INSERT INTO users (id, public_id, display_name) VALUES
@@ -241,6 +341,7 @@ async function planFixture() {
   `);
   const storage = new DatabaseSync(":memory:");
   const accepted: FakeSocket[] = [];
+  let queued = 0;
   const background: Promise<unknown>[] = [];
   let lastPair: FakeSocket[] = [];
   const ctx = {
@@ -285,7 +386,17 @@ async function planFixture() {
   const env = {
     COMINAVI_DB: d1.binding,
     COMINAVI_SHARED_PLAN_MUTATIONS_ENABLED: "true",
-    COMINAVI_PUSH_QUEUE: { send: async () => {}, sendBatch: async () => {} },
+    COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION: String(
+      options.requireGeneration ?? false,
+    ),
+    COMINAVI_PUSH_QUEUE: {
+      send: async () => {
+        queued += 1;
+      },
+      sendBatch: async (messages: readonly unknown[]) => {
+        queued += messages.length;
+      },
+    },
   };
   const object = new PlanSyncObject(ctx as never, env as never) as unknown as {
     fetch(request: Request): Promise<Response>;
@@ -299,9 +410,15 @@ async function planFixture() {
   const drain = async () => {
     while (background.length > 0) await background.shift();
   };
-  const headers = (extra: Record<string, string> = {}) => ({
-    "X-ComiNavi-User-ID": "2",
-    "X-ComiNavi-User-Public-ID": editorPublicID,
+  const headers = (
+    extra: Record<string, string> = {},
+    user: { id: string; publicID: string } = {
+      id: "2",
+      publicID: editorPublicID,
+    },
+  ) => ({
+    "X-ComiNavi-User-ID": user.id,
+    "X-ComiNavi-User-Public-ID": user.publicID,
     "X-ComiNavi-Auth-Version": "1",
     "X-ComiNavi-Plan-ID": planID,
     "X-ComiNavi-Comiket-No": "108",
@@ -337,6 +454,39 @@ async function planFixture() {
     return error;
   };
 
+  const openSession = async (
+    requestHeaders: Record<string, string>,
+  ): Promise<Session> => {
+    const OriginalResponse = globalThis.Response;
+    const pairs = globalThis as unknown as { WebSocketPair: unknown };
+    pairs.WebSocketPair = function WebSocketPair() {
+      lastPair = [new FakeSocket(), new FakeSocket()];
+      return lastPair;
+    };
+    globalThis.Response = new Proxy(OriginalResponse, {
+      construct(target, args: [BodyInit | null, ResponseInit?]) {
+        if (args[1]?.status === 101) return { status: 101 };
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      const response = await object.fetch(
+        new Request("https://plan-sync.internal/connect", {
+          headers: requestHeaders,
+        }),
+      );
+      assert.equal(response.status, 101);
+    } finally {
+      globalThis.Response = OriginalResponse;
+    }
+    await drain();
+    const socket = lastPair[1]!;
+    const hello = socket.sent[0];
+    assert.equal(hello?.type, "hello");
+    socket.read = 1;
+    return new Session(hello.sessionID!, socket, hello);
+  };
+
   return {
     async bootstrapDevice(): Promise<Device> {
       const response = await object.fetch(
@@ -344,43 +494,54 @@ async function planFixture() {
           headers: headers(),
         }),
       );
-      const body = (await response.json()) as { document: string };
+      const body = (await response.json()) as {
+        document: string;
+        membershipGeneration: number;
+      };
       return new Device(
         Uint8Array.from(Buffer.from(body.document, "base64url")),
+        body.membershipGeneration,
       );
     },
 
-    async connect(device: Device): Promise<Session> {
-      void device;
-      const OriginalResponse = globalThis.Response;
-      const pairs = globalThis as unknown as { WebSocketPair: unknown };
-      pairs.WebSocketPair = function WebSocketPair() {
-        lastPair = [new FakeSocket(), new FakeSocket()];
-        return lastPair;
-      };
-      globalThis.Response = new Proxy(OriginalResponse, {
-        construct(target, args: [BodyInit | null, ResponseInit?]) {
-          if (args[1]?.status === 101) return { status: 101 };
-          return Reflect.construct(target, args);
-        },
-      });
-      try {
-        const response = await object.fetch(
-          new Request("https://plan-sync.internal/connect", {
-            headers: headers({ Upgrade: "websocket" }),
-          }),
-        );
-        assert.equal(response.status, 101);
-      } finally {
-        globalThis.Response = OriginalResponse;
-      }
-      await drain();
-      const socket = lastPair[1]!;
-      const hello = socket.sent[0];
-      assert.equal(hello?.type, "hello");
-      socket.read = 1;
-      return new Session(hello.sessionID!, socket);
+    // present: the generation to present; null presents none (a client from
+    // before the presented generation). Defaults to the device's stored one.
+    async connect(
+      device: Device,
+      options: { present?: number | null } = {},
+    ): Promise<Session> {
+      const present =
+        options.present === undefined ? device.generation : options.present;
+      return openSession(
+        headers({
+          Upgrade: "websocket",
+          ...(present === null
+            ? {}
+            : { "X-ComiNavi-Membership-Generation": String(present) }),
+        }),
+      );
     },
+
+    // The owner's open session: it receives the broadcast of any commit.
+    async connectObserver(): Promise<Session> {
+      return openSession(
+        headers({ Upgrade: "websocket" }, { id: "1", publicID: ownerPublicID }),
+      );
+    },
+
+    async connectStatus(presented: string): Promise<number> {
+      const response = await object.fetch(
+        new Request("https://plan-sync.internal/connect", {
+          headers: headers({
+            Upgrade: "websocket",
+            "X-ComiNavi-Membership-Generation": presented,
+          }),
+        }),
+      );
+      return response.status;
+    },
+
+    drain,
 
     async disconnect(session: Session): Promise<void> {
       session.socket.close(1000, "client_closed");
@@ -450,6 +611,26 @@ async function planFixture() {
 
     async reinstateEditor(): Promise<void> {
       await membership(false);
+    },
+
+    actorRegistryRows(): number {
+      return (
+        storage
+          .prepare("SELECT COUNT(*) AS count FROM actor_registry")
+          .get() as {
+          count: number;
+        }
+      ).count;
+    },
+
+    // Notification events that the Durable Object prepared or sent.
+    notificationCount(): number {
+      const prepared = storage
+        .prepare(
+          "SELECT COALESCE(SUM(event_count), 0) AS count FROM local_notification_event_batches_v3",
+        )
+        .get() as { count: number };
+      return prepared.count + queued;
     },
 
     serverHasOperation(operationID: string): boolean {
