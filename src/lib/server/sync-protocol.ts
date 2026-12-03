@@ -14,6 +14,31 @@ export interface SocketAttachment {
    * can never re-admit it.
    */
   membershipEpoch: number;
+  /**
+   * The membership generation that the device presented on the upgrade
+   * (`X-ComiNavi-Membership-Generation`): the generation that it stored with
+   * its replica when the replica got edit authority. A replica with no
+   * `actor_registry` row is bound only when it equals `membershipEpoch`, so
+   * edits made under an older generation (for example while the member was
+   * removed) are never admitted under a later one. Absent for clients that
+   * do not present one, and in attachments serialized before this field.
+   */
+  presentedGeneration?: number;
+}
+
+export const membershipGenerationHeader = "X-ComiNavi-Membership-Generation";
+
+/**
+ * Parses a presented membership generation: undefined when absent, null when
+ * present but not a canonical positive safe integer.
+ */
+export function parsePresentedMembershipGeneration(
+  value: string | null | undefined,
+): number | undefined | null {
+  if (value === null || value === undefined) return undefined;
+  if (!/^[1-9][0-9]*$/.test(value)) return null;
+  const generation = Number(value);
+  return Number.isSafeInteger(generation) ? generation : null;
 }
 
 export interface SyncEnvelope {

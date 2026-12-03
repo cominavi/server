@@ -27,6 +27,9 @@ interface CominaviWorkerEnv {
   COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET: string;
   COMINAVI_TESTFLIGHT_URL: string;
   COMINAVI_SHARED_PLAN_MUTATIONS_ENABLED: string;
+  /** "true" rejects Shared Plan sync replicas that present no membership
+   * generation (rollout switch, cominavi/cominavi#69 step 5). */
+  COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION: string;
   TWITTERAPI_IO_API_KEY: string;
   COMINAVI_DB: D1Database;
   COMINAVI_FOLLOWING_SNAPSHOTS: KVNamespace;

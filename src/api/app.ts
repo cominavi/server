@@ -10,6 +10,10 @@ import { apiErrorResponse } from "../lib/server/api-response";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
 import {
+  membershipGenerationHeader,
+  parsePresentedMembershipGeneration,
+} from "../lib/server/sync-protocol";
+import {
   authenticateCrawlerRequest,
   parseCrawlerBatch,
 } from "../lib/server/crawler-ingest";
@@ -275,6 +279,14 @@ export function createHomepageApp(astroFetch: AstroFetch) {
     if (context.req.header("Upgrade")?.toLowerCase() !== "websocket") {
       return handleOpenAPIRequest(context);
     }
+    // The membership generation that the device stored with its replica
+    // (cominavi/cominavi#69). Optional until the rollout switch
+    // COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION is on; the Durable Object
+    // binds a new replica only when it equals the member's current one.
+    const presentedGeneration = context.req.header(membershipGenerationHeader);
+    if (parsePresentedMembershipGeneration(presentedGeneration) === null) {
+      return context.json({ error: "invalid_membership_generation" }, 400);
+    }
 
     try {
       const identity = await authenticateRequestWithBindings(
@@ -299,6 +311,9 @@ export function createHomepageApp(astroFetch: AstroFetch) {
           "X-ComiNavi-Auth-Version": String(identity.authVersion),
           "X-ComiNavi-Plan-ID": planID,
           "X-ComiNavi-Comiket-No": String(membership.comiketNo),
+          ...(presentedGeneration === undefined
+            ? {}
+            : { [membershipGenerationHeader]: presentedGeneration }),
         },
       });
     } catch (error) {

@@ -766,38 +766,62 @@ test("a replica is bound to its session's membership generation on its first fra
       membership_epoch: membershipEpoch,
     },
   ];
-  assert.equal(
-    registerPlanActorForSession(attachment, replicaID, actorID, [], true)
-      ?.membershipEpoch,
-    3,
-  );
-  assert.equal(
+  const register = (
+    presentedGeneration: number | undefined,
+    rows: ReturnType<typeof stored>,
+    requirePresentedGeneration = false,
+  ) =>
     registerPlanActorForSession(
-      attachment,
+      presentedGeneration === undefined
+        ? attachment
+        : { ...attachment, presentedGeneration },
       replicaID,
       actorID,
-      stored(3),
-      false,
-    ),
-    null,
-  );
-  // New to the server but already holding changes the server lacks.
-  assert.throws(
-    () =>
-      registerPlanActorForSession(attachment, replicaID, actorID, [], false),
-    (error: unknown) => hasCode(error, "unregistered_plan_actor"),
-  );
+      rows,
+      requirePresentedGeneration,
+    );
+  const rejects = (operation: () => unknown) =>
+    assert.throws(operation, (error: unknown) =>
+      hasCode(error, "unregistered_plan_actor"),
+    );
+  // A new replica that presents the session's generation is bound to it.
+  assert.equal(register(3, [])?.membershipEpoch, 3);
+  assert.equal(register(3, [], true)?.membershipEpoch, 3);
+  // A new replica that presents an older generation: its authority came from
+  // before a revoke (and reinstate), so its edits are never admitted.
+  rejects(() => register(1, []));
+  rejects(() => register(4, []));
+  // A legacy client presents nothing: bound until the rollout switch is on.
+  assert.equal(register(undefined, [])?.membershipEpoch, 3);
+  rejects(() => register(undefined, [], true));
+  // A known replica of this generation is already bound.
+  assert.equal(register(3, stored(3)), null);
+  assert.equal(register(undefined, stored(3), true), null);
+  // A known replica that presents another generation than its row.
+  rejects(() => register(1, stored(3)));
   // Registered in the generation before a revoke and reinstate.
-  assert.throws(
-    () =>
-      registerPlanActorForSession(
-        attachment,
-        replicaID,
-        actorID,
-        stored(1),
-        true,
-      ),
-    (error: unknown) => hasCode(error, "unregistered_plan_actor"),
+  rejects(() => register(1, stored(1)));
+  rejects(() => register(undefined, stored(1)));
+  // A content frame whose presented generation is not the session's.
+  rejects(() =>
+    preparePlanActorAuthorities(
+      { ...attachment, presentedGeneration: 1 },
+      replicaID,
+      actorID,
+      {
+        membershipEpoch: 3,
+        planNotificationEpoch: 1,
+        members: [
+          {
+            userID: 1,
+            userPublicID: attachment.userPublicID,
+            authVersion: 1,
+            notificationEpoch: 3,
+          },
+        ],
+      },
+      [],
+    ),
   );
   // A content frame of a session from an older generation.
   assert.throws(
