@@ -43,10 +43,16 @@ export const step = (action, from, to) => {
       return "the iPhone downloads the plan";
     case "DeviceRebuildsAfterReinstatement":
       return "the iPhone starts a fresh copy after reinstatement";
+    case "DeviceRotatesAfterUnregistered":
+      return "the iPhone archives the rejected copy and starts a fresh one";
     case "DeviceSeesRemoval":
       return "the iPhone learns of the removal";
     case "DeviceConnects":
-      return "the iPhone connects";
+      return to.sessPres === 0
+        ? "the iPhone connects without a generation"
+        : to.sessPres === to.memberGen
+          ? "the iPhone connects with its copy's generation"
+          : "the iPhone connects with an older generation";
     case "DeviceDisconnects":
       return "the iPhone goes offline";
     case "DeviceAuthorsEdit":

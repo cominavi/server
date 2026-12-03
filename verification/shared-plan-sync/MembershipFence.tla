@@ -11,6 +11,11 @@
 (* become part of everyone's plan and fan out as notifications, which      *)
 (* defeats the owner's removal.                                            *)
 (*                                                                         *)
+(* The contract (cominavi/cominavi#69): iOS stores the membership         *)
+(* generation of the bootstrap with its replica and presents it on every   *)
+(* sync upgrade. The server binds a replica that has no actor_registry row *)
+(* only when the presented generation is the member's current one.         *)
+(*                                                                         *)
 (* One plan, one editor member, one iOS device of that member, the owner   *)
 (* as the environment. Every action names the code it models. What one     *)
 (* action does is one indivisible step in the code: Durable Object work    *)
@@ -24,14 +29,20 @@ CONSTANTS
     MaxEdits,              \* edits the device may author in one behavior
     MaxMembershipChanges,  \* owner revoke + reinstate actions in one behavior
     MaxReplicas,           \* replicas the device may create (bootstrap + rebuilds)
+    Client,
+        \* "presents": the iOS app presents X-ComiNavi-Membership-Generation.
+        \* "legacy": an iOS build from before #69 presents no generation.
+    RequireGeneration,
+        \* COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION = "true" (wrangler.jsonc)
     Break
         \* "none" models the code. Any other value removes guards, to show
         \* that the invariants can fail (see the SKILL.md run table).
         \* "pre_fix" is the code before the fix of finding F1.
 
-Breaks == {"none", "no_frame_membership", "no_epoch_check", "no_heads_check",
-           "pre_fix"}
+Breaks == {"none", "no_frame_membership", "no_epoch_check",
+           "no_presented_check", "ios_overwrites_generation", "pre_fix"}
 ASSUME Break \in Breaks
+ASSUME Client \in {"presents", "legacy"} /\ RequireGeneration \in BOOLEAN
 ASSUME MaxEdits \in Nat /\ MaxMembershipChanges \in Nat /\ MaxReplicas \in Nat
 
 \* The guards of the code. Each Break value turns some of them off.
@@ -43,16 +54,21 @@ ChecksD1Membership == Break # "no_frame_membership"
 ChecksSessionGeneration == Break # "pre_fix"
 \* actor_registry.membership_epoch is compared with the generation.
 ChecksStoredEpoch == Break # "no_epoch_check"
-\* registerPlanActorForSession: a replica new to the server must not hold
-\* changes that the server lacks (Automerge.hasHeads of the client heads).
-ChecksNewReplicaHeads == Break \notin {"no_heads_check", "pre_fix"}
+\* registerPlanActorForSession and preparePlanActorAuthorities compare the
+\* presented generation (SocketAttachment.presentedGeneration) with the
+\* session's generation and with a stored binding.
+ChecksPresented == Break \notin {"no_presented_check", "pre_fix"}
+\* iOS never changes the generation stored with a replica after the
+\* bootstrap. The break: iOS stores the generation of each hello instead.
+KeepsReplicaGeneration == Break # "ios_overwrites_generation"
 \* registerPlanActorForSession runs on every frame, not only on content.
 RegistersOnEveryFrame == Break # "pre_fix"
 
 Edits == 1..MaxEdits
 Replicas == 1..MaxReplicas
 NoReplica == 0
-NoFrame == [edits |-> {}, replica |-> NoReplica, sess |-> 0]
+NoGen == 0                  \* no generation stored or presented
+NoFrame == [edits |-> {}, replica |-> NoReplica, sess |-> 0, pres |-> NoGen]
 Issues == {"none", "revoked", "unavailable"}
 
 VARIABLES
@@ -67,15 +83,17 @@ VARIABLES
     \* --- the one WebSocket between the device and the Durable Object
     conn,               \* "connected" | "offline"
     sessGen,            \* SocketAttachment.membershipEpoch of that socket
+    sessPres,           \* SocketAttachment.presentedGeneration, NoGen = none
     \* --- PlanSyncObject.webSocketMessage for the one frame it handles
     pc,                 \* "idle" | "received" | "snapshot" | "confirm"
-    frame,              \* [edits, replica, sess] that the frame carries; sess
-                        \* is the attachment of the socket it came on
+    frame,              \* [edits, replica, sess, pres] that the frame carries;
+                        \* sess and pres are the attachment of its socket
     snapGen,            \* notificationEpoch in the first authority snapshot
     attempt,            \* validateCandidateForAuthority loop counter (0..2)
     \* --- iOS device (ios/ComiNavi/Features/SharedPlans)
     replica,            \* replicaID of the local document, 0 = none yet
     replicasUsed,
+    replicaGen,         \* generation stored with the replica, NoGen = none
     authority,          \* SharedPlanDocumentSnapshot.offlineMutationAuthority
     issue,              \* syncIssue: "none" | "revoked" (.membershipRevoked)
                         \*            | "unavailable" (terminal quarantine)
@@ -90,9 +108,10 @@ VARIABLES
 
 d1Vars     == <<memberActive, memberGen, membershipChanges, fenceDue>>
 storeVars  == <<serverDoc, registry>>
-connVars   == <<conn, sessGen>>
+connVars   == <<conn, sessGen, sessPres>>
 frameVars  == <<pc, frame, snapGen, attempt>>
-deviceVars == <<replica, replicasUsed, authority, issue, localEdits, nextEdit>>
+deviceVars == <<replica, replicasUsed, replicaGen, authority, issue,
+               localEdits, nextEdit>>
 ghostVars  == <<authoredActive, authGen, editGen, admittedGen>>
 vars == <<d1Vars, storeVars, connVars, frameVars, deviceVars, ghostVars>>
 
@@ -104,12 +123,15 @@ TypeOK ==
     /\ registry \in [Replicas -> Nat]
     /\ conn \in {"connected", "offline"}
     /\ sessGen \in Nat
+    /\ sessPres \in Nat
     /\ pc \in {"idle", "received", "snapshot", "confirm"}
     /\ frame.edits \subseteq Edits
     /\ frame.replica \in Replicas \cup {NoReplica}
     /\ frame.sess \in Nat
+    /\ frame.pres \in Nat
     /\ attempt \in 0..2
     /\ replica \in Replicas \cup {NoReplica}
+    /\ replicaGen \in Nat
     /\ authority \in BOOLEAN
     /\ issue \in Issues
     /\ localEdits \subseteq Edits
@@ -118,27 +140,36 @@ TypeOK ==
     /\ editGen \in [Edits -> Nat]
     /\ admittedGen \in [Edits -> Nat]
 
+\* With the rollout switch on, a legacy client binds no new replica. The
+\* replicas that legacy sessions bound before the switch flipped still sync.
+\* So a legacy+switch run starts with one: replica 1, bound in generation 1
+\* by a legacy session whose hello gave it offline authority.
+LegacyRowAtStart == Client = "legacy" /\ RequireGeneration
+
 Init ==
     /\ memberActive = TRUE
     /\ memberGen = 1
     /\ membershipChanges = 0
     /\ fenceDue = FALSE
     /\ serverDoc = {}
-    /\ registry = [r \in Replicas |-> 0]
+    /\ registry = [r \in Replicas |->
+                     IF LegacyRowAtStart /\ r = 1 THEN 1 ELSE 0]
     /\ conn = "offline"
     /\ sessGen = 0
+    /\ sessPres = NoGen
     /\ pc = "idle"
     /\ frame = NoFrame
     /\ snapGen = 0
     /\ attempt = 0
-    /\ replica = NoReplica
-    /\ replicasUsed = 0
-    /\ authority = FALSE
+    /\ replica = IF LegacyRowAtStart THEN 1 ELSE NoReplica
+    /\ replicasUsed = IF LegacyRowAtStart THEN 1 ELSE 0
+    /\ replicaGen = NoGen
+    /\ authority = LegacyRowAtStart
     /\ issue = "none"
     /\ localEdits = {}
     /\ nextEdit = 1
     /\ authoredActive = [e \in Edits |-> TRUE]
-    /\ authGen = 0
+    /\ authGen = IF LegacyRowAtStart THEN 1 ELSE 0
     /\ editGen = [e \in Edits |-> 0]
     /\ admittedGen = [e \in Edits |-> 0]
 
@@ -172,7 +203,7 @@ WorkerFencesMember ==
     /\ conn' = IF memberActive /\ (~ChecksSessionGeneration \/ memberGen = sessGen)
                  THEN conn ELSE "offline"
     /\ UNCHANGED <<memberActive, memberGen, membershipChanges, storeVars,
-                   sessGen, frameVars, deviceVars, ghostVars>>
+                   sessGen, sessPres, frameVars, deviceVars, ghostVars>>
 
 \* setPlanMemberRevoked(..., revoked = false), called by
 \* reinstateSharedPlanMember: one D1 batch clears revoked_at and sets
@@ -191,12 +222,15 @@ OwnerReinstatesMember ==
 
 \* A new local document with replica r. The bootstrap snapshot comes from
 \* GET /api/v2/plans/{id}/sync: loadPlanSyncSnapshot (assertPlanMember) ->
-\* PlanSyncObject.fetch "/snapshot" (hasAuthority). It records nothing about
-\* r on the server and grants no authority: offlineMutationAuthority starts
-\* FALSE.
+\* PlanSyncObject.fetch "/snapshot" (hasAuthority), and carries
+\* membershipGeneration (the member's notification_epoch, read with the
+\* document). iOS stores it with r in the same store transaction. It records
+\* nothing about r on the server and grants no authority:
+\* offlineMutationAuthority starts FALSE.
 NewReplica(r) ==
     /\ replica' = r
     /\ replicasUsed' = r
+    /\ replicaGen' = memberGen
     /\ authority' = FALSE
     /\ authGen' = 0
     /\ issue' = "none"
@@ -225,6 +259,19 @@ DeviceRebuildsAfterReinstatement ==
     /\ UNCHANGED <<d1Vars, storeVars, connVars, frameVars, nextEdit,
                    authoredActive, editGen, admittedGen>>
 
+\* #69 step 4: iOS handles unregistered_plan_actor like membership_revoked.
+\* It archives the old snapshot (ArchivedSharedPlanRecovery; archived edits
+\* are never sent), fetches a new bootstrap, and continues with a fresh
+\* replica ID. It never retries the same replica.
+DeviceRotatesAfterUnregistered ==
+    /\ replica # NoReplica
+    /\ issue = "unavailable"
+    /\ memberActive
+    /\ replicasUsed < MaxReplicas
+    /\ NewReplica(replicasUsed + 1)
+    /\ UNCHANGED <<d1Vars, storeVars, connVars, frameVars, nextEdit,
+                   authoredActive, editGen, admittedGen>>
+
 \* The device learns of the removal: SharedPlanStore.refresh() does not find
 \* the plan (removedPlanIDs -> .membershipRevoked, coordinator.stop()). A
 \* device that stays offline may never take this step.
@@ -234,17 +281,23 @@ DeviceSeesRemoval ==
     /\ ~memberActive
     /\ issue' = "revoked"
     /\ conn' = "offline"
-    /\ UNCHANGED <<d1Vars, storeVars, sessGen, frameVars, replica,
-                   replicasUsed, authority, localEdits, nextEdit, ghostVars>>
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, sessPres, frameVars, replica,
+                   replicasUsed, replicaGen, authority, localEdits, nextEdit,
+                   ghostVars>>
 
-\* SharedPlanSyncCoordinator connects: src/api/app.ts upgrade route
-\* (assertPlanMember) -> PlanSyncObject.fetch "/connect"
-\* (loadPlanSyncMembershipEpoch; the SocketAttachment records it as
-\* membershipEpoch; sync_sessions row) -> hello via sendIfAuthorized with
-\* mutationsEnabled = true -> SharedPlanWebSocketTransport.runLiveSession
-\* publishes .connected before it sends a frame -> SharedPlanStore.
-\* updateSyncStatus persists offlineMutationAuthority = true. The upgrade
-\* carries no replica or actor ID; the first frame does.
+\* SharedPlanSyncCoordinator connects: src/api/app.ts upgrade route (checks
+\* X-ComiNavi-Membership-Generation, assertPlanMember) -> PlanSyncObject.
+\* fetch "/connect" (loadPlanSyncMembershipEpoch; the SocketAttachment
+\* records it as membershipEpoch and the presented generation as
+\* presentedGeneration; sync_sessions row) -> hello via sendIfAuthorized with
+\* mutationsEnabled = true and membershipGeneration ->
+\* SharedPlanWebSocketTransport.runLiveSession publishes .connected before it
+\* sends a frame -> SharedPlanStore.updateSyncStatus persists
+\* offlineMutationAuthority = true. The upgrade carries the generation stored
+\* with the replica (none for a legacy client) but no replica or actor ID;
+\* the first frame does. The model lets the device take authority from any
+\* hello, also one in a later generation than its replica: the server alone
+\* must fence the edits.
 DeviceConnects ==
     /\ replica # NoReplica
     /\ issue = "none"
@@ -252,6 +305,8 @@ DeviceConnects ==
     /\ memberActive
     /\ conn' = "connected"
     /\ sessGen' = memberGen
+    /\ sessPres' = IF Client = "presents" THEN replicaGen ELSE NoGen
+    /\ replicaGen' = IF KeepsReplicaGeneration THEN replicaGen ELSE memberGen
     /\ authority' = TRUE
     /\ authGen' = memberGen
     /\ UNCHANGED <<d1Vars, storeVars, frameVars, replica, replicasUsed, issue,
@@ -263,7 +318,7 @@ DeviceConnects ==
 DeviceDisconnects ==
     /\ conn = "connected"
     /\ conn' = "offline"
-    /\ UNCHANGED <<d1Vars, storeVars, sessGen, frameVars, deviceVars,
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, sessPres, frameVars, deviceVars,
                    ghostVars>>
 
 \* A content edit: SharedPlanStore.hasContentMutationAuthority (connected ->
@@ -280,7 +335,8 @@ DeviceAuthorsEdit ==
     /\ authoredActive' = [authoredActive EXCEPT ![nextEdit] = memberActive]
     /\ editGen' = [editGen EXCEPT ![nextEdit] = authGen]
     /\ UNCHANGED <<d1Vars, storeVars, connVars, frameVars, replica,
-                   replicasUsed, authority, issue, authGen, admittedGen>>
+                   replicasUsed, replicaGen, authority, issue, authGen,
+                   admittedGen>>
 
 \* SharedPlanSyncSession.nextOutboundFrame: Automerge sync carries the local
 \* changes that the server lacks, with this replicaID and actorID. The first
@@ -295,7 +351,7 @@ DeviceSendsFrame ==
     /\ \/ localEdits \ serverDoc # {}
        \/ RegistersOnEveryFrame /\ registry[replica] = 0
     /\ frame' = [edits |-> localEdits \ serverDoc, replica |-> replica,
-                 sess |-> sessGen]
+                 sess |-> sessGen, pres |-> sessPres]
     /\ pc' = "received"
     /\ UNCHANGED <<d1Vars, storeVars, connVars, snapGen, attempt, deviceVars,
                    ghostVars>>
@@ -326,8 +382,10 @@ BindGen == IF ChecksSessionGeneration THEN frame.sess ELSE snapGen
 \* attachment.membershipEpoch. Then, with no await on D1 in between and
 \* inside runSerialized: registerPlanActorForSession in
 \* src/lib/server/plan-actor-authority.ts against actor_registry. A known
-\* replica must carry the session's generation; a new replica must hold no
-\* change that the server lacks. A failure throws
+\* replica must carry the session's generation and match a presented one. A
+\* new replica is bound only when the presented generation is the session's;
+\* with no presented generation it is bound unless RequireGeneration
+\* (COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION) is on. A failure throws
 \* PlanDocumentError("unregistered_plan_actor"), closed with 4422. A frame
 \* with no new change commits the registration in the transactionSync at
 \* the end of webSocketMessage, with no await before it.
@@ -338,8 +396,13 @@ ServerChecksFrameAuthority ==
                    \/ memberActive /\ (~ChecksSessionGeneration
                                        \/ memberGen = frame.sess)
            regOK == IF row # 0
-                      THEN ~ChecksStoredEpoch \/ row = frame.sess
-                      ELSE ~ChecksNewReplicaHeads \/ frame.edits = {}
+                      THEN /\ ~ChecksStoredEpoch \/ row = frame.sess
+                           /\ \/ ~ChecksPresented
+                              \/ frame.pres = NoGen
+                              \/ frame.pres = row
+                      ELSE IF frame.pres = NoGen
+                        THEN ~RequireGeneration \/ ~ChecksPresented
+                        ELSE ~ChecksPresented \/ frame.pres = frame.sess
        IN IF ~d1OK THEN /\ Reject("revoked")
                         /\ UNCHANGED registry
           ELSE IF RegistersOnEveryFrame /\ ~regOK
@@ -355,15 +418,17 @@ ServerChecksFrameAuthority ==
           ELSE /\ pc' = "snapshot"
                /\ attempt' = 0
                /\ UNCHANGED <<registry, frame, snapGen, issue, conn>>
-    /\ UNCHANGED <<d1Vars, serverDoc, sessGen, replica, replicasUsed,
-                   authority, localEdits, nextEdit, ghostVars>>
+    /\ UNCHANGED <<d1Vars, serverDoc, sessGen, sessPres, replica,
+                   replicasUsed, replicaGen, authority, localEdits, nextEdit,
+                   ghostVars>>
 
 \* validateCandidateForAuthority, one attempt: loadPlanSyncAuthoritySnapshot
 \* (null when the member is revoked) -> actorAuthorities ->
 \* preparePlanActorAuthorities in src/lib/server/plan-actor-authority.ts
-\* (frameMember.notificationEpoch must equal attachment.membershipEpoch; an
-\* existing actor or replica row must carry frameMember.notificationEpoch;
-\* no row binds at frameMember.notificationEpoch) -> validatePlanMutation
+\* (frameMember.notificationEpoch must equal attachment.membershipEpoch and a
+\* presented generation; an existing actor or replica row must carry
+\* frameMember.notificationEpoch; no row binds at
+\* frameMember.notificationEpoch) -> validatePlanMutation
 \* (every new change is by the frame actor) -> prepareNotificationOutbox ->
 \* setAlarm. A failure throws PlanDocumentError("unregistered_plan_actor").
 ServerTakesAuthoritySnapshot ==
@@ -373,17 +438,22 @@ ServerTakesAuthoritySnapshot ==
            sessionOK == \/ ~ChecksD1Membership
                         \/ ~ChecksSessionGeneration
                         \/ memberGen = frame.sess
+           presentedOK == \/ ~ChecksD1Membership
+                          \/ ~ChecksPresented
+                          \/ frame.pres = NoGen
+                          \/ frame.pres = memberGen
            rowOK == \/ ~ChecksD1Membership
                     \/ ~ChecksStoredEpoch
                     \/ row = 0
                     \/ row = memberGen
-       IN IF memberListed /\ sessionOK /\ rowOK
+       IN IF memberListed /\ sessionOK /\ presentedOK /\ rowOK
             THEN /\ snapGen' = memberGen
                  /\ pc' = "confirm"
                  /\ UNCHANGED <<frame, attempt, issue, conn>>
             ELSE Reject("unavailable")
-    /\ UNCHANGED <<d1Vars, storeVars, sessGen, replica, replicasUsed,
-                   authority, localEdits, nextEdit, ghostVars>>
+    /\ UNCHANGED <<d1Vars, storeVars, sessGen, sessPres, replica,
+                   replicasUsed, replicaGen, authority, localEdits, nextEdit,
+                   ghostVars>>
 
 \* validateCandidateForAuthority: the `confirmation` re-read. An equal
 \* authoritySnapshotDigest returns, and webSocketMessage commits in one
@@ -415,8 +485,9 @@ ServerConfirmsAndCommits ==
                                   admittedGen>>
               ELSE /\ Reject("unavailable")
                    /\ UNCHANGED <<storeVars, admittedGen>>
-    /\ UNCHANGED <<d1Vars, sessGen, replica, replicasUsed, authority,
-                   localEdits, nextEdit, authoredActive, authGen, editGen>>
+    /\ UNCHANGED <<d1Vars, sessGen, sessPres, replica, replicasUsed,
+                   replicaGen, authority, localEdits, nextEdit, authoredActive,
+                   authGen, editGen>>
 
 -----------------------------------------------------------------------------
 
@@ -426,6 +497,7 @@ Next ==
     \/ OwnerReinstatesMember
     \/ DeviceBootstraps
     \/ DeviceRebuildsAfterReinstatement
+    \/ DeviceRotatesAfterUnregistered
     \/ DeviceSeesRemoval
     \/ DeviceConnects
     \/ DeviceDisconnects
