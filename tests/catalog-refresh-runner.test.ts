@@ -232,6 +232,21 @@ test("OS advisory locking admits one runner and never wedges on stale file bytes
   }
 });
 
+async function acquireWhenReleased(directory: string) {
+  const deadline = performance.now() + 5_000;
+  for (;;) {
+    try {
+      return await acquireCatalogRefreshRunLock(directory);
+    } catch (error) {
+      const held =
+        error instanceof Error &&
+        error.message.startsWith("Another catalog refresh runner");
+      if (!held || performance.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+}
+
 test("an unexpected advisory-lock helper exit is fatal to the owning runner", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-run-lock-loss-test-"));
   try {
@@ -245,7 +260,12 @@ test("an unexpected advisory-lock helper exit is fatal to the owning runner", as
     const first = await acquireCatalogRefreshRunLock(directory, reportLoss);
     process.kill(first.helperPID, "SIGKILL");
     assert.match((await lost).message, /exited unexpectedly/);
-    const successor = await acquireCatalogRefreshRunLock(directory);
+    // helperPID is the flock/lockf wrapper. The Node helper that holds the
+    // lock is its child: it exits only when it sees stdin end, which happens
+    // after Node notices the wrapper's exit. On Linux the lock is still held
+    // right after the loss callback in almost every run, so wait until the
+    // orphaned helper has released it instead of racing it.
+    const successor = await acquireWhenReleased(directory);
     await successor.release();
   } finally {
     rmSync(directory, { recursive: true, force: true });
