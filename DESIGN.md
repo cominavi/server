@@ -86,10 +86,17 @@ content sections generally stay open and rely on spacing rather than boxes.
 
 ## Components
 
-- **Wordmark:** compass symbol plus uppercase COMINAVI, with compact utility
-  navigation.
+- **Wordmark:** the app-icon logo (コ, the three ミ strokes, and NAVI) as the
+  `#brand-cominavi` vector symbol in near-black, followed by `ComiNavi` in bold
+  system type. Every page header and footer uses this lockup; never substitute
+  a Lucide symbol or the raster app icon. The favicon is a small-size cut with
+  heavier コ and ミ strokes and no NAVI.
 - **Route thread:** solid green SVG path with circular stops and one open state
-  at each stop. Never render it with a gradient or decorative glow.
+  at each stop. Never render it with a gradient or decorative glow. On the
+  homepage it is drawn from the stop icons' positions: it enters at the top of
+  the panel, passes through each icon's green ring, turns only in the gap
+  between stops, and never crosses their text. No ambient symbol sits behind a
+  route.
 - **Primary action:** green capsule, directional icon, comfortable touch height,
   and a visible focus ring.
 - **Feature row:** sequence number, line icon, display phrase, prose, and compact
@@ -99,11 +106,12 @@ content sections generally stay open and rely on spacing rather than boxes.
   accent underline. It stays part of the sentence rather than becoming a badge.
 - **Invitation context:** inviter avatar and display name first, followed by the
   Comiket and explicit Japan-time expiration.
-- **Invitation title:** the dynamic plan name is unquoted and phrase-balanced;
-  the action `に参加` sits on its own smaller line with restrained negative
-  block spacing so it reads as a continuation without enlarging the name.
+- **Invitation title:** the dynamic plan name is unquoted; the smaller action
+  `に参加` follows it on the same line and wraps as one unit, so the title reads
+  as one sentence without enlarging the name.
 - **Invitation action state:** valid and unavailable invitations use the same
-  full-page composition. The unavailable state swaps in the iOS-like red status
+  full-page composition. The valid state's decoration is the route alone, and
+  phones drop it so nothing runs behind the text. The unavailable state swaps in the iOS-like red status
   strip and ambient warning symbol without becoming a generic error card.
 
 ## Responsive and motion
