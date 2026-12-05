@@ -112,6 +112,14 @@ function Icon({ name }: { name: IconName }) {
   );
 }
 
+function BrandMark() {
+  return (
+    <svg className="brand-mark" aria-hidden="true">
+      <use href="#brand-cominavi" />
+    </svg>
+  );
+}
+
 function Phrase({ children }: { children: string[] }) {
   return (
     <span className="cjk-phrase">
@@ -131,12 +139,7 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
       <section className="home-hero" id="top">
         <header className="home-nav">
           <a className="home-wordmark" href="#top" aria-label="ComiNavi ホーム">
-            <img
-              src="/cominavi-app-icon.png"
-              alt=""
-              width="1024"
-              height="1024"
-            />
+            <BrandMark />
             <span>ComiNavi</span>
           </a>
           <nav aria-label="ページ内ナビゲーション">
@@ -155,21 +158,29 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
                 ところから、
                 <wbr />
                 迷わず会える
-                <span className="home-compact-break">
-                  <wbr />
-                </span>
+                <wbr />
                 ところまで。
               </span>
             </h1>
             <p className="home-hero__subtitle">
               <Phrase children={["コミケ非公式", "ナビゲーション", "アプリ"]} />
             </p>
-            <p className="home-hero__lead">
+            <p className="home-hero__lead cjk-phrase">
               見つける。残す。
               <strong className="home-hero__live">
-                リアルタイムで、いっしょに計画する。
+                リアルタイムで、
+                <wbr />
+                いっしょに計画する。
               </strong>
-              そして、会場でたどり着く。コミナビは、コミケの準備から当日までをひとつの道筋につなぎます。
+              そして、会場で
+              <wbr />
+              たどり着く。コミナビは、コミケの準備から
+              <wbr />
+              当日までを
+              <wbr />
+              ひとつの道筋に
+              <wbr />
+              つなぎます。
             </p>
             <div className="home-hero__actions">
               <a
@@ -194,16 +205,8 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
           </div>
 
           <div className="home-route" aria-label="コミナビでつながる三つの場面">
-            <Icon name="route" />
-            <svg
-              className="home-route__line"
-              viewBox="0 0 560 700"
-              aria-hidden="true"
-            >
-              <path d="M472 34v118c0 68-46 105-113 105H202c-68 0-114 37-114 105v84c0 68 46 105 114 105h100c68 0 114 37 114 105v20" />
-              <circle cx="472" cy="34" r="13" />
-              <circle cx="88" cy="404" r="13" />
-              <circle cx="416" cy="676" r="13" />
+            <svg className="home-route__line" aria-hidden="true">
+              <path data-route-path />
             </svg>
             <ol>
               <li>
@@ -211,7 +214,14 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
                 <Icon name="search" />
                 <div>
                   <strong>探す・見つける</strong>
-                  <p>カタログと検索から、まだ知らない作品へ。</p>
+                  <p>
+                    <Phrase
+                      children={[
+                        "カタログと検索から、",
+                        "まだ知らない作品へ。",
+                      ]}
+                    />
+                  </p>
                 </div>
               </li>
               <li>
@@ -223,7 +233,14 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
                     で計画する
                   </strong>
                   <p>
-                    サークル、メモ、購入予定の変更を、みんなのプランへすぐに共有。
+                    <Phrase
+                      children={[
+                        "サークル、メモ、",
+                        "購入予定の変更を、",
+                        "みんなのプランへ",
+                        "すぐに共有。",
+                      ]}
+                    />
                   </p>
                 </div>
               </li>
@@ -232,7 +249,14 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
                 <Icon name="navigation" />
                 <div>
                   <strong>会場でたどり着く</strong>
-                  <p>保存した場所とルートを、迷わない一日のために。</p>
+                  <p>
+                    <Phrase
+                      children={[
+                        "保存した場所とルートを、",
+                        "迷わない一日のために。",
+                      ]}
+                    />
+                  </p>
                 </div>
               </li>
             </ol>
@@ -344,9 +368,13 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
 
       <footer className="home-footer">
         <div>
-          <a className="home-wordmark" href="#top">
-            <Icon name="compass" />
-            <span>COMINAVI</span>
+          <a
+            className="home-wordmark"
+            href="#top"
+            aria-label="ComiNavi ページの先頭へ"
+          >
+            <BrandMark />
+            <span>ComiNavi</span>
           </a>
           <p>
             コミケの準備から当日まで。好きなものへ、迷わず会いに行くために。

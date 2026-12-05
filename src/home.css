@@ -42,29 +42,18 @@
   display: inline-flex;
   align-items: center;
   gap: 0.7rem;
+  min-height: 2.75rem;
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: 0.13em;
-}
-
-.home-wordmark svg {
-  width: 1.35rem;
-  height: 1.35rem;
-  color: #6f9500;
-  stroke-width: 1.8;
-}
-
-.home-nav .home-wordmark {
-  gap: 0.75rem;
   font-size: 0.95rem;
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
-.home-nav .home-wordmark img {
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: 22%;
+.home .brand-mark {
+  flex: 0 0 auto;
+  width: 2.6rem;
+  height: 2.43rem;
+  color: var(--home-ink);
 }
 
 .home-nav nav,
@@ -121,14 +110,10 @@
 
 .home-hero__copy h1 {
   max-width: 11.5em;
-  font-size: clamp(3.25rem, 6.2vw, 6.65rem);
+  font-size: clamp(3.25rem, 5.3vw, 5.75rem);
   font-weight: 700;
   letter-spacing: -0.055em;
   line-height: 1.12;
-}
-
-.home-compact-break {
-  display: none;
 }
 
 .home-hero__subtitle {
@@ -277,32 +262,13 @@
   border-left: 1px solid var(--home-line);
 }
 
-.home-route > svg:first-child {
-  position: absolute;
-  top: 5%;
-  right: -13%;
-  width: min(28rem, 36vw);
-  height: min(28rem, 36vw);
-  color: var(--home-ink);
-  opacity: 0.035;
-  stroke-width: 0.7;
-  animation: home-drift 12s ease-in-out infinite alternate;
-}
-
 .home-route__line {
   position: absolute;
-  inset: 5% 1.5rem 1% 2rem;
-  width: calc(100% - 3.5rem);
-  height: 94%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   color: var(--home-accent);
-  overflow: visible;
   stroke-width: 3;
-}
-
-.home-route__line circle {
-  fill: var(--home-accent);
-  stroke: #fff;
-  stroke-width: 7;
 }
 
 .home-route ol {
@@ -346,6 +312,7 @@
   width: 3.25rem;
   height: 3.25rem;
   padding: 0.8rem;
+  border: 3px solid var(--home-accent);
   border-radius: 50%;
   background: #fff;
   color: #6f9500;
@@ -726,16 +693,6 @@
     border-left: 0;
   }
 
-  .home-route > svg:first-child {
-    width: 24rem;
-    height: 24rem;
-  }
-
-  .home-route__line {
-    inset-inline: 5%;
-    width: 90%;
-  }
-
   .home-route ol {
     min-height: 43rem;
     padding-inline: clamp(2rem, 10vw, 6rem);
@@ -798,10 +755,6 @@
     line-height: 1.14;
   }
 
-  .home-compact-break {
-    display: inline;
-  }
-
   .home-hero__lead {
     line-height: 1.9;
   }
@@ -823,13 +776,6 @@
 
   .home-route {
     min-height: 39rem;
-  }
-
-  .home-route__line {
-    right: -6rem;
-    left: auto;
-    width: 32rem;
-    opacity: 0.8;
   }
 
   .home-route ol {
@@ -949,7 +895,6 @@
     scroll-behavior: auto;
   }
 
-  .home-route > svg:first-child,
   .home-thought > svg,
   .home-shared > svg:not(.home-shared__route) {
     animation: none;

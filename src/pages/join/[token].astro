@@ -45,9 +45,11 @@ const inviterInitial = invitation
 >
   <main class:list={["invite-page", { "invite-page--error": !invitation }]}>
     <header class="invite-nav">
-      <a class="invite-wordmark" href="/" aria-label="コミナビ ホーム">
-        <svg aria-hidden="true"><use href="#icon-compass"></use></svg>
-        <span>COMINAVI</span>
+      <a class="invite-wordmark" href="/" aria-label="ComiNavi ホーム">
+        <svg class="brand-mark" aria-hidden="true">
+          <use href="#brand-cominavi"></use>
+        </svg>
+        <span>ComiNavi</span>
       </a>
       <a class="invite-nav__about" href="/#features">ComiNavi とは</a>
     </header>
@@ -55,9 +57,6 @@ const inviterInitial = invitation
     {
       invitation ? (
         <section class="invite-surface" aria-labelledby="invite-title">
-          <svg class="invite-ambient" aria-hidden="true">
-            <use href="#icon-users" />
-          </svg>
           <svg class="invite-route" viewBox="0 0 520 760" aria-hidden="true">
             <path d="M430 34v126c0 72-48 108-116 108H204c-68 0-116 38-116 108v96c0 70 48 108 116 108h70c68 0 116 38 116 108v38" />
             <circle cx="430" cy="34" r="14" />
@@ -77,12 +76,10 @@ const inviterInitial = invitation
               <span class="invite-title__plan">{invitation.planName}</span>
               <span class="invite-title__action">に参加</span>
             </h1>
-            <p class="invite-content__lead cjk-phrase">
-              サークル、メモ、購入予定を共有して、
-              <wbr />
-              みんなの「行きたい」を
-              <wbr />
-              当日の動けるプランへ。
+            <p class="invite-content__lead invite-phrases">
+              <span>サークル、メモ、購入予定を共有して、</span>
+              <span>みんなの「行きたい」を</span>
+              <span>当日の動けるプランへ。</span>
             </p>
 
             <div class="invite-context" aria-label="招待の詳細">
@@ -158,8 +155,22 @@ const inviterInitial = invitation
               <svg aria-hidden="true">
                 <use href="#icon-shield-check" />
               </svg>
-              <span>
-                参加前にアプリでサインインし、あなた自身の表示名とアバターを確認します。この招待リンクは特定の受取人に固定されていません。
+              <span class="cjk-phrase">
+                参加前に
+                <wbr />
+                アプリでサインインし、
+                <wbr />
+                あなた自身の
+                <wbr />
+                表示名とアバターを
+                <wbr />
+                確認します。
+                <wbr />
+                この招待リンクは
+                <wbr />
+                特定の受取人に
+                <wbr />
+                固定されていません。
               </span>
             </p>
           </div>
@@ -182,8 +193,20 @@ const inviterInitial = invitation
 
           <div class="invite-content">
             <h1 id="invite-title">この招待は利用できません</h1>
-            <p class="invite-content__lead">
-              リンクが無効、有効期限切れ、または取り消された可能性があります。招待した人に新しいリンクを確認してください。
+            <p class="invite-content__lead cjk-phrase">
+              リンクが無効、
+              <wbr />
+              有効期限切れ、
+              <wbr />
+              または取り消された
+              <wbr />
+              可能性があります。
+              <wbr />
+              招待した人に
+              <wbr />
+              新しいリンクを
+              <wbr />
+              確認してください。
             </p>
             <div class="invite-actions">
               <a class="invite-action invite-action--primary" href="/">
@@ -256,16 +279,18 @@ const inviterInitial = invitation
     display: inline-flex;
     align-items: center;
     gap: 0.7rem;
+    min-height: 2.75rem;
     font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
-    font-size: 0.8rem;
-    font-weight: 800;
-    letter-spacing: 0.13em;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
   }
 
-  .invite-wordmark svg {
-    width: 1.45rem;
-    height: 1.45rem;
-    color: var(--invite-accent);
+  .invite-page .brand-mark {
+    flex: 0 0 auto;
+    width: 2.6rem;
+    height: 2.43rem;
+    color: var(--invite-ink);
   }
 
   .invite-nav__about {
@@ -360,11 +385,6 @@ const inviterInitial = invitation
     word-break: normal;
   }
 
-  .invite-title__plan,
-  .invite-title__action {
-    display: block;
-  }
-
   .invite-title__plan {
     line-break: strict;
     line-height: 1.08;
@@ -382,10 +402,15 @@ const inviterInitial = invitation
   }
 
   .invite-title__action {
-    margin-block-start: -0.12em;
+    display: inline-block;
     font-size: clamp(1.55rem, 3.25vw, 2.35rem);
     letter-spacing: -0.015em;
     line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .invite-phrases > span {
+    display: inline-block;
   }
 
   .invite-content__lead {
@@ -522,10 +547,6 @@ const inviterInitial = invitation
     background: var(--invite-accent);
     color: var(--invite-accent-ink);
     box-shadow: 0 12px 28px rgb(68 91 0 / 16%);
-  }
-
-  .invite-action--primary svg:last-child {
-    margin-left: auto;
   }
 
   .invite-action--secondary {
@@ -689,11 +710,7 @@ const inviterInitial = invitation
     }
 
     .invite-route {
-      top: 2rem;
-      right: -18rem;
-      height: 70%;
-      opacity: 0.26;
-      stroke-width: 7;
+      display: none;
     }
 
     .invite-ambient {

@@ -15,12 +15,12 @@ test("the homepage body is server-rendered from TSX with all seven features", ()
   assert.equal(markup.match(/class="feature-item"/g)?.length, 7);
   assert.match(
     markup,
-    /aria-label="ComiNavi ホーム"><img src="\/cominavi-app-icon\.png" alt="" width="1024" height="1024"\/><span>ComiNavi<\/span>/,
+    /aria-label="ComiNavi ホーム"><svg class="brand-mark" aria-hidden="true"><use href="#brand-cominavi"><\/use><\/svg><span>ComiNavi<\/span>/,
   );
   assert.match(markup, /コミケ非公式<wbr\/>ナビゲーション<wbr\/>アプリ/);
   assert.match(
     markup,
-    /class="home-hero__live">リアルタイムで、いっしょに計画する。/,
+    /class="home-hero__live">リアルタイムで、<wbr\/>いっしょに計画する。/,
   );
   assert.match(markup, /class="home-shared__live-phrase"/);
   assert.match(markup, /変更をリアルタイムで共有/);
