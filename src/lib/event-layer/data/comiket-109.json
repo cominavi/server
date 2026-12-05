@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "schema": "cominavi.event-layer",
+  "schemaVersion": 1,
+  "comiketNo": 109,
+  "publishedAt": "2026-12-06T06:00:00+09:00",
+  "informationAsOf": "2026-12-06",
+  "days": [
+    { "day": 1, "date": "2026-12-29" },
+    { "day": 2, "date": "2026-12-30" },
+    { "day": 3, "date": "2026-12-31" }
+  ],
+  "tickets": [],
+  "pending": [
+    {
+      "what": "C109 event layer not yet authored (cominavi/cominavi#81): halls in use, event areas, entrances, queue areas and routes",
+      "expectedBy": "2026-12-14"
+    }
+  ],
+  "features": []
+}
