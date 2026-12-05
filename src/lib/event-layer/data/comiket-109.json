@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T06:31:10+09:00",
+  "publishedAt": "2026-12-06T06:40:57+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -446,13 +446,39 @@
           "ja": "西南地区受付（エントランスプラザ2階 タリーズ横）",
           "en": "West/South Entry (Entrance Plaza 2F, next to Tully's)"
         },
-        "tickets": ["early-ws", "am", "pm", "early-east"],
+        "tickets": ["early-ws", "am", "pm"],
         "days": [1, 2, 3],
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 18,
-          "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 12:00以降は東地区入場のチケットであっても西南地区から入場; Tully's position from the Conference Tower map p16"
+          "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 午後入場では、西地区側からの入場のみ; Tully's position from the Conference Tower map p16"
+        },
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [139.7936, 35.6294]
+      },
+      "properties": {
+        "id": "entrance.west-south-east-early-after-noon",
+        "class": "entrance",
+        "levels": [2],
+        "name": {
+          "ja": "西南地区受付（東地区アーリーは12:00以降）",
+          "en": "West/South Entry (East Early Entry from 12:00)"
+        },
+        "tickets": ["early-east"],
+        "days": [1, 2, 3],
+        "from": "12:00",
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 18,
+          "note": "なお、12:00以降は東地区入場のチケットであっても、西南地区から入場してください。"
         },
         "checkedOn": "2026-12-06"
       }
@@ -468,16 +494,17 @@
         "class": "entrance",
         "levels": [1],
         "name": {
-          "ja": "TFT更衣室 入口（更衣室先行入場）",
-          "en": "TFT changing room entrance (Changing Room Early Entry)"
+          "ja": "TFT更衣室 入口（更衣室先行入場チケット専用）",
+          "en": "TFT changing room entrance (Changing Room Early Entry tickets only)"
         },
         "tickets": ["cos-early"],
         "days": [1, 2, 3],
         "from": "08:00",
+        "until": "11:00",
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosEntrance.png",
-          "note": "TFT更衣室への入場方法: red and blue arrows enter TFT西館 from the side facing the Yurikamome; reception from 8:00 (notes p18)"
+          "note": "TFT更衣室への入場方法: red and blue arrows enter TFT西館 from the side facing the Yurikamome; reception 8:00〜／9:30〜, guided to Big Sight by about 11:00 (notes p18)"
         },
         "checkedOn": "2026-12-06"
       }
@@ -540,11 +567,12 @@
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
+        "until": "12:00",
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Grey area 'East Waiting Line (AM)' in the East parking beside East 7; notes p18: 待機場所 東駐車場"
+          "note": "Grey area 'East Waiting Line (AM)' in the East parking beside East 7; notes p18: 待機場所 東駐車場; notes p19: East Entry for Early and AM only, after 12:00 enter from West/South"
         },
         "checkedOn": "2026-12-06"
       }
@@ -1072,15 +1100,15 @@
         "kind": "changingRoom",
         "levels": [2],
         "name": {
-          "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000）",
-          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000)"
+          "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
+          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
         },
         "days": [1, 2, 3],
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 22,
-          "note": "TFT西館2階ホール 男子更衣室：ホール500 女子更衣室：ホール1000; 8:00から更衣室先行入場チケット保有者向け; 帰宅時は誰でも利用可. Drawn on the TFT West Wing footprint."
+          "note": "TFT西館2階ホール 男子更衣室：ホール500 女子更衣室：ホール1000; ※8:00から、更衣室先行入場チケット保有者向け更衣室として運用します…アーリー入場・午前・午後入場でコスプレをする場合、会議棟の更衣室を利用してください。○帰宅時は、TFT・会議棟のどちらの更衣室も利用可能です。 Drawn on the TFT West Wing footprint."
         },
         "from": "08:00",
         "checkedOn": "2026-12-06"
@@ -1246,7 +1274,6 @@
           [139.7934382, 35.634256],
           [139.7934643, 35.6342226],
           [139.793741, 35.634372],
-          [139.7942196, 35.6337917],
           [139.7939351, 35.6341363]
         ]
       },
@@ -1285,6 +1312,7 @@
           [139.7922215, 35.6304933],
           [139.7928964, 35.6308539],
           [139.7928412, 35.6309193],
+          [139.795002, 35.632091],
           [139.7955033, 35.6322449]
         ]
       },
@@ -1454,7 +1482,6 @@
           "page": 19,
           "note": "西南地区行き: black line from 国際展示場駅 north on the East Promenade (イーストプロムナード) to やぐら橋"
         },
-        "tickets": ["early-ws", "am", "pm"],
         "continuesTo": "route.yagura-to-west-south-entry",
         "via": "vertical.yagura-bridge-north-stairs",
         "checkedOn": "2026-12-06"
@@ -1488,7 +1515,6 @@
           "page": 19,
           "note": "西南地区行き: black line over やぐら橋 into the Entrance Plaza to 西南地区受付; the International Map p1 draws the same line to West/South Entry"
         },
-        "tickets": ["early-ws", "am", "pm"],
         "checkedOn": "2026-12-06"
       }
     },
@@ -1536,10 +1562,11 @@
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosEntrance.png",
-          "note": "Red line: 国際展示場駅 出たら右へ, north on the East Promenade to やぐら橋, then along the street on the station side of TFT to TFT西館 (TFT更衣室)"
+          "note": "Red line: 国際展示場駅 出たら右へ, north on the East Promenade to やぐら橋, then along the street on the station side of TFT to TFT西館 (TFT更衣室); notes p18: 受付 8:00〜／9:30〜, 11:00頃までにビッグサイトへ案内"
         },
         "tickets": ["cos-early"],
         "from": "08:00",
+        "until": "11:00",
         "checkedOn": "2026-12-06"
       }
     },
@@ -1572,10 +1599,11 @@
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosEntrance.png",
-          "note": "Blue line: 東京ビッグサイト駅 出たら左へ 階段で1階へ, then along the street to TFT西館 (TFT更衣室); starts at the foot of the station stairs"
+          "note": "Blue line: 東京ビッグサイト駅 出たら左へ 階段で1階へ, then along the street to TFT西館 (TFT更衣室); starts at the foot of the station stairs; notes p18: 更衣室先行入場 受付 8:00〜／9:30〜, 11:00頃までにビッグサイトへ案内"
         },
         "tickets": ["cos-early"],
         "from": "08:00",
+        "until": "11:00",
         "checkedOn": "2026-12-06"
       }
     }
