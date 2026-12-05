@@ -167,6 +167,17 @@ test("the fixture round-trips through the HTTP layer with a strong ETag and 304"
   );
   assert.equal(stale.status, 200);
 
+  for (const ifNoneMatch of ['"old,*,tag"', 'W/"a", "b"']) {
+    const other = await serveEventLayer(
+      new Request("https://cominavi.net/api/v2/event-layers/109", {
+        headers: { "If-None-Match": ifNoneMatch },
+      }),
+      "109",
+      registry,
+    );
+    assert.equal(other.status, 200, ifNoneMatch);
+  }
+
   const again = await registry.find(109);
   assert.equal(again?.etag, etag, "the representation is computed once");
 });
@@ -216,6 +227,31 @@ test("the service serves the published C109 layer, 304s, and rejects unknown Com
     error: "event_layer_not_found",
     message: "No event layer is published for Comiket 999.",
   });
+
+  assert.equal(unknown.headers.get("Access-Control-Allow-Origin"), "*");
+
+  const preflight = await app().fetch(
+    new Request("https://cominavi.net/api/v2/event-layers/109", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://example.com",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "if-none-match",
+      },
+    }),
+    environment,
+    executionContext,
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.match(
+    preflight.headers.get("Access-Control-Allow-Headers") ?? "",
+    /If-None-Match/i,
+  );
+  assert.match(
+    preflight.headers.get("Access-Control-Allow-Methods") ?? "",
+    /GET/,
+  );
 
   for (const malformed of ["abc", "0", "0109", "10000"]) {
     const invalid = await app().fetch(
