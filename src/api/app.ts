@@ -29,6 +29,7 @@ import {
 } from "../lib/server/review-demo-catalog";
 import {
   eventLayerPathPattern,
+  eventLayerPreflightResponse,
   serveEventLayer,
 } from "../lib/event-layer/http";
 import type {
@@ -182,6 +183,7 @@ export function createHomepageApp(astroFetch: AstroFetch) {
   app.on(["GET", "HEAD"], eventLayerPathPattern, (context) =>
     serveEventLayer(context.req.raw, context.req.param("comiketNo")),
   );
+  app.options(eventLayerPathPattern, () => eventLayerPreflightResponse());
 
   app.post("/api/v2/internal/crawler/events", async (context) => {
     try {

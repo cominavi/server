@@ -51,10 +51,9 @@ export async function serveEventLayer(
     }
 
     const headers = new Headers({
+      ...eventLayerCORSHeaders,
       "Cache-Control": eventLayerCacheControl,
       ETag: representation.etag,
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Expose-Headers": "ETag",
       "X-Content-Type-Options": "nosniff",
     });
     if (
@@ -72,25 +71,52 @@ export async function serveEventLayer(
       { status: 200, headers },
     );
   } catch (error) {
-    return apiErrorResponse(error);
+    const response = apiErrorResponse(error);
+    for (const [name, value] of Object.entries(eventLayerCORSHeaders)) {
+      response.headers.set(name, value);
+    }
+    return response;
   }
+}
+
+/**
+ * The layer is public, so any origin may read it, including the browser-based
+ * preview tool (cominavi/cominavi#76). `If-None-Match` is not a CORS-safelisted
+ * header, so a conditional request from a page is preflighted.
+ */
+const eventLayerCORSHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "ETag",
+} as const;
+
+export function eventLayerPreflightResponse(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...eventLayerCORSHeaders,
+      "Access-Control-Allow-Methods": "GET, HEAD",
+      "Access-Control-Allow-Headers": "If-None-Match",
+      "Access-Control-Max-Age": "86400",
+    },
+  });
 }
 
 /**
  * Weak comparison (RFC 9110 section 13.1.2). Cloudflare turns a strong ETag
  * into a weak one when it compresses the response, so a client may send back
- * `W/"sha256-..."` for the bytes we served.
+ * `W/"sha256-..."` for the bytes we served. `*` matches only as the whole
+ * field value; an entity tag may itself contain commas and asterisks.
  */
 export function ifNoneMatchMatches(
   value: string | null,
   etag: string,
 ): boolean {
   if (value === null) return false;
+  if (value.trim() === "*") return true;
   const opaque = (tag: string) => (tag.startsWith("W/") ? tag.slice(2) : tag);
-  return value
-    .split(",")
-    .map((candidate) => candidate.trim())
-    .some(
-      (candidate) => candidate === "*" || opaque(candidate) === opaque(etag),
-    );
+  const expected = opaque(etag);
+  for (const match of value.matchAll(/(?:W\/)?"[^"]*"/g)) {
+    if (opaque(match[0]) === expected) return true;
+  }
+  return false;
 }

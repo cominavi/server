@@ -3,8 +3,8 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T06:00:00+09:00",
-  "informationAsOf": "2026-12-06",
+  "publishedAt": "2026-12-06T06:30:00+09:00",
+  "informationAsOf": "2026-03-24",
   "days": [
     { "day": 1, "date": "2026-12-29" },
     { "day": 2, "date": "2026-12-30" },
