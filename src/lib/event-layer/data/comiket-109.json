@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T07:07:40+09:00",
+  "publishedAt": "2026-12-06T07:42:01+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -718,7 +718,7 @@
         "source": {
           "kind": "officialX",
           "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. The extent is not published."
+          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. Approximate position; extent not published."
         },
         "from": "10:30",
         "until": "16:30",
@@ -826,7 +826,7 @@
         "source": {
           "kind": "officialX",
           "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. The extent is not published."
+          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. Approximate position; extent not published."
         },
         "from": "10:30",
         "until": "16:00",
