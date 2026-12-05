@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T06:48:35+09:00",
+  "publishedAt": "2026-12-06T07:07:40+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -697,11 +697,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.79992, 35.63195],
-            [139.8003, 35.63195],
-            [139.8003, 35.63262],
-            [139.79992, 35.63262],
-            [139.79992, 35.63195]
+            [139.79961, 35.63158],
+            [139.7999, 35.63158],
+            [139.7999, 35.6318],
+            [139.79961, 35.6318],
+            [139.79961, 35.63158]
           ]
         ]
       },
@@ -718,7 +718,7 @@
         "source": {
           "kind": "officialX",
           "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star outside East 8. The extent is not published."
+          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. The extent is not published."
         },
         "from": "10:30",
         "until": "16:30",
@@ -805,11 +805,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.79992, 35.63195],
-            [139.8003, 35.63195],
-            [139.8003, 35.63262],
-            [139.79992, 35.63262],
-            [139.79992, 35.63195]
+            [139.79961, 35.63158],
+            [139.7999, 35.63158],
+            [139.7999, 35.6318],
+            [139.79961, 35.6318],
+            [139.79961, 35.63158]
           ]
         ]
       },
@@ -826,7 +826,7 @@
         "source": {
           "kind": "officialX",
           "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star outside East 8. The extent is not published."
+          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. The extent is not published."
         },
         "from": "10:30",
         "until": "16:00",
@@ -938,6 +938,41 @@
         },
         "from": "13:00",
         "until": "16:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.79322, 35.63116],
+            [139.79344, 35.63086],
+            [139.79387, 35.63077],
+            [139.79473, 35.63086],
+            [139.79532, 35.63151],
+            [139.79499, 35.63186],
+            [139.79322, 35.63116]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "queue.garden-changing-room-early",
+        "class": "queueArea",
+        "levels": [1],
+        "name": {
+          "ja": "庭園コスプレエリア（更衣室先行入場の待機場所）",
+          "en": "Garden cosplay area (waiting place for Changing Room Early Entry)"
+        },
+        "tickets": ["cos-early"],
+        "days": [1, 2, 3],
+        "until": "11:00",
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109EntryTicket3.html",
+          "note": "※2 TFT更衣室利用後、庭園コスプレエリアへ移動いただきます。A枠の場合、庭園コスプレエリアへ移動後、1時間程度の待機時間が発生いたします。その際、庭園コスプレエリア内で撮影などは可能です。※3 庭園コスプレエリアから他ホールへの移動は、開会時間より後(11時見込み)に順次誘導を開始します。"
+        },
         "checkedOn": "2026-12-06"
       }
     },
@@ -1165,20 +1200,20 @@
         ]
       },
       "properties": {
-        "id": "area.qr-exchange-plaza-1f",
+        "id": "area.qr-exchange-plaza",
         "class": "area",
         "kind": "ticketExchange",
-        "levels": [1],
+        "levels": [2],
         "name": {
-          "ja": "QRチケット引換所（エントランスプラザ1階 12:30〜／翌日分 13:30〜）",
-          "en": "QR Ticket Exchange (Entrance Plaza 1F, from 12:30; next-day tickets from 13:30)"
+          "ja": "QRチケット引換所（エントランスプラザ 12:30〜／翌日分 13:30〜）",
+          "en": "QR Ticket Exchange (Entrance Plaza, from 12:30; next-day tickets from 13:30)"
         },
         "days": [1, 2, 3],
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "'QR Ticket Exchange (12:30 -, for following days 13:30 -' at the Entrance Plaza below the inverted pyramid"
+          "note": "'QR Ticket Exchange (12:30 -, for following days 13:30 -' with a leader line to the inverted pyramid at the Entrance Plaza (2F on notes p16); the map gives no floor"
         },
         "from": "12:30",
         "checkedOn": "2026-12-06"
@@ -1241,27 +1276,57 @@
           [139.795555, 35.6322895],
           [139.7988731, 35.6340872],
           [139.79942, 35.6344272],
+          [139.7996381, 35.634653]
+        ]
+      },
+      "properties": {
+        "id": "route.station-r03-to-east-parking",
+        "class": "route",
+        "kind": "arrival",
+        "levels": [1],
+        "name": {
+          "ja": "国際展示場駅 → 東駐車場（東地区行き）",
+          "en": "Kokusai-Tenjijo Station (R03) to the East parking (East area)"
+        },
+        "days": [1, 2, 3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 19,
+          "note": "Solid line 東地区行き（アーリー・午前のみ）※12:00以降は西南地区から入場して下さい, from the station to the corner of 東棟屋外臨時駐車場（東駐車場）, turning at the BRT stop; International Map p1 draws the same orange line"
+        },
+        "tickets": ["early-east", "am"],
+        "until": "12:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
           [139.7996381, 35.634653],
           [139.8008, 35.6348]
         ]
       },
       "properties": {
-        "id": "route.station-r03-to-east-entry",
+        "id": "route.east-parking-to-east-entry",
         "class": "route",
         "kind": "arrival",
         "levels": [1],
         "name": {
-          "ja": "国際展示場駅 → 東地区受付",
-          "en": "Kokusai-Tenjijo Station (R03) to East Entry"
+          "ja": "東駐車場 → 東地区受付（9:00以降）",
+          "en": "East parking to East Entry (from 9:00)"
         },
         "days": [1, 2, 3],
         "source": {
           "kind": "official",
-          "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
-          "page": 1,
-          "note": "Orange line with arrowheads from Rinkai Line Kokusai-Tenjijo Station (R03) to East Entry; the same route is drawn on notes p19 (東地区行き（アーリー・午前のみ）, turning at the BRT stop)"
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 19,
+          "note": "Dotted arrow labelled 9:00 以降 from the corner of 東駐車場 to 東地区受付; International Map p1: orange line ends at East Entry"
         },
         "tickets": ["early-east", "am"],
+        "from": "09:00",
         "until": "12:00",
         "checkedOn": "2026-12-06"
       }
@@ -1367,7 +1432,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Orange line from U11 (dashed under the tracks) along the east side of Ariake Frontier Building to the West Waiting Line"
+          "note": "Orange line from U11 along the east side of Ariake Frontier Building to the West Waiting Line"
         },
         "tickets": ["am"],
         "checkedOn": "2026-12-06"
@@ -1576,6 +1641,7 @@
       "geometry": {
         "type": "LineString",
         "coordinates": [
+          [139.7919, 35.63045],
           [139.7914, 35.6305],
           [139.7914949, 35.6305221],
           [139.7915183, 35.6304992],
