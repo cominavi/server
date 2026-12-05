@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T06:40:57+09:00",
+  "publishedAt": "2026-12-06T06:48:35+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -448,11 +448,12 @@
         },
         "tickets": ["early-ws", "am", "pm"],
         "days": [1, 2, 3],
+        "until": "12:00",
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 18,
-          "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 午後入場では、西地区側からの入場のみ; Tully's position from the Conference Tower map p16"
+          "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 午後入場では、西地区側からの入場のみ; なお、12:00以降は東地区入場のチケットであっても、西南地区から入場してください。; Tully's position from the Conference Tower map p16"
         },
         "checkedOn": "2026-12-06"
       }
@@ -464,21 +465,21 @@
         "coordinates": [139.7936, 35.6294]
       },
       "properties": {
-        "id": "entrance.west-south-east-early-after-noon",
+        "id": "entrance.west-south-after-noon",
         "class": "entrance",
         "levels": [2],
         "name": {
-          "ja": "西南地区受付（東地区アーリーは12:00以降）",
-          "en": "West/South Entry (East Early Entry from 12:00)"
+          "ja": "西南地区受付（エントランスプラザ2階 タリーズ横・12:00以降は東地区チケットも）",
+          "en": "West/South Entry (Entrance Plaza 2F, next to Tully's; East tickets too from 12:00)"
         },
-        "tickets": ["early-east"],
+        "tickets": ["early-ws", "am", "pm", "early-east"],
         "days": [1, 2, 3],
         "from": "12:00",
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 18,
-          "note": "なお、12:00以降は東地区入場のチケットであっても、西南地区から入場してください。"
+          "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 午後入場では、西地区側からの入場のみ; なお、12:00以降は東地区入場のチケットであっても、西南地区から入場してください。; Tully's position from the Conference Tower map p16"
         },
         "checkedOn": "2026-12-06"
       }
