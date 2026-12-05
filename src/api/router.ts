@@ -3,6 +3,7 @@ import { catalogsRouter } from "./routers/catalogs";
 import { catalogControlRouter } from "./routers/catalog-control";
 import { crawlerIngressRouter } from "./routers/crawler-ingress";
 import { crawlerSnapshotRouter } from "./routers/crawler-snapshots";
+import { eventLayersRouter } from "./routers/event-layers";
 import { favoritesRouter } from "./routers/favorites";
 import { identityAvatarImportRouter } from "./routers/identity-avatar-import";
 import { notificationRouter } from "./routers/notifications";
@@ -15,6 +16,7 @@ import { tagOverlayRouter } from "./routers/tag-overlays";
 export const apiRouter = {
   auth: authRouter,
   catalogs: catalogsRouter,
+  eventLayers: eventLayersRouter,
   invitations: invitationRouter,
   imports: {
     xFollowings: identityAvatarImportRouter.xFollowingImport,

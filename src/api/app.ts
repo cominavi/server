@@ -27,6 +27,10 @@ import {
   reviewDemoCatalogDatabase,
   serveReviewDemoCatalogArtifact,
 } from "../lib/server/review-demo-catalog";
+import {
+  eventLayerPathPattern,
+  serveEventLayer,
+} from "../lib/event-layer/http";
 import type {
   AuthenticatedCatalogPublisherRequest,
   AuthenticatedCrawlerRawRequest,
@@ -171,6 +175,12 @@ export function createHomepageApp(astroFetch: AstroFetch) {
         return apiErrorResponse(error);
       }
     },
+  );
+
+  // Served outside the oRPC handler so the precomputed bytes keep their ETag
+  // and public cache headers; the contract is in routers/event-layers.ts.
+  app.on(["GET", "HEAD"], eventLayerPathPattern, (context) =>
+    serveEventLayer(context.req.raw, context.req.param("comiketNo")),
   );
 
   app.post("/api/v2/internal/crawler/events", async (context) => {
