@@ -33,4 +33,6 @@ Normally `publishedAt` is now, and it is not later than the time of the deploy.
 A later value blocks every edit that is published before that time. The one
 exception: when the previous `publishedAt` is already in the future, do not
 move it back, because devices that have that file would ignore the edit. Use
-the previous value + 1 minute (later than the deploy) until the clock passes it.
+the previous value + 1 minute (later than the deploy) until the clock passes
+the previous value + 1 minute. A value that is less than one minute after the
+deploy is harmless.
