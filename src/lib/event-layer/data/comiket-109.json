@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T11:16:47+09:00",
+  "publishedAt": "2026-12-06T12:21:24+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -1285,6 +1285,39 @@
           "url": "https://www.bigsight.jp/organizer/download/pdf/risk_manual_construction_east_4-6.pdf",
           "page": 1,
           "note": "東展示棟2階: 東4〜6ホール上部 閉鎖中 (東4〜6ホール改修工事期間：2026年3月30日〜12月31日予定). The grey block covers everything south of the Galleria 2F walkway, including the rooms along it; the Galleria 2F itself is open. Drawn on the base map's East building between the Galleria 2F's south edge and the E4–E6 south wall."
+        },
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7967204, 35.6313828],
+            [139.7966225, 35.6315034],
+            [139.7964711, 35.6314288],
+            [139.796569, 35.6313082],
+            [139.7967204, 35.6313828]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.closed-familymart-galleria",
+        "class": "area",
+        "kind": "closed",
+        "levels": [2],
+        "name": {
+          "ja": "ファミリーマート（東展示棟ガレリア2階・休止中）",
+          "en": "FamilyMart (East Galleria 2F; closed)"
+        },
+        "days": [1, 2, 3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 13,
+          "note": "東展示棟案内図: コンビニ（休止中）ファミリーマート (2F). Drawn on the shop's room on the south side of the Galleria 2F and the walkway in front of it, so that it contains the shop's OpenStreetMap point (node 3850713028), which is about 4 m north of the room."
         },
         "checkedOn": "2026-12-06"
       }
