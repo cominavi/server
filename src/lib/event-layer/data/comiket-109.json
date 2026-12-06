@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T18:00:00+09:00",
+  "publishedAt": "2026-12-06T18:01:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -1140,7 +1140,7 @@
         ]
       },
       "properties": {
-        "id": "area.changing-tft-2f",
+        "id": "area.changing-tft-2f-d12",
         "class": "area",
         "kind": "changingRoom",
         "levels": [2],
@@ -1148,14 +1148,50 @@
           "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
           "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
         },
-        "days": [1, 2, 3],
+        "days": [1, 2],
         "source": {
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 22,
-          "note": "TFT西館2階ホール 男子更衣室：ホール500 女子更衣室：ホール1000; ※8:00から、更衣室先行入場チケット保有者向け更衣室として運用します…アーリー入場・午前・午後入場でコスプレをする場合、会議棟の更衣室を利用してください。○帰宅時は、TFT・会議棟のどちらの更衣室も利用可能です。 Drawn on the TFT West Wing footprint."
+          "note": "TFT西館2階ホール 男子更衣室：ホール500 女子更衣室：ホール1000; ※8:00から、更衣室先行入場チケット保有者向け更衣室として運用します…○帰宅時は、TFT・会議棟のどちらの更衣室も利用可能です。○最終日、各更衣室の撤収作業が17:00から始まります。17:00までに着替えを終えて退出してください。 Closing time from the cosplay page (https://www.comiket.co.jp/info-a/TAFO/C109TAFO/cosplay.html): Locations: Conference Tower, TFT Building West Wing 2F … Opening Hours: 10:30 - 17:30 (- 17:00 on the last day). Drawn on the TFT West Wing footprint."
         },
         "from": "08:00",
+        "until": "17:30",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.788972, 35.630661],
+            [139.789702, 35.629778],
+            [139.790119, 35.630006],
+            [139.789389, 35.630889],
+            [139.788972, 35.630661]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.changing-tft-2f-d3",
+        "class": "area",
+        "kind": "changingRoom",
+        "levels": [2],
+        "name": {
+          "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
+          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
+        },
+        "days": [3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 22,
+          "note": "TFT西館2階ホール 男子更衣室：ホール500 女子更衣室：ホール1000; ※8:00から、更衣室先行入場チケット保有者向け更衣室として運用します…○帰宅時は、TFT・会議棟のどちらの更衣室も利用可能です。○最終日、各更衣室の撤収作業が17:00から始まります。17:00までに着替えを終えて退出してください。 Closing time from the cosplay page (https://www.comiket.co.jp/info-a/TAFO/C109TAFO/cosplay.html): Locations: Conference Tower, TFT Building West Wing 2F … Opening Hours: 10:30 - 17:30 (- 17:00 on the last day). Drawn on the TFT West Wing footprint."
+        },
+        "from": "08:00",
+        "until": "17:00",
         "checkedOn": "2026-12-06"
       }
     },
@@ -1268,6 +1304,216 @@
         "type": "Polygon",
         "coordinates": [
           [
+            [139.7969842, 35.6311935],
+            [139.7971357, 35.6312682],
+            [139.7970986, 35.6313186],
+            [139.7969471, 35.6312439],
+            [139.7969842, 35.6311935]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.first-aid-east-1-d12",
+        "class": "area",
+        "kind": "other",
+        "levels": [1],
+        "name": {
+          "ja": "救護室（東1ホール主催者事務室）",
+          "en": "First aid room (East Hall 1 organizer's office)"
+        },
+        "days": [1, 2],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 17,
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the Galleria wall of East 1, at its East 2 end. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the Galleria 1F in front of the room."
+        },
+        "from": "07:30",
+        "until": "18:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7969842, 35.6311935],
+            [139.7971357, 35.6312682],
+            [139.7970986, 35.6313186],
+            [139.7969471, 35.6312439],
+            [139.7969842, 35.6311935]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.first-aid-east-1-d3",
+        "class": "area",
+        "kind": "other",
+        "levels": [1],
+        "name": {
+          "ja": "救護室（東1ホール主催者事務室）",
+          "en": "First aid room (East Hall 1 organizer's office)"
+        },
+        "days": [3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 17,
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the Galleria wall of East 1, at its East 2 end. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the Galleria 1F in front of the room."
+        },
+        "from": "07:30",
+        "until": "16:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7946364, 35.6300133],
+            [139.794712, 35.6300509],
+            [139.7946746, 35.6301011],
+            [139.7945991, 35.6300635],
+            [139.7946364, 35.6300133]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.first-aid-conference-1f-d12",
+        "class": "area",
+        "kind": "other",
+        "levels": [1],
+        "name": {
+          "ja": "救護室（会議棟1階）",
+          "en": "First aid room (Conference Tower 1F)"
+        },
+        "days": [1, 2],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 17,
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the Conference Tower 1F map (p16) is on the wall of the foyer across from the women's changing room (Reception Hall). Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the 1F foyer in front of the room."
+        },
+        "from": "07:30",
+        "until": "18:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7946364, 35.6300133],
+            [139.794712, 35.6300509],
+            [139.7946746, 35.6301011],
+            [139.7945991, 35.6300635],
+            [139.7946364, 35.6300133]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.first-aid-conference-1f-d3",
+        "class": "area",
+        "kind": "other",
+        "levels": [1],
+        "name": {
+          "ja": "救護室（会議棟1階）",
+          "en": "First aid room (Conference Tower 1F)"
+        },
+        "days": [3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 17,
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the Conference Tower 1F map (p16) is on the wall of the foyer across from the women's changing room (Reception Hall). Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the 1F foyer in front of the room."
+        },
+        "from": "07:30",
+        "until": "16:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7947942, 35.6272728],
+            [139.7947203, 35.6273629],
+            [139.7946552, 35.6273271],
+            [139.7947291, 35.627237],
+            [139.7947942, 35.6272728]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.first-aid-south-1-2f-d12",
+        "class": "area",
+        "kind": "other",
+        "levels": [2],
+        "name": {
+          "ja": "救護室（南1ホール2階）",
+          "en": "First aid room (South Hall 1, 2F)"
+        },
+        "days": [1, 2],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 17,
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the South 2F map (p15) is at the north end of South 1, beside the Lawson, west of the 2F passage. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the South 2F passage beside the north end of South 1, about 20 m east of the room; the base map draws no walkway nearer to it."
+        },
+        "from": "07:30",
+        "until": "18:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7947942, 35.6272728],
+            [139.7947203, 35.6273629],
+            [139.7946552, 35.6273271],
+            [139.7947291, 35.627237],
+            [139.7947942, 35.6272728]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.first-aid-south-1-2f-d3",
+        "class": "area",
+        "kind": "other",
+        "levels": [2],
+        "name": {
+          "ja": "救護室（南1ホール2階）",
+          "en": "First aid room (South Hall 1, 2F)"
+        },
+        "days": [3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 17,
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the South 2F map (p15) is at the north end of South 1, beside the Lawson, west of the 2F passage. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the South 2F passage beside the north end of South 1, about 20 m east of the room; the base map draws no walkway nearer to it."
+        },
+        "from": "07:30",
+        "until": "16:00",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
             [139.7990654, 35.6325995],
             [139.7984451, 35.6333637],
             [139.7958604, 35.6320891],
@@ -1324,6 +1570,72 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 13,
           "note": "東展示棟案内図: コンビニ（休止中）ファミリーマート (2F). Drawn on the shop's room on the south side of the Galleria 2F and the walkway in front of it, so that it contains the shop's OpenStreetMap point (node 3850713028), which is about 4 m north of the room."
+        },
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7965063, 35.6312905],
+            [139.799048, 35.6325438],
+            [139.7989569, 35.6326605],
+            [139.7964143, 35.6314067],
+            [139.7965063, 35.6312905]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.closed-east-4-6-galleria-rooms-1f",
+        "class": "area",
+        "kind": "closed",
+        "levels": [1],
+        "name": {
+          "ja": "東4〜6ホールのガレリア側の諸室・トイレ（工事中）",
+          "en": "East 4–6 rooms and toilets on the Galleria side (closed: works)"
+        },
+        "days": [1, 2, 3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 13,
+          "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the Galleria 1F on the East 4–6 side are inside the grey 工事中 block and have no toilet marks; the rooms on the East 1–3 side keep theirs. (C107, when East 4–5 were in use, marked toilets and the first-aid room in these rooms.) Drawn from the Galleria's north part, where the base map puts these toilets, to the East 4–6 hall walls."
+        },
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.795944, 35.6321188],
+            [139.7984091, 35.6333343],
+            [139.7983425, 35.6334229],
+            [139.7958747, 35.632206],
+            [139.795944, 35.6321188]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.closed-east-4-6-outer-rooms-1f",
+        "class": "area",
+        "kind": "closed",
+        "levels": [1],
+        "name": {
+          "ja": "東4〜6ホール外壁側の諸室・トイレ（工事中）",
+          "en": "East 4–6 rooms and toilets on the outer wall (closed: works)"
+        },
+        "days": [1, 2, 3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 13,
+          "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the outer wall of East 4–6 are inside the grey 工事中 block and have no toilet marks. (C107, when East 4–5 were in use, marked toilets on this wall.) Drawn between the halls' outer wall and the building's edge."
         },
         "checkedOn": "2026-12-06"
       }
