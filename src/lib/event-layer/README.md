@@ -15,8 +15,20 @@ contract is owned by cominavi/ios: `docs/design/map-vector.md` and
 ## Correct or add data
 
 1. Edit `data/comiket-<N>.json`. Every feature needs `source` (kind `official`
-   or `officialX`) and `checkedOn`. Set `publishedAt` to now and
+   or `officialX`) and `checkedOn`. Set `publishedAt` by the rule below and
    `informationAsOf` to the date of the newest official information.
 2. A new Comiket: add the file and one entry in `publishedEventLayers`.
 3. `pnpm test:agent event-layer`, then open a pull request. Merging to `main`
    runs the tests and deploys; clients see the change within five minutes.
+
+## `publishedAt`
+
+A new `publishedAt` = max(now, previous `publishedAt` + 1 minute), in JST with
+the offset (`+09:00`).
+
+The app keeps the file with the newest `publishedAt` and ignores a file from the
+server that is older than the one it has. So `publishedAt` must always increase,
+and it must not be later than the time of the deploy: a later value blocks every
+edit that is published before that time. If a file has a `publishedAt` in the
+future, do not move it back. Use the previous value + 1 minute until the clock
+passes it.
