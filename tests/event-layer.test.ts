@@ -277,16 +277,16 @@ test("the OpenAPI contract documents the public event layer operation", async ()
 });
 
 // The schema files and the fixture are byte-for-byte copies of
-// cominavi/ios Tools/MapData at 51f65424b666ff3ddde9cea6e6832c73975a0e20.
+// cominavi/ios Tools/MapData at c0c0ba5af4881e3163eea731864af44c07676a5d.
 // A formatter or a hand edit changes these hashes; re-copy from ios instead.
 test("the schema copies and the fixture are verbatim copies of cominavi/ios", () => {
   const expected: Record<string, string> = {
     "../src/lib/event-layer/schema/common.v1.schema.json":
       "28cac135a363eac885eac2b4485dd54db5dfdd70b46f2d6d2dc175b888e5972a",
     "../src/lib/event-layer/schema/event-layer.v1.schema.json":
-      "85793626f407f39482dbb223b40d2a312bf27fc299bc8509862b72c789a5fd40",
+      "538ed9bb58ef2bf0ea752cc3a8472f0c3a86ac15dd6cad1f122a0f29234e48e8",
     "fixtures/event-layer.fixture.json":
-      "85111eb2c9ff9b90efe97571d0101c3594d699c7687d14f5f8f67b25c423bfd5",
+      "649f75414120312c2583577d901c85b5ea61b5fda11f98c775a902f59218cd0f",
   };
   for (const [path, sha256] of Object.entries(expected)) {
     const bytes = readFileSync(join(import.meta.dirname, path));
