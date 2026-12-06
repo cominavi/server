@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T09:20:30+09:00",
+  "publishedAt": "2026-12-06T10:56:23+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -659,15 +659,17 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7946194, 35.6287425],
-            [139.7942639, 35.629176],
-            [139.7940941, 35.6290917],
-            [139.7940002, 35.629139],
-            [139.793582, 35.6289317],
-            [139.7945612, 35.6277599],
-            [139.7949009, 35.6279284],
-            [139.7945403, 35.6283906],
-            [139.7946194, 35.6287425]
+            [139.7948814, 35.6279535],
+            [139.7944966, 35.6284228],
+            [139.7947906, 35.6285685],
+            [139.7942843, 35.6291861],
+            [139.7941681, 35.6291285],
+            [139.7939855, 35.6291769],
+            [139.7935354, 35.6289537],
+            [139.794467, 35.6278175],
+            [139.794652, 35.6278658],
+            [139.7946672, 35.6278473],
+            [139.7948814, 35.6279535]
           ]
         ]
       },
@@ -686,7 +688,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "4F inset: 'West/South Waiting Line (Early)' on the rooftop next to West 3 and 4; notes p18: 西南地区入場は屋上展示場で開会時間まで待機. Outline: Big Sight campus plan 4F inset"
+          "note": "4F inset: 'West/South Waiting Line (Early)' on the rooftop next to West 3 and 4; notes p18: 西南地区入場は屋上展示場で開会時間まで待機. Outline: the whole Rooftop Exhibition Area as drawn in the base map (walkway.rooftop-exhibition-area); the source states no smaller extent"
         },
         "checkedOn": "2026-12-06"
       }
