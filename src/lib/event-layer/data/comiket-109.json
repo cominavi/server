@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T10:56:23+09:00",
+  "publishedAt": "2026-12-06T11:16:47+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -1253,6 +1253,39 @@
           "note": "当日販売についてはエントランスプラザ２階（大型ビジョン付近）で行いますが、一度列に並んでから、入場の途中で販売場所に案内します; 12:30頃から. Big screen = ビジョン・プラザ on the Big Sight campus plan."
         },
         "from": "12:30",
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7990654, 35.6325995],
+            [139.7984451, 35.6333637],
+            [139.7958604, 35.6320891],
+            [139.7964807, 35.6313249],
+            [139.7990654, 35.6325995]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.closed-east-4-6-2f",
+        "class": "area",
+        "kind": "closed",
+        "levels": [2],
+        "name": {
+          "ja": "東4〜6ホール上部（改修工事のため閉鎖）",
+          "en": "East 4–6 upper floor (closed for renovation)"
+        },
+        "days": [1, 2, 3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.bigsight.jp/organizer/download/pdf/risk_manual_construction_east_4-6.pdf",
+          "page": 1,
+          "note": "東展示棟2階: 東4〜6ホール上部 閉鎖中 (東4〜6ホール改修工事期間：2026年3月30日〜12月31日予定). The grey block covers everything south of the Galleria 2F walkway, including the rooms along it; the Galleria 2F itself is open. Drawn on the base map's East building between the Galleria 2F's south edge and the E4–E6 south wall."
+        },
         "checkedOn": "2026-12-06"
       }
     },
