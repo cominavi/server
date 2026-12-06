@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T18:03:00+09:00",
+  "publishedAt": "2026-12-06T18:04:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -1304,11 +1304,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7970448, 35.6311043],
-            [139.7972111, 35.6311936],
-            [139.7971584, 35.6312594],
-            [139.796992, 35.6311701],
-            [139.7970448, 35.6311043]
+            [139.797111, 35.6313166],
+            [139.7969447, 35.6312274],
+            [139.7970445, 35.6311043],
+            [139.7972109, 35.6311935],
+            [139.797111, 35.6313166]
           ]
         ]
       },
@@ -1326,7 +1326,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the room on the East 1 side of the Galleria, at its East 2 end. Drawn on that room, between the Galleria 1F and the East 1 hall wall."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the room on the East 1 side of the Galleria, at its East 2 end. Drawn on that room on the base map's plan (east transform, page 1): the room row between the East 1 hall wall (y 460) and the Galleria 1F's north edge (y 470), from the East 2 end of East 1 (x 406.68) to x 418.5; the room's width is read off the notes map and is approximate."
         },
         "from": "07:30",
         "until": "18:00",
@@ -1339,11 +1339,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7970448, 35.6311043],
-            [139.7972111, 35.6311936],
-            [139.7971584, 35.6312594],
-            [139.796992, 35.6311701],
-            [139.7970448, 35.6311043]
+            [139.797111, 35.6313166],
+            [139.7969447, 35.6312274],
+            [139.7970445, 35.6311043],
+            [139.7972109, 35.6311935],
+            [139.797111, 35.6313166]
           ]
         ]
       },
@@ -1361,7 +1361,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the room on the East 1 side of the Galleria, at its East 2 end. Drawn on that room, between the Galleria 1F and the East 1 hall wall."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the room on the East 1 side of the Galleria, at its East 2 end. Drawn on that room on the base map's plan (east transform, page 1): the room row between the East 1 hall wall (y 460) and the Galleria 1F's north edge (y 470), from the East 2 end of East 1 (x 406.68) to x 418.5; the room's width is read off the notes map and is approximate."
         },
         "from": "07:30",
         "until": "16:00",
@@ -1580,11 +1580,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7965356, 35.6312616],
-            [139.7990139, 35.6325906],
-            [139.7989212, 35.6327064],
-            [139.7964392, 35.6313754],
-            [139.7965356, 35.6312616]
+            [139.7989206, 35.6327064],
+            [139.7967145, 35.6315234],
+            [139.7968188, 35.6313948],
+            [139.799025, 35.6325779],
+            [139.7989206, 35.6327064]
           ]
         ]
       },
@@ -1602,7 +1602,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 13,
-          "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the Galleria 1F on the East 4–6 side are inside the grey 工事中 block and have no toilet marks; the rooms on the East 1–3 side keep theirs. (C107, when East 4–5 were in use, marked toilets and the first-aid room in these rooms.) Drawn from the Galleria's north part, where the base map puts these toilets, to the East 4–6 hall walls."
+          "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the Galleria 1F on the East 4–6 side are inside the grey 工事中 block and have no toilet marks; the rooms on the East 1–3 side keep theirs. (C107, when East 4–5 were in use, marked toilets and the first-aid room in these rooms.) Drawn on the base map's plan (east transform, page 1): the room row between the Galleria 1F's south edge (y 483.3) and the East 4–6 hall wall (y 493.75), from the East 6 end (x 261.25) to the East 4 first-aid room (x 418)."
         },
         "checkedOn": "2026-12-06"
       }
@@ -1613,11 +1613,44 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7959672, 35.63209],
-            [139.7983735, 35.6333804],
-            [139.798306, 35.6334696],
-            [139.795897, 35.6321778],
-            [139.7959672, 35.63209]
+            [139.7967145, 35.6315234],
+            [139.7965174, 35.6314178],
+            [139.7966218, 35.6312892],
+            [139.7968188, 35.6313948],
+            [139.7967145, 35.6315234]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "area.closed-first-aid-east-4-1f",
+        "class": "area",
+        "kind": "closed",
+        "levels": [1],
+        "name": {
+          "ja": "救護室（東4ホール側・工事中）",
+          "en": "First aid room by East 4 (closed: works)"
+        },
+        "days": [1, 2, 3],
+        "source": {
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
+          "page": 13,
+          "note": "東展示棟案内図 (p13): the room by the East 4 stair, where C107's p13 drew the first-aid mark, is inside the grey 工事中 block without a mark; C109's East first-aid room is the East 1 organizer's office (p17). Drawn on the base map's plan (east transform, page 1): the room at x 418–432 between the Galleria 1F's south edge (y 483.3) and the East 4 hall wall (y 493.75)."
+        },
+        "checkedOn": "2026-12-06"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [139.7983028, 35.6334675],
+            [139.7958968, 35.6321773],
+            [139.7959677, 35.63209],
+            [139.7983737, 35.6333801],
+            [139.7983028, 35.6334675]
           ]
         ]
       },
@@ -1635,7 +1668,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 13,
-          "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the outer wall of East 4–6 are inside the grey 工事中 block and have no toilet marks. (C107, when East 4–5 were in use, marked toilets on this wall.) Drawn between the halls' outer wall and the building's edge."
+          "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the outer wall of East 4–6 are inside the grey 工事中 block and have no toilet marks. (C107, when East 4–5 were in use, marked toilets on this wall.) Drawn on the base map's plan (east transform, page 1): between the halls' outer wall (y 548.5) and the building's edge (y 555.6), x 261.25–432.2."
         },
         "checkedOn": "2026-12-06"
       }
