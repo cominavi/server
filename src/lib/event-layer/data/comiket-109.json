@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T18:01:00+09:00",
+  "publishedAt": "2026-12-06T18:02:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -1304,18 +1304,18 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7969842, 35.6311935],
-            [139.7971357, 35.6312682],
-            [139.7970986, 35.6313186],
-            [139.7969471, 35.6312439],
-            [139.7969842, 35.6311935]
+            [139.7970204, 35.6311269],
+            [139.7971908, 35.6312109],
+            [139.7971428, 35.631276],
+            [139.7969724, 35.631192],
+            [139.7970204, 35.6311269]
           ]
         ]
       },
       "properties": {
         "id": "area.first-aid-east-1-d12",
         "class": "area",
-        "kind": "other",
+        "kind": "firstAid",
         "levels": [1],
         "name": {
           "ja": "救護室（東1ホール主催者事務室）",
@@ -1326,7 +1326,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the Galleria wall of East 1, at its East 2 end. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the Galleria 1F in front of the room."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the room on the East 1 side of the Galleria, at its East 2 end. Drawn on that room, between the Galleria 1F and the East 1 hall wall."
         },
         "from": "07:30",
         "until": "18:00",
@@ -1339,18 +1339,18 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7969842, 35.6311935],
-            [139.7971357, 35.6312682],
-            [139.7970986, 35.6313186],
-            [139.7969471, 35.6312439],
-            [139.7969842, 35.6311935]
+            [139.7970204, 35.6311269],
+            [139.7971908, 35.6312109],
+            [139.7971428, 35.631276],
+            [139.7969724, 35.631192],
+            [139.7970204, 35.6311269]
           ]
         ]
       },
       "properties": {
         "id": "area.first-aid-east-1-d3",
         "class": "area",
-        "kind": "other",
+        "kind": "firstAid",
         "levels": [1],
         "name": {
           "ja": "救護室（東1ホール主催者事務室）",
@@ -1361,7 +1361,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the Galleria wall of East 1, at its East 2 end. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the Galleria 1F in front of the room."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the East map (p13) is on the room on the East 1 side of the Galleria, at its East 2 end. Drawn on that room, between the Galleria 1F and the East 1 hall wall."
         },
         "from": "07:30",
         "until": "16:00",
@@ -1374,18 +1374,18 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7946364, 35.6300133],
-            [139.794712, 35.6300509],
-            [139.7946746, 35.6301011],
-            [139.7945991, 35.6300635],
-            [139.7946364, 35.6300133]
+            [139.794668, 35.6299708],
+            [139.7947435, 35.6300084],
+            [139.7947091, 35.6300548],
+            [139.7946335, 35.6300172],
+            [139.794668, 35.6299708]
           ]
         ]
       },
       "properties": {
         "id": "area.first-aid-conference-1f-d12",
         "class": "area",
-        "kind": "other",
+        "kind": "firstAid",
         "levels": [1],
         "name": {
           "ja": "救護室（会議棟1階）",
@@ -1396,7 +1396,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the Conference Tower 1F map (p16) is on the wall of the foyer across from the women's changing room (Reception Hall). Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the 1F foyer in front of the room."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the Conference Tower 1F map (p16) is on the wall of the foyer across from the women's changing room (Reception Hall). Drawn behind that wall; the map does not give the room's size, so the outline (8 m by 6 m) is approximate."
         },
         "from": "07:30",
         "until": "18:00",
@@ -1409,18 +1409,18 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7946364, 35.6300133],
-            [139.794712, 35.6300509],
-            [139.7946746, 35.6301011],
-            [139.7945991, 35.6300635],
-            [139.7946364, 35.6300133]
+            [139.794668, 35.6299708],
+            [139.7947435, 35.6300084],
+            [139.7947091, 35.6300548],
+            [139.7946335, 35.6300172],
+            [139.794668, 35.6299708]
           ]
         ]
       },
       "properties": {
         "id": "area.first-aid-conference-1f-d3",
         "class": "area",
-        "kind": "other",
+        "kind": "firstAid",
         "levels": [1],
         "name": {
           "ja": "救護室（会議棟1階）",
@@ -1431,7 +1431,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the Conference Tower 1F map (p16) is on the wall of the foyer across from the women's changing room (Reception Hall). Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the 1F foyer in front of the room."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the Conference Tower 1F map (p16) is on the wall of the foyer across from the women's changing room (Reception Hall). Drawn behind that wall; the map does not give the room's size, so the outline (8 m by 6 m) is approximate."
         },
         "from": "07:30",
         "until": "16:00",
@@ -1444,18 +1444,18 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7947942, 35.6272728],
-            [139.7947203, 35.6273629],
-            [139.7946552, 35.6273271],
-            [139.7947291, 35.627237],
-            [139.7947942, 35.6272728]
+            [139.7950661, 35.627433],
+            [139.7950168, 35.6274931],
+            [139.7949434, 35.6274527],
+            [139.7949927, 35.6273927],
+            [139.7950661, 35.627433]
           ]
         ]
       },
       "properties": {
         "id": "area.first-aid-south-1-2f-d12",
         "class": "area",
-        "kind": "other",
+        "kind": "firstAid",
         "levels": [2],
         "name": {
           "ja": "救護室（南1ホール2階）",
@@ -1466,7 +1466,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the South 2F map (p15) is at the north end of South 1, beside the Lawson, west of the 2F passage. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the South 2F passage beside the north end of South 1, about 20 m east of the room; the base map draws no walkway nearer to it."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the South 2F map (p15) is at the north end of South 1, just south of the Lawson, west of the 2F passage. The map does not give the room's size, so the outline (8 m by 8 m) is approximate."
         },
         "from": "07:30",
         "until": "18:00",
@@ -1479,18 +1479,18 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7947942, 35.6272728],
-            [139.7947203, 35.6273629],
-            [139.7946552, 35.6273271],
-            [139.7947291, 35.627237],
-            [139.7947942, 35.6272728]
+            [139.7950661, 35.627433],
+            [139.7950168, 35.6274931],
+            [139.7949434, 35.6274527],
+            [139.7949927, 35.6273927],
+            [139.7950661, 35.627433]
           ]
         ]
       },
       "properties": {
         "id": "area.first-aid-south-1-2f-d3",
         "class": "area",
-        "kind": "other",
+        "kind": "firstAid",
         "levels": [2],
         "name": {
           "ja": "救護室（南1ホール2階）",
@@ -1501,7 +1501,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 17,
-          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the South 2F map (p15) is at the north end of South 1, beside the Lawson, west of the 2F passage. Kind 'other': the schema has no first-aid kind, and an 'other' area must lie on a walkway, so the area is drawn on the walkway in front of the room, not on the room. Here: the South 2F passage beside the north end of South 1, about 20 m east of the room; the base map draws no walkway nearer to it."
+          "note": "救護室の開設場所、開設時間 東1ホール主催者事務室と会議棟1階、南1ホール2階の3か所に常設されます。開設時間は7:30〜18:00まで。最終日は16:00で終了します。 Position: the first-aid mark on the South 2F map (p15) is at the north end of South 1, just south of the Lawson, west of the 2F passage. The map does not give the room's size, so the outline (8 m by 8 m) is approximate."
         },
         "from": "07:30",
         "until": "16:00",
