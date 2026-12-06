@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-06T12:21:24+09:00",
+  "publishedAt": "2026-12-06T18:00:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -774,9 +774,12 @@
             [139.7940941, 35.6290917],
             [139.7940002, 35.629139],
             [139.793582, 35.6289317],
-            [139.7945612, 35.6277599],
-            [139.7949009, 35.6279284],
-            [139.7945403, 35.6283906],
+            [139.7945048, 35.6278274],
+            [139.794652, 35.6278658],
+            [139.7946672, 35.6278473],
+            [139.7948813, 35.6279535],
+            [139.7944966, 35.6284228],
+            [139.7945539, 35.6284512],
             [139.7946194, 35.6287425]
           ]
         ]
@@ -794,7 +797,7 @@
         "source": {
           "kind": "officialX",
           "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 屋上展示場コスプレエリア 1・2日目 12:00〜16:30, 3日目 12:00〜16:00 (4F)"
+          "note": "コスプレエリアMAP (C109): 屋上展示場コスプレエリア 1・2日目 12:00〜16:30, 3日目 12:00〜16:00 (4F). Outline clipped to the Rooftop Exhibition Area of the base map (walkway.rooftop-exhibition-area): the area does not reach into West 3 and 4"
         },
         "from": "12:00",
         "until": "16:30",
@@ -882,9 +885,12 @@
             [139.7940941, 35.6290917],
             [139.7940002, 35.629139],
             [139.793582, 35.6289317],
-            [139.7945612, 35.6277599],
-            [139.7949009, 35.6279284],
-            [139.7945403, 35.6283906],
+            [139.7945048, 35.6278274],
+            [139.794652, 35.6278658],
+            [139.7946672, 35.6278473],
+            [139.7948813, 35.6279535],
+            [139.7944966, 35.6284228],
+            [139.7945539, 35.6284512],
             [139.7946194, 35.6287425]
           ]
         ]
@@ -902,7 +908,7 @@
         "source": {
           "kind": "officialX",
           "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 屋上展示場コスプレエリア 1・2日目 12:00〜16:30, 3日目 12:00〜16:00 (4F)"
+          "note": "コスプレエリアMAP (C109): 屋上展示場コスプレエリア 1・2日目 12:00〜16:30, 3日目 12:00〜16:00 (4F). Outline clipped to the Rooftop Exhibition Area of the base map (walkway.rooftop-exhibition-area): the area does not reach into West 3 and 4"
         },
         "from": "12:00",
         "until": "16:00",
@@ -1020,11 +1026,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7948995, 35.6304486],
-            [139.7945758, 35.6308615],
-            [139.7940829, 35.6306044],
-            [139.7944066, 35.6301914],
-            [139.7948995, 35.6304486]
+            [139.7947754, 35.6304007],
+            [139.7944963, 35.63074],
+            [139.7940611, 35.6305235],
+            [139.7943402, 35.6301842],
+            [139.7947754, 35.6304007]
           ]
         ]
       },
@@ -1042,7 +1048,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 22,
-          "note": "女子更衣室：会議棟1階 10:30〜17:30（最終日は17:00）; position of 女子更衣室（レセプションホール） from the 1F map on p16"
+          "note": "女子更衣室：会議棟1階 10:30〜17:30（最終日は17:00）; position of 女子更衣室（レセプションホール） from the 1F map on p16. Outline: the Reception Hall in the tower's 1F low wing, traced on the official plan (page 1) and placed with the Conference Tower deck fit"
         },
         "from": "10:30",
         "until": "17:30",
@@ -1090,11 +1096,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7948995, 35.6304486],
-            [139.7945758, 35.6308615],
-            [139.7940829, 35.6306044],
-            [139.7944066, 35.6301914],
-            [139.7948995, 35.6304486]
+            [139.7947754, 35.6304007],
+            [139.7944963, 35.63074],
+            [139.7940611, 35.6305235],
+            [139.7943402, 35.6301842],
+            [139.7947754, 35.6304007]
           ]
         ]
       },
@@ -1112,7 +1118,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf",
           "page": 22,
-          "note": "女子更衣室：会議棟1階 10:30〜17:30（最終日は17:00）; position of 女子更衣室（レセプションホール） from the 1F map on p16"
+          "note": "女子更衣室：会議棟1階 10:30〜17:30（最終日は17:00）; position of 女子更衣室（レセプションホール） from the 1F map on p16. Outline: the Reception Hall in the tower's 1F low wing, traced on the official plan (page 1) and placed with the Conference Tower deck fit"
         },
         "from": "10:30",
         "until": "17:00",
