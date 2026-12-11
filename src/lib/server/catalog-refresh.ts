@@ -6,6 +6,13 @@ import {
 } from "./provider-credentials";
 import { ServiceError } from "./service-error";
 
+/**
+ * The release code of a runner that found another Comiket in the downloaded
+ * database. The MD5 pair fixes the files, so a retry cannot succeed: the job
+ * fails at once, and discovery does not queue the pair for that Comiket again.
+ */
+export const catalogSourceComiketMismatch = "source_comiket_mismatch";
+
 interface RefreshCandidate {
   user_id: number;
   identity_id: number;
@@ -124,6 +131,16 @@ export async function discoverCatalogRefreshJobs(
         await clearRefreshFailure(bindings.COMINAVI_DB, candidate);
         continue;
       }
+      if (
+        await sourceIsOfAnotherComiket(
+          bindings.COMINAVI_DB,
+          candidate.comiket_no,
+          source.md5Hint,
+        )
+      ) {
+        await clearRefreshFailure(bindings.COMINAVI_DB, candidate);
+        continue;
+      }
       const result = await db
         .insert(catalogRefreshJobs)
         .values({
@@ -171,6 +188,54 @@ export async function discoverCatalogRefreshJobs(
     }
   }
   return queued;
+}
+
+/**
+ * Circle.ms can return the files of one Comiket for another one
+ * (cominavi/cominavi#97). A failed job of another Comiket does not count: it
+ * may itself be the wrong one, and must not keep the right Comiket from its
+ * files.
+ */
+async function sourceIsOfAnotherComiket(
+  database: D1Database,
+  comiketNo: number,
+  sourceMD5Hint: string,
+): Promise<boolean> {
+  const db = createDatabase(database);
+  const version = await db
+    .select({ one: sql<number>`1` })
+    .from(catalogVersions)
+    .where(
+      and(
+        eq(catalogVersions.sourceMD5Hint, sourceMD5Hint),
+        ne(catalogVersions.comiketNo, comiketNo),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (version) return true;
+  const job = await db
+    .select({ one: sql<number>`1` })
+    .from(catalogRefreshJobs)
+    .where(
+      and(
+        eq(catalogRefreshJobs.sourceMD5Hint, sourceMD5Hint),
+        or(
+          and(
+            ne(catalogRefreshJobs.comiketNo, comiketNo),
+            ne(catalogRefreshJobs.state, "failed"),
+          ),
+          and(
+            eq(catalogRefreshJobs.comiketNo, comiketNo),
+            eq(catalogRefreshJobs.state, "failed"),
+            eq(catalogRefreshJobs.lastError, catalogSourceComiketMismatch),
+          ),
+        ),
+      ),
+    )
+    .limit(1)
+    .get();
+  return job !== undefined;
 }
 
 async function clearRefreshFailure(
@@ -637,7 +702,10 @@ export async function releaseCatalogRefreshJob(
     db
       .update(catalogRefreshJobs)
       .set({
-        state: sql`CASE WHEN ${catalogRefreshJobs.attemptCount} >= 5
+        state:
+          normalizedError === catalogSourceComiketMismatch
+            ? "failed"
+            : sql`CASE WHEN ${catalogRefreshJobs.attemptCount} >= 5
                     THEN 'failed' ELSE 'queued' END`,
         leaseID: null,
         leaseExpiresAt: null,
@@ -931,6 +999,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   notExists,
   or,
   sql,

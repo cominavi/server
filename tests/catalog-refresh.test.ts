@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  catalogSourceComiketMismatch,
   discoverCatalogRefreshJobs,
   finishCatalogRefreshJob,
   leaseCatalogRefreshJob,
@@ -508,6 +509,133 @@ test("a failed unpublished source pair can be queued again after backoff", async
       { state: "queued", count: 1 },
     ],
   );
+});
+
+test("discovery does not queue a source pair that belongs to another Comiket", async (t) => {
+  const pair = `${"a".repeat(32)}:${"b".repeat(32)}`;
+  const version = (state: string) => `
+    INSERT INTO catalog_versions (
+      id, comiket_no, schema_version, state, claim_id, source_md5_hint,
+      source_main_sha256, source_image_sha256, created_at
+    ) VALUES ('c109-v1-${"9".repeat(24)}', 109, 1, '${state}', 'claim',
+      '${pair}', '${"a".repeat(64)}', '${"b".repeat(64)}', 1);`;
+  const job = (comiketNo: number, state: string, lastError: string) => `
+    INSERT INTO catalog_refresh_jobs (
+      id, user_identity_id, comiket_no, provider_circlems_event_id,
+      source_md5_hint, state, attempt_count, last_error, created_at, updated_at
+    ) VALUES ('99999999-9999-4999-8999-999999999999', 7, ${comiketNo}, 190,
+      '${pair}', '${state}', 1, '${lastError}', 1, 1);`;
+  const cases: Array<{ name: string; rows: string; queued: number }> = [
+    { name: "published version", rows: version("published"), queued: 0 },
+    { name: "superseded version", rows: version("superseded"), queued: 0 },
+    { name: "queued job", rows: job(109, "queued", ""), queued: 0 },
+    { name: "leased job", rows: job(109, "leased", ""), queued: 0 },
+    { name: "published job", rows: job(109, "published", ""), queued: 0 },
+    // A failed job does not prove that the pair is the other Comiket's: a
+    // wrong job must not keep the right Comiket from its own files.
+    {
+      name: "failed job",
+      rows: job(109, "failed", "trusted_runner_failed"),
+      queued: 1,
+    },
+    {
+      name: "job that failed the Comiket check",
+      rows: job(109, "failed", catalogSourceComiketMismatch),
+      queued: 1,
+    },
+    {
+      name: "own job that failed the Comiket check",
+      rows: job(108, "failed", catalogSourceComiketMismatch),
+      queued: 0,
+    },
+  ];
+  for (const { name, rows, queued } of cases) {
+    await t.test(name, async () => {
+      const database = setup();
+      await seedCredential(database, 10_000);
+      database.native.exec(`
+        UPDATE catalog_events SET provider_circlems_event_id = 190;
+        INSERT INTO catalog_events (comiket_no, name, created_at, updated_at)
+        VALUES (109, 'Comic Market 109', 1, 1);
+        -- Discovery looks only at Comiket 108 in this run.
+        INSERT INTO catalog_refresh_failures (
+          user_identity_id, comiket_no, attempt_count, next_attempt_at, updated_at
+        ) VALUES (7, 109, 1, 10000, 1);
+        ${rows}`);
+      assert.equal(
+        await discoverCatalogRefreshJobs(
+          bindings(database),
+          async () => catalogBaseResponse(),
+          100,
+        ),
+        queued,
+      );
+      assert.deepEqual(
+        database.rows(
+          "SELECT comiket_no FROM catalog_refresh_failures ORDER BY comiket_no",
+        ),
+        [{ comiket_no: 109 }],
+      );
+    });
+  }
+});
+
+test("a Comiket mismatch ends the job at once and frees the queue for other Comikets", async () => {
+  const database = setup();
+  await seedCredential(database, 10_000);
+  database.native.exec(`
+    INSERT INTO catalog_events (
+      comiket_no, name, provider_circlems_event_id, created_at, updated_at
+    ) VALUES (109, 'Comic Market 109', 191, 1, 1);
+    INSERT INTO catalog_refresh_jobs (
+      id, user_identity_id, comiket_no, provider_circlems_event_id,
+      source_md5_hint, state, attempt_count, created_at, updated_at
+    ) VALUES
+      ('11111111-1111-4111-8111-111111111111', 7, 108, 190,
+       '${"a".repeat(32)}:${"b".repeat(32)}', 'queued', 0, 1, 1),
+      ('22222222-2222-4222-8222-222222222222', 7, 109, 191,
+       '${"a".repeat(32)}:${"b".repeat(32)}', 'queued', 0, 2, 2);
+  `);
+  const lease = (leaseID: string, now: number) =>
+    leaseCatalogRefreshJob(
+      bindings(database),
+      leaseID,
+      `${leaseID}:lease`,
+      "3".repeat(64),
+      async () => catalogBaseResponse(),
+      now,
+    );
+  const firstLeaseID = "33333333-3333-4333-8333-333333333333";
+  const first = await lease(firstLeaseID, 100);
+  assert.equal(first?.comiketNo, 108);
+  // The second call is the runner's replay after a lost response.
+  for (const now of [101, 102]) {
+    await releaseCatalogRefreshJob(
+      database.binding,
+      first!.id,
+      firstLeaseID,
+      catalogSourceComiketMismatch,
+      `${firstLeaseID}:release`,
+      "5".repeat(64),
+      now,
+    );
+  }
+  assert.deepEqual(
+    database.rows(
+      `SELECT state, attempt_count, last_error, lease_id
+       FROM catalog_refresh_jobs WHERE comiket_no = 108`,
+    ),
+    [
+      {
+        state: "failed",
+        attempt_count: 1,
+        last_error: catalogSourceComiketMismatch,
+        lease_id: null,
+      },
+    ],
+  );
+  const next = await lease("44444444-4444-4444-8444-444444444444", 103);
+  assert.equal(next?.comiketNo, 109);
 });
 
 async function seedCredential(

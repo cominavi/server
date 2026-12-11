@@ -287,7 +287,9 @@ publication. Scheduled refresh uses
 `pnpm catalog:refresh -- <https-backend-base-url> <durable-work-root>` with the
 scheduled signer secret. The work root must be durable and exclusive to the
 runner; it retains resumable download and multipart state until the backend
-confirms atomic publication. Never point either tool at a non-loopback HTTP
+confirms atomic publication. If the downloaded database is for another Comiket
+than the job, the runner stops before any upload and the job fails without a
+retry. Never point either tool at a non-loopback HTTP
 origin, and never place raw provider databases in a public R2 prefix.
 
 The Astro Cloudflare adapter automatically provisions its `SESSION` KV namespace during deployment.

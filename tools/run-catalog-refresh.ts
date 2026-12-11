@@ -17,8 +17,10 @@ import {
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createGunzip } from "node:zlib";
+import { catalogSourceComiketMismatch } from "../src/lib/server/catalog-refresh";
 import { publishCatalog, validatePublisherBaseURL } from "./publish-catalog";
 
 const maximumCompressedBytes = 1_500_000_000;
@@ -173,6 +175,7 @@ async function runCatalogRefreshLocked(
     const imagePath = join(directory, "source-image.sqlite");
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
     await decompressGzipArchive(mainArchive, mainPath);
+    assertSourceComiket(mainPath, job.comiketNo);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
     await decompressGzipArchive(imageArchive, imagePath);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
@@ -205,11 +208,38 @@ async function runCatalogRefreshLocked(
     active = {
       ...active,
       phase: "releasing",
-      errorCode: "trusted_runner_failed",
+      errorCode:
+        error instanceof SourceComiketMismatchError
+          ? catalogSourceComiketMismatch
+          : "trusted_runner_failed",
     };
     saveJSON(activePath, active);
     await releaseRefresh(baseURL, secret, active).catch(() => undefined);
     throw error;
+  }
+}
+
+class SourceComiketMismatchError extends Error {}
+
+// Circle.ms can return the files of one Comiket for another one, with a
+// matching MD5 pair (cominavi/cominavi#97). Only the database names its
+// Comiket. An unreadable or ambiguous ComiketInfoWC is an ordinary failure.
+function assertSourceComiket(path: string, comiketNo: number): void {
+  const database = new DatabaseSync(path, { readOnly: true });
+  let rows: Array<{ comiketNo?: unknown }>;
+  try {
+    rows = database.prepare("SELECT comiketNo FROM ComiketInfoWC").all();
+  } finally {
+    database.close();
+  }
+  if (rows.length !== 1) {
+    throw new Error("Source must contain exactly one ComiketInfoWC row.");
+  }
+  const actual = rows[0]!.comiketNo;
+  if (actual !== comiketNo) {
+    throw new SourceComiketMismatchError(
+      `The refresh job is for Comiket ${comiketNo}, but the downloaded database contains Comiket ${actual}. Nothing was uploaded.`,
+    );
   }
 }
 
