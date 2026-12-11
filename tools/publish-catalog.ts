@@ -491,6 +491,24 @@ async function signedJSON<T = Record<string, unknown>>(
   );
 }
 
+// The server answers 401 to a key longer than 200 characters. Two UUIDs plus
+// the 65-character MD5 pair left too little room for the `upload:create`
+// action and its request UUID, so the pair enters the key as a short digest.
+export function publisherIdempotencyKey(
+  options: Pick<
+    CatalogPublisherOptions,
+    "claimID" | "leaseID" | "sourceMD5Hint"
+  >,
+  action: string,
+): string {
+  if (!options.leaseID) return `${options.claimID}:${action}`;
+  const source = createHash("sha256")
+    .update(options.sourceMD5Hint ?? "")
+    .digest("hex")
+    .slice(0, 16);
+  return `${options.claimID}:${options.leaseID}:${source}:${action}`;
+}
+
 async function signedRequest<T>(
   options: CatalogPublisherOptions,
   secret: string,
@@ -502,10 +520,7 @@ async function signedRequest<T>(
 ): Promise<T> {
   const url = new URL(path, options.baseURL);
   const timestamp = String(Math.floor(Date.now() / 1_000));
-  const authorityNamespace = options.leaseID
-    ? `${options.claimID}:${options.leaseID}:${options.sourceMD5Hint}`
-    : options.claimID;
-  const idempotencyKey = `${authorityNamespace}:${action}`;
+  const idempotencyKey = publisherIdempotencyKey(options, action);
   const payloadSHA256 = createHash("sha256").update(body).digest("hex");
   const canonical = `${timestamp}\n${idempotencyKey}\n${method}\n${url.pathname}${url.search}\n${payloadSHA256}`;
   const signature = createHmac("sha256", secret)

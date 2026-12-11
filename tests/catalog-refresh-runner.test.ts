@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
+import { authenticateCatalogPublisherRequest } from "../src/lib/server/catalog-publisher-auth";
 import {
   parseCatalogPublisherArguments,
+  publisherIdempotencyKey,
   validatePublisherBaseURL,
 } from "../tools/publish-catalog";
 import {
@@ -33,6 +35,60 @@ test("publisher commands require HTTPS and never send authority to arbitrary HTT
   assert.throws(() => validatePublisherBaseURL("http://catalog.example"));
   assert.throws(() =>
     validatePublisherBaseURL("https://user:secret@catalog.example"),
+  );
+});
+
+test("the server accepts the longest scheduled upload key", async () => {
+  const secret = "s".repeat(64);
+  const idempotencyKey = publisherIdempotencyKey(
+    {
+      claimID: randomUUID(),
+      leaseID: randomUUID(),
+      sourceMD5Hint: `${"a".repeat(32)}:${"b".repeat(32)}`,
+    },
+    `upload:create:source-image:${randomUUID()}`,
+  );
+  const body = "{}";
+  const timestamp = String(Math.floor(Date.now() / 1_000));
+  const digest = createHash("sha256").update(body).digest("hex");
+  const signature = createHmac("sha256", secret)
+    .update(`${timestamp}\n${idempotencyKey}\nPOST\n/upload\n${digest}`)
+    .digest("hex");
+  const authenticated = await authenticateCatalogPublisherRequest(
+    new Request("https://catalog.example/upload", {
+      method: "POST",
+      headers: {
+        "Idempotency-Key": idempotencyKey,
+        "X-ComiNavi-Timestamp": timestamp,
+        "X-ComiNavi-Signature": `v1=${signature}`,
+      },
+      body,
+    }),
+    { manual: "m".repeat(64), scheduled: secret },
+  );
+  assert.equal(authenticated.signerScope, "scheduled");
+});
+
+test("scheduled upload keys differ by lease and by source", () => {
+  const authority = {
+    claimID: randomUUID(),
+    leaseID: randomUUID(),
+    sourceMD5Hint: `${"a".repeat(32)}:${"b".repeat(32)}`,
+  };
+  const key = publisherIdempotencyKey(authority, "publish");
+  assert.notEqual(
+    key,
+    publisherIdempotencyKey({ ...authority, leaseID: randomUUID() }, "publish"),
+  );
+  assert.notEqual(
+    key,
+    publisherIdempotencyKey(
+      {
+        ...authority,
+        sourceMD5Hint: `${"a".repeat(32)}:${"c".repeat(32)}`,
+      },
+      "publish",
+    ),
   );
 });
 
