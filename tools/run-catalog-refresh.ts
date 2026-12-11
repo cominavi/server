@@ -219,7 +219,16 @@ async function runCatalogRefreshLocked(
           : "trusted_runner_failed",
     };
     saveJSON(activePath, active);
-    await releaseRefresh(baseURL, secret, active).catch(() => undefined);
+    // Until the service acknowledges the release and the files are gone, the
+    // saved state stays, and the next run repeats both. Neither failure may
+    // hide the original error.
+    await releaseRefresh(baseURL, secret, active)
+      .then(() => {
+        if (active.errorCode === catalogSourceComiketMismatch) {
+          cleanupFinishedWork(workRoot, active, activePath);
+        }
+      })
+      .catch(() => undefined);
     throw error;
   }
 }
@@ -741,6 +750,8 @@ function loadActiveState(path: string): ActiveState | null {
   if (
     !value ||
     !canonicalUUID.test(value.leaseID) ||
+    // The job ID names the directory that a finished run removes.
+    (value.jobID !== undefined && !canonicalUUID.test(value.jobID)) ||
     (value.pendingRenewalID !== undefined &&
       !canonicalUUID.test(value.pendingRenewalID)) ||
     !["leasing", "working", "completing", "releasing"].includes(value.phase)
