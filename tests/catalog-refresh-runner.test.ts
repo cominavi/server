@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { authenticateCatalogPublisherRequest } from "../src/lib/server/catalog-publisher-auth";
@@ -20,6 +27,7 @@ import {
   downloadPrivateSource,
   acquireCatalogRefreshRunLock,
   renewRefresh,
+  runCatalogRefresh,
   verifyArchiveMD5Pair,
 } from "../tools/run-catalog-refresh";
 
@@ -265,6 +273,43 @@ test("lease renewal persists and exactly retries one command after response loss
   }
 });
 
+test("a database of another Comiket stops the run before any publication request", async () => {
+  const run = await runRefreshWithSourceComiket({ job: 108, database: 109 });
+  assert.match(
+    String(run.error),
+    /Comiket 108.*contains Comiket 109.*Nothing was uploaded/,
+  );
+  assert.deepEqual(
+    run.paths.filter(
+      (path) => path !== "/api/v2/internal/catalog-refresh-jobs",
+    ),
+    [],
+  );
+  // The second code is the replay that starts the next run.
+  assert.deepEqual(run.releaseErrorCodes, [
+    "source_comiket_mismatch",
+    "source_comiket_mismatch",
+  ]);
+  assert.equal(run.keepsFilesAfterNextRun, false);
+});
+
+test("an unusable Comiket number is an ordinary failure, not a mismatch", async () => {
+  const run = await runRefreshWithSourceComiket({ job: 108, database: null });
+  assert.match(String(run.error), /comiketNo/);
+  assert.deepEqual(run.releaseErrorCodes, [
+    "trusted_runner_failed",
+    "trusted_runner_failed",
+  ]);
+  assert.equal(run.keepsFilesAfterNextRun, true);
+});
+
+test("a database of the job's Comiket passes the Comiket check", async () => {
+  // The fixture holds only ComiketInfoWC, so the importer refuses it later.
+  const run = await runRefreshWithSourceComiket({ job: 109, database: 109 });
+  assert.match(String(run.error), /main catalog/);
+  assert.equal(run.releaseErrorCodes[0], "trusted_runner_failed");
+});
+
 test("OS advisory locking admits one runner and never wedges on stale file bytes", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-run-lock-test-"));
   try {
@@ -327,3 +372,82 @@ test("an unexpected advisory-lock helper exit is fatal to the owning runner", as
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// Runs the whole runner against a fake backend and fake provider downloads,
+// then runs it once more with an empty queue.
+async function runRefreshWithSourceComiket(comiket: {
+  job: number;
+  database: number | null;
+}): Promise<{
+  error: unknown;
+  paths: string[];
+  releaseErrorCodes: string[];
+  keepsFilesAfterNextRun: boolean;
+}> {
+  const directory = mkdtempSync(join(tmpdir(), "cominavi-comiket-test-"));
+  const sourcePath = join(directory, "fixture.sqlite");
+  const source = new DatabaseSync(sourcePath);
+  source.exec(`CREATE TABLE ComiketInfoWC (comiketNo INTEGER, comiketName TEXT);
+    INSERT INTO ComiketInfoWC VALUES (${comiket.database}, 'Fixture');`);
+  source.close();
+  const archive = Uint8Array.from(gzipSync(readFileSync(sourcePath)));
+  const md5 = createHash("md5").update(archive).digest("hex");
+  const job = {
+    id: "22222222-2222-4222-8222-222222222222",
+    comiketNo: comiket.job,
+    sourceMD5Hint: `${md5}:${md5}`,
+    sourceMainURL: "https://downloads.example/main.sqlite.gz",
+    sourceImageURL: "https://downloads.example/image.sqlite.gz",
+  };
+  const paths: string[] = [];
+  const releaseErrorCodes: string[] = [];
+  let queueIsEmpty = false;
+  const originalFetch = globalThis.fetch;
+  const originalSecret = process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET;
+  process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET = "s".repeat(32);
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.hostname === "downloads.example") return new Response(archive);
+    paths.push(url.pathname);
+    const command = JSON.parse(
+      new TextDecoder().decode(init?.body as ArrayBuffer),
+    ) as { action: string; errorCode?: string };
+    if (command.action === "lease") {
+      return Response.json({ job: queueIsEmpty ? null : job });
+    }
+    if (command.action === "renew") {
+      return Response.json({ accepted: true, leaseExpiresAt: 9_999 });
+    }
+    if (command.action === "release") {
+      releaseErrorCodes.push(command.errorCode ?? "");
+      return Response.json({ accepted: true });
+    }
+    return Response.json({ error: "unexpected_command" }, { status: 400 });
+  };
+  try {
+    const workRoot = join(directory, "work");
+    const error = await runCatalogRefresh(
+      "http://127.0.0.1:8787",
+      workRoot,
+    ).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    queueIsEmpty = true;
+    await runCatalogRefresh("http://127.0.0.1:8787", workRoot);
+    return {
+      error,
+      paths,
+      releaseErrorCodes,
+      keepsFilesAfterNextRun: existsSync(join(workRoot, job.id)),
+    };
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) {
+      delete process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET;
+    } else {
+      process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET = originalSecret;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
