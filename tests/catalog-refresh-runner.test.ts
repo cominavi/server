@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -279,14 +285,29 @@ test("a database of another Comiket stops the run before any publication request
     ),
     [],
   );
-  assert.deepEqual(run.releaseErrorCodes, ["source_comiket_mismatch"]);
+  // The second code is the replay that starts the next run.
+  assert.deepEqual(run.releaseErrorCodes, [
+    "source_comiket_mismatch",
+    "source_comiket_mismatch",
+  ]);
+  assert.equal(run.keepsFilesAfterNextRun, false);
+});
+
+test("an unusable Comiket number is an ordinary failure, not a mismatch", async () => {
+  const run = await runRefreshWithSourceComiket({ job: 108, database: null });
+  assert.match(String(run.error), /comiketNo/);
+  assert.deepEqual(run.releaseErrorCodes, [
+    "trusted_runner_failed",
+    "trusted_runner_failed",
+  ]);
+  assert.equal(run.keepsFilesAfterNextRun, true);
 });
 
 test("a database of the job's Comiket passes the Comiket check", async () => {
   // The fixture holds only ComiketInfoWC, so the importer refuses it later.
   const run = await runRefreshWithSourceComiket({ job: 109, database: 109 });
   assert.match(String(run.error), /main catalog/);
-  assert.deepEqual(run.releaseErrorCodes, ["trusted_runner_failed"]);
+  assert.equal(run.releaseErrorCodes[0], "trusted_runner_failed");
 });
 
 test("OS advisory locking admits one runner and never wedges on stale file bytes", async () => {
@@ -352,14 +373,16 @@ test("an unexpected advisory-lock helper exit is fatal to the owning runner", as
   }
 });
 
-// Runs the whole runner against a fake backend and fake provider downloads.
+// Runs the whole runner against a fake backend and fake provider downloads,
+// then runs it once more with an empty queue.
 async function runRefreshWithSourceComiket(comiket: {
   job: number;
-  database: number;
+  database: number | null;
 }): Promise<{
   error: unknown;
   paths: string[];
   releaseErrorCodes: string[];
+  keepsFilesAfterNextRun: boolean;
 }> {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-comiket-test-"));
   const sourcePath = join(directory, "fixture.sqlite");
@@ -378,6 +401,7 @@ async function runRefreshWithSourceComiket(comiket: {
   };
   const paths: string[] = [];
   const releaseErrorCodes: string[] = [];
+  let queueIsEmpty = false;
   const originalFetch = globalThis.fetch;
   const originalSecret = process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET;
   process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET = "s".repeat(32);
@@ -388,7 +412,9 @@ async function runRefreshWithSourceComiket(comiket: {
     const command = JSON.parse(
       new TextDecoder().decode(init?.body as ArrayBuffer),
     ) as { action: string; errorCode?: string };
-    if (command.action === "lease") return Response.json({ job });
+    if (command.action === "lease") {
+      return Response.json({ job: queueIsEmpty ? null : job });
+    }
     if (command.action === "renew") {
       return Response.json({ accepted: true, leaseExpiresAt: 9_999 });
     }
@@ -399,14 +425,22 @@ async function runRefreshWithSourceComiket(comiket: {
     return Response.json({ error: "unexpected_command" }, { status: 400 });
   };
   try {
+    const workRoot = join(directory, "work");
     const error = await runCatalogRefresh(
       "http://127.0.0.1:8787",
-      join(directory, "work"),
+      workRoot,
     ).then(
       () => null,
       (reason: unknown) => reason,
     );
-    return { error, paths, releaseErrorCodes };
+    queueIsEmpty = true;
+    await runCatalogRefresh("http://127.0.0.1:8787", workRoot);
+    return {
+      error,
+      paths,
+      releaseErrorCodes,
+      keepsFilesAfterNextRun: existsSync(join(workRoot, job.id)),
+    };
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSecret === undefined) {

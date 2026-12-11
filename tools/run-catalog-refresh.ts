@@ -95,7 +95,7 @@ async function runCatalogRefreshLocked(
       }
       throw error;
     }
-    cleanupCompletedWork(workRoot, active, activePath);
+    cleanupFinishedWork(workRoot, active, activePath);
     process.stdout.write(
       `${JSON.stringify({ processed: true, versionID: active.versionID, replayed: true })}\n`,
     );
@@ -111,7 +111,12 @@ async function runCatalogRefreshLocked(
       }
       throw error;
     }
-    rmSync(activePath, { force: true });
+    if (active.errorCode === catalogSourceComiketMismatch) {
+      // The job is over, so no later run resumes these files.
+      cleanupFinishedWork(workRoot, active, activePath);
+    } else {
+      rmSync(activePath, { force: true });
+    }
     active = { leaseID: randomUUID(), phase: "leasing" };
     saveJSON(activePath, active);
   }
@@ -202,7 +207,7 @@ async function runCatalogRefreshLocked(
     active = { ...active, phase: "completing", versionID };
     saveJSON(activePath, active);
     await completeRefresh(baseURL, secret, active);
-    cleanupCompletedWork(workRoot, active, activePath);
+    cleanupFinishedWork(workRoot, active, activePath);
     process.stdout.write(`${JSON.stringify({ processed: true, versionID })}\n`);
   } catch (error) {
     active = {
@@ -236,6 +241,9 @@ function assertSourceComiket(path: string, comiketNo: number): void {
     throw new Error("Source must contain exactly one ComiketInfoWC row.");
   }
   const actual = rows[0]!.comiketNo;
+  if (!Number.isSafeInteger(actual) || Number(actual) < 1) {
+    throw new Error("Source ComiketInfoWC.comiketNo is invalid.");
+  }
   if (actual !== comiketNo) {
     throw new SourceComiketMismatchError(
       `The refresh job is for Comiket ${comiketNo}, but the downloaded database contains Comiket ${actual}. Nothing was uploaded.`,
@@ -770,7 +778,7 @@ function fsyncDirectory(path: string): void {
   }
 }
 
-function cleanupCompletedWork(
+function cleanupFinishedWork(
   workRoot: string,
   active: ActiveState,
   activePath: string,
