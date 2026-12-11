@@ -219,7 +219,14 @@ async function runCatalogRefreshLocked(
           : "trusted_runner_failed",
     };
     saveJSON(activePath, active);
-    await releaseRefresh(baseURL, secret, active).catch(() => undefined);
+    const released = await releaseRefresh(baseURL, secret, active).then(
+      () => true,
+      () => false,
+    );
+    // Until the service acknowledges the release, the next run replays it.
+    if (released && active.errorCode === catalogSourceComiketMismatch) {
+      cleanupFinishedWork(workRoot, active, activePath);
+    }
     throw error;
   }
 }
@@ -741,6 +748,8 @@ function loadActiveState(path: string): ActiveState | null {
   if (
     !value ||
     !canonicalUUID.test(value.leaseID) ||
+    // The job ID names the directory that a finished run removes.
+    (value.jobID !== undefined && !canonicalUUID.test(value.jobID)) ||
     (value.pendingRenewalID !== undefined &&
       !canonicalUUID.test(value.pendingRenewalID)) ||
     !["leasing", "working", "completing", "releasing"].includes(value.phase)

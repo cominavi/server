@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import {
-  existsSync,
+  mkdirSync,
+  readdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -285,12 +286,23 @@ test("a database of another Comiket stops the run before any publication request
     ),
     [],
   );
-  // The second code is the replay that starts the next run.
+  assert.deepEqual(run.releaseErrorCodes, ["source_comiket_mismatch"]);
+  // Only the directory of this job goes; another job can still resume.
+  assert.deepEqual(run.jobDirectoriesAfterRun, [otherJobID]);
+});
+
+test("a mismatched job keeps its files until a replayed release is acknowledged", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 108,
+    database: 109,
+    firstReleaseIsLost: true,
+  });
   assert.deepEqual(run.releaseErrorCodes, [
     "source_comiket_mismatch",
     "source_comiket_mismatch",
   ]);
-  assert.equal(run.keepsFilesAfterNextRun, false);
+  assert.deepEqual(run.jobDirectoriesAfterRun, [mismatchJobID, otherJobID]);
+  assert.deepEqual(run.jobDirectoriesAfterNextRun, [otherJobID]);
 });
 
 test("an unusable Comiket number is an ordinary failure, not a mismatch", async () => {
@@ -300,7 +312,7 @@ test("an unusable Comiket number is an ordinary failure, not a mismatch", async 
     "trusted_runner_failed",
     "trusted_runner_failed",
   ]);
-  assert.equal(run.keepsFilesAfterNextRun, true);
+  assert.deepEqual(run.jobDirectoriesAfterNextRun, [mismatchJobID, otherJobID]);
 });
 
 test("a database of the job's Comiket passes the Comiket check", async () => {
@@ -373,16 +385,21 @@ test("an unexpected advisory-lock helper exit is fatal to the owning runner", as
   }
 });
 
+const mismatchJobID = "22222222-2222-4222-8222-222222222222";
+const otherJobID = "77777777-7777-4777-8777-777777777777";
+
 // Runs the whole runner against a fake backend and fake provider downloads,
 // then runs it once more with an empty queue.
 async function runRefreshWithSourceComiket(comiket: {
   job: number;
   database: number | null;
+  firstReleaseIsLost?: boolean;
 }): Promise<{
   error: unknown;
   paths: string[];
   releaseErrorCodes: string[];
-  keepsFilesAfterNextRun: boolean;
+  jobDirectoriesAfterRun: string[];
+  jobDirectoriesAfterNextRun: string[];
 }> {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-comiket-test-"));
   const sourcePath = join(directory, "fixture.sqlite");
@@ -393,7 +410,7 @@ async function runRefreshWithSourceComiket(comiket: {
   const archive = Uint8Array.from(gzipSync(readFileSync(sourcePath)));
   const md5 = createHash("md5").update(archive).digest("hex");
   const job = {
-    id: "22222222-2222-4222-8222-222222222222",
+    id: mismatchJobID,
     comiketNo: comiket.job,
     sourceMD5Hint: `${md5}:${md5}`,
     sourceMainURL: "https://downloads.example/main.sqlite.gz",
@@ -420,12 +437,21 @@ async function runRefreshWithSourceComiket(comiket: {
     }
     if (command.action === "release") {
       releaseErrorCodes.push(command.errorCode ?? "");
+      if (comiket.firstReleaseIsLost && releaseErrorCodes.length === 1) {
+        throw new Error("response lost");
+      }
       return Response.json({ accepted: true });
     }
     return Response.json({ error: "unexpected_command" }, { status: 400 });
   };
   try {
     const workRoot = join(directory, "work");
+    mkdirSync(join(workRoot, otherJobID), { recursive: true });
+    const jobDirectories = () =>
+      readdirSync(workRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
     const error = await runCatalogRefresh(
       "http://127.0.0.1:8787",
       workRoot,
@@ -433,13 +459,15 @@ async function runRefreshWithSourceComiket(comiket: {
       () => null,
       (reason: unknown) => reason,
     );
+    const jobDirectoriesAfterRun = jobDirectories();
     queueIsEmpty = true;
     await runCatalogRefresh("http://127.0.0.1:8787", workRoot);
     return {
       error,
       paths,
       releaseErrorCodes,
-      keepsFilesAfterNextRun: existsSync(join(workRoot, job.id)),
+      jobDirectoriesAfterRun,
+      jobDirectoriesAfterNextRun: jobDirectories(),
     };
   } finally {
     globalThis.fetch = originalFetch;
