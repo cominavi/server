@@ -219,14 +219,16 @@ async function runCatalogRefreshLocked(
           : "trusted_runner_failed",
     };
     saveJSON(activePath, active);
-    const released = await releaseRefresh(baseURL, secret, active).then(
-      () => true,
-      () => false,
-    );
-    // Until the service acknowledges the release, the next run replays it.
-    if (released && active.errorCode === catalogSourceComiketMismatch) {
-      cleanupFinishedWork(workRoot, active, activePath);
-    }
+    // Until the service acknowledges the release and the files are gone, the
+    // saved state stays, and the next run repeats both. Neither failure may
+    // hide the original error.
+    await releaseRefresh(baseURL, secret, active)
+      .then(() => {
+        if (active.errorCode === catalogSourceComiketMismatch) {
+          cleanupFinishedWork(workRoot, active, activePath);
+        }
+      })
+      .catch(() => undefined);
     throw error;
   }
 }
