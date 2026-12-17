@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-18T02:36:00+09:00",
+  "publishedAt": "2026-12-18T03:06:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -97,10 +97,6 @@
     }
   ],
   "pending": [
-    {
-      "what": "C109 cosplay area guide (コスプレエリア利用ガイド, 'さいと'): the extent of each cosplay area; announced for 12月下旬",
-      "expectedBy": "2026-12-28"
-    },
     {
       "what": "Late notices before the event (C108 had 当日の注意点 12 days before and a change summary 4 days before): changes to entrances, waiting lines and routes",
       "expectedBy": "2026-12-25"
@@ -516,11 +512,26 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.80036, 35.63185],
-            [139.8006, 35.63185],
-            [139.80138, 35.63283],
-            [139.80015, 35.63283],
-            [139.80036, 35.63185]
+            [139.8003189, 35.6310728],
+            [139.8014842, 35.6328052],
+            [139.8014819, 35.6328688],
+            [139.7999529, 35.6328387],
+            [139.8000121, 35.6312744],
+            [139.8000443, 35.6312897],
+            [139.8000566, 35.6313191],
+            [139.8000643, 35.6313705],
+            [139.8000938, 35.6318779],
+            [139.8001083, 35.6318956],
+            [139.800137, 35.6319015],
+            [139.80016, 35.6318916],
+            [139.80017, 35.631872],
+            [139.8001415, 35.6313665],
+            [139.8001322, 35.631305],
+            [139.8001043, 35.6312485],
+            [139.8000758, 35.6312299],
+            [139.8000171, 35.6312069],
+            [139.80004, 35.6310049],
+            [139.8003189, 35.6310728]
           ]
         ]
       },
@@ -539,9 +550,9 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Grey area 'East Waiting Line (Early)' in the East parking beside East 8; notes p18: 受付後は東駐車場で開会時間まで待機"
+          "note": "Grey area 'East Waiting Line (Early)' in the East parking beside East 8; notes p18: 受付後は東駐車場で開会時間まで待機. Outline: the East parking lot (東棟屋外臨時駐車場, notes p19 '東棟屋外 臨時駐車場（東駐車場）'), from OpenStreetMap relation 3789097, outer way 608585293 (© OpenStreetMap contributors, ODbL). The split between the Early and AM parts is read from the International Map at the line between East 8 and East 7."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -550,11 +561,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.80015, 35.63285],
-            [139.8014, 35.63285],
-            [139.8014, 35.63445],
-            [139.80015, 35.63445],
-            [139.80015, 35.63285]
+            [139.7999027, 35.6344475],
+            [139.7999529, 35.6328387],
+            [139.8014819, 35.6328688],
+            [139.8014249, 35.6344775],
+            [139.7999027, 35.6344475]
           ]
         ]
       },
@@ -573,9 +584,9 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Grey area 'East Waiting Line (AM)' in the East parking beside East 7; notes p18: 待機場所 東駐車場; notes p19: East Entry for Early and AM only, after 12:00 enter from West/South"
+          "note": "Grey area 'East Waiting Line (AM)' in the East parking beside East 7; notes p18: 待機場所 東駐車場; notes p19: East Entry for Early and AM only, after 12:00 enter from West/South. Outline: the East parking lot (東棟屋外臨時駐車場, notes p19 '東棟屋外 臨時駐車場（東駐車場）'), from OpenStreetMap relation 3789097, outer way 608585293 (© OpenStreetMap contributors, ODbL). The split between the Early and AM parts is read from the International Map at the line between East 8 and East 7."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -622,7 +633,7 @@
           "page": 1,
           "note": "Grey area 'West Waiting Line (AM)' on the East Promenade between Kokusai-Tenjijo Station and Yagura Bridge; notes p18: 午前入場 待機場所 プロムナード公園, 午後入場 待機場所 プロムナード公園"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -645,8 +656,8 @@
         "class": "queueArea",
         "levels": [1],
         "name": {
-          "ja": "西待機列（午前入場）迂回",
-          "en": "West Waiting Line (AM), detour"
+          "ja": "西待機列（午前入場・センタープロムナード側）",
+          "en": "West Waiting Line (AM), Center Promenade part"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -654,9 +665,9 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Grey band along the Center Promenade with the note 'detour depending on location of end of the Waiting Line'"
+          "note": "Grey band of the West Waiting Line (AM) along the Center Promenade (OSM ways 438228295 and 682459909, センタープロムナード), south of Sotetsu Grand Fresa, beside the note 'detour depending on location of end of the Waiting Line'. The band runs to the map frame: the map does not show where it ends."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -678,8 +689,8 @@
         "class": "queueArea",
         "levels": [1],
         "name": {
-          "ja": "西待機列（午前入場）迂回",
-          "en": "West Waiting Line (AM), detour"
+          "ja": "西待機列（午前入場・センタープロムナード側）",
+          "en": "West Waiting Line (AM), Center Promenade part"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -687,9 +698,9 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Grey band along the Center Promenade with the note 'detour depending on location of end of the Waiting Line'"
+          "note": "Grey band of the West Waiting Line (AM) along the Center Promenade (OSM ways 438228295 and 682459909, センタープロムナード), south of Sotetsu Grand Fresa, beside the note 'detour depending on location of end of the Waiting Line'. The band runs to the map frame: the map does not show where it ends."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -712,8 +723,8 @@
         "class": "queueArea",
         "levels": [1],
         "name": {
-          "ja": "西待機列（午前入場）迂回",
-          "en": "West Waiting Line (AM), detour"
+          "ja": "西待機列（午前入場・センタープロムナード側）",
+          "en": "West Waiting Line (AM), Center Promenade part"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -721,9 +732,9 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Grey band along the Center Promenade with the note 'detour depending on location of end of the Waiting Line'"
+          "note": "Grey band of the West Waiting Line (AM) along the Center Promenade (OSM ways 438228295 and 682459909, センタープロムナード), south of Sotetsu Grand Fresa, beside the note 'detour depending on location of end of the Waiting Line'. The band runs to the map frame: the map does not show where it ends."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -772,11 +783,27 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.79961, 35.63158],
-            [139.7999, 35.63158],
-            [139.7999, 35.6318],
-            [139.79961, 35.6318],
-            [139.79961, 35.63158]
+            [139.799755, 35.6317798],
+            [139.7997208, 35.6317754],
+            [139.79969, 35.6317627],
+            [139.7996656, 35.6317428],
+            [139.7996499, 35.6317178],
+            [139.7996445, 35.63169],
+            [139.7996499, 35.6316622],
+            [139.7996656, 35.6316372],
+            [139.79969, 35.6316173],
+            [139.7997208, 35.6316046],
+            [139.799755, 35.6316002],
+            [139.7997892, 35.6316046],
+            [139.79982, 35.6316173],
+            [139.7998444, 35.6316372],
+            [139.7998601, 35.6316622],
+            [139.7998655, 35.63169],
+            [139.7998601, 35.6317178],
+            [139.7998444, 35.6317428],
+            [139.79982, 35.6317627],
+            [139.7997892, 35.6317754],
+            [139.799755, 35.6317798]
           ]
         ]
       },
@@ -798,13 +825,13 @@
         },
         "days": [1, 2],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. Approximate position; extent not published."
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
+          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. The cosplay area guide (C109Sight4Web.pdf p.4) also shows only a star: drawn as a 10 m circle at the star, with no extent."
         },
         "from": "10:30",
         "until": "16:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -845,13 +872,13 @@
         },
         "days": [1, 2],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
           "note": "コスプレエリアMAP (C109): 庭園コスプレエリア 1・2日目 10:30〜16:30, 3日目 10:30〜16:00; garden north of the Conference Tower 1F"
         },
         "from": "10:30",
         "until": "16:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -893,13 +920,13 @@
         },
         "days": [1, 2],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
           "note": "コスプレエリアMAP (C109): 屋上展示場コスプレエリア 1・2日目 12:00〜16:30, 3日目 12:00〜16:00 (4F). Outline clipped to the Rooftop Exhibition Area of the base map (walkway.rooftop-exhibition-area): the area does not reach into West 3 and 4"
         },
         "from": "12:00",
         "until": "16:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -908,11 +935,27 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.79961, 35.63158],
-            [139.7999, 35.63158],
-            [139.7999, 35.6318],
-            [139.79961, 35.6318],
-            [139.79961, 35.63158]
+            [139.799755, 35.6317798],
+            [139.7997208, 35.6317754],
+            [139.79969, 35.6317627],
+            [139.7996656, 35.6317428],
+            [139.7996499, 35.6317178],
+            [139.7996445, 35.63169],
+            [139.7996499, 35.6316622],
+            [139.7996656, 35.6316372],
+            [139.79969, 35.6316173],
+            [139.7997208, 35.6316046],
+            [139.799755, 35.6316002],
+            [139.7997892, 35.6316046],
+            [139.79982, 35.6316173],
+            [139.7998444, 35.6316372],
+            [139.7998601, 35.6316622],
+            [139.7998655, 35.63169],
+            [139.7998601, 35.6317178],
+            [139.7998444, 35.6317428],
+            [139.79982, 35.6317627],
+            [139.7997892, 35.6317754],
+            [139.799755, 35.6317798]
           ]
         ]
       },
@@ -934,13 +977,13 @@
         },
         "days": [3],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. Approximate position; extent not published."
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
+          "note": "コスプレエリアMAP (C109): 東8コスプレエリア（内＋外）1・2日目 10:30〜16:30, 3日目 10:30〜16:00; star at the E3 side of East 8; International Map p1: cosplay icon in the forecourt south of East 8. The cosplay area guide (C109Sight4Web.pdf p.4) also shows only a star: drawn as a 10 m circle at the star, with no extent."
         },
         "from": "10:30",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -981,13 +1024,13 @@
         },
         "days": [3],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
           "note": "コスプレエリアMAP (C109): 庭園コスプレエリア 1・2日目 10:30〜16:30, 3日目 10:30〜16:00; garden north of the Conference Tower 1F"
         },
         "from": "10:30",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -1029,13 +1072,13 @@
         },
         "days": [3],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
           "note": "コスプレエリアMAP (C109): 屋上展示場コスプレエリア 1・2日目 12:00〜16:30, 3日目 12:00〜16:00 (4F). Outline clipped to the Rooftop Exhibition Area of the base map (walkway.rooftop-exhibition-area): the area does not reach into West 3 and 4"
         },
         "from": "12:00",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -1044,11 +1087,27 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.79975, 35.6344],
-            [139.80012, 35.6344],
-            [139.80012, 35.63478],
-            [139.79975, 35.63478],
-            [139.79975, 35.6344]
+            [139.8001122, 35.6347039],
+            [139.8000883, 35.6347009],
+            [139.8000668, 35.6346919],
+            [139.8000497, 35.634678],
+            [139.8000387, 35.6346605],
+            [139.8000349, 35.634641],
+            [139.8000387, 35.6346216],
+            [139.8000497, 35.6346041],
+            [139.8000668, 35.6345902],
+            [139.8000883, 35.6345812],
+            [139.8001122, 35.6345782],
+            [139.8001362, 35.6345812],
+            [139.8001577, 35.6345902],
+            [139.8001748, 35.6346041],
+            [139.8001858, 35.6346216],
+            [139.8001896, 35.634641],
+            [139.8001858, 35.6346605],
+            [139.8001748, 35.634678],
+            [139.8001577, 35.6346919],
+            [139.8001362, 35.6347009],
+            [139.8001122, 35.6347039]
           ]
         ]
       },
@@ -1059,7 +1118,7 @@
         "levels": [1],
         "name": {
           "ja": "東7外アンテナサイト コスプレエリア",
-          "en": "East 7 outside antenna site cosplay area"
+          "en": "Cosplay area outside East 7 (Antenna Site Parking Area)"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -1070,13 +1129,13 @@
         },
         "days": [1, 2, 3],
         "source": {
-          "kind": "officialX",
-          "url": "https://x.com/comiket_cosplay/status/2122102350123077993",
-          "note": "コスプレエリアMAP (C109): 東7外アンテナサイトコスプレエリア 1・2・3日目 13:00〜16:00; star beyond the north end of East 7. The extent is not published."
+          "kind": "official",
+          "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png",
+          "note": "コスプレエリアMAP (C109): 東7外アンテナサイトコスプレエリア 1・2・3日目 13:00〜16:00; star beyond the north end of East 7. The English cosplay page names it 'Antenna Site Parking Area' (PM only). The cosplay area guide (C109Sight4Web.pdf p.4) also shows only a star: drawn as a 7 m circle on the strip beside the curved road, with no extent."
         },
         "from": "13:00",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
@@ -1377,11 +1436,11 @@
         "type": "Polygon",
         "coordinates": [
           [
-            [139.7911026, 35.6340348],
-            [139.7912574, 35.6340348],
-            [139.7912574, 35.6341252],
-            [139.7911026, 35.6341252],
-            [139.7911026, 35.6340348]
+            [139.7911565, 35.6340868],
+            [139.7910642, 35.6340374],
+            [139.7911372, 35.6339474],
+            [139.7912295, 35.6339968],
+            [139.7911565, 35.6340868]
           ]
         ]
       },
@@ -1406,11 +1465,11 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "'QR Ticket Exchange (same day 8:00 - 12:30)' next to Kokusai-Tenjijo Station (R03) at the end of the West Waiting Line; 'Location of the QR Ticket Exchange has changed'"
+          "note": "'QR Ticket Exchange (same day 8:00 - 12:30)' next to Kokusai-Tenjijo Station (R03) at the end of the West Waiting Line; 'Location of the QR Ticket Exchange has changed'. Drawn on the open ground at the station end of the West Waiting Line, turned to the street; the map gives no more exact spot."
         },
         "from": "08:00",
         "until": "12:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-18"
       }
     },
     {
