@@ -277,7 +277,7 @@ test("the OpenAPI contract documents the public event layer operation", async ()
 });
 
 // The schema files and the fixture are byte-for-byte copies of
-// cominavi/ios Tools/MapData at daf190c807b012492c8b98ede09e81b4bb54df24.
+// cominavi/ios Tools/MapData at 803cd5489f9698c81663180d10f200558e9fe89d (cominavi/ios#238).
 // A formatter or a hand edit changes these hashes; re-copy from ios instead.
 test("the schema copies and the fixture are verbatim copies of cominavi/ios", () => {
   const expected: Record<string, string> = {
