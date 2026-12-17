@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-18T02:25:00+09:00",
+  "publishedAt": "2026-12-18T02:36:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -789,6 +789,13 @@
           "ja": "東8コスプレエリア（外）",
           "en": "East 8 cosplay area (outside)"
         },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
+        },
         "days": [1, 2],
         "source": {
           "kind": "officialX",
@@ -828,6 +835,13 @@
         "name": {
           "ja": "庭園コスプレエリア",
           "en": "Garden cosplay area"
+        },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
         },
         "days": [1, 2],
         "source": {
@@ -870,6 +884,13 @@
           "ja": "屋上展示場コスプレエリア",
           "en": "Rooftop Exhibition Area cosplay area"
         },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
+        },
         "days": [1, 2],
         "source": {
           "kind": "officialX",
@@ -903,6 +924,13 @@
         "name": {
           "ja": "東8コスプレエリア（外）",
           "en": "East 8 cosplay area (outside)"
+        },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
         },
         "days": [3],
         "source": {
@@ -943,6 +971,13 @@
         "name": {
           "ja": "庭園コスプレエリア",
           "en": "Garden cosplay area"
+        },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
         },
         "days": [3],
         "source": {
@@ -985,6 +1020,13 @@
           "ja": "屋上展示場コスプレエリア",
           "en": "Rooftop Exhibition Area cosplay area"
         },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
+        },
         "days": [3],
         "source": {
           "kind": "officialX",
@@ -1018,6 +1060,13 @@
         "name": {
           "ja": "東7外アンテナサイト コスプレエリア",
           "en": "East 7 outside antenna site cosplay area"
+        },
+        "shortName": {
+          "ja": "コスプレエリア",
+          "en": "Cosplay area",
+          "ko": "코스프레 구역",
+          "zh-Hans": "Cosplay 区域",
+          "zh-Hant": "Cosplay 區域"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1093,6 +1142,13 @@
           "ja": "会議棟6階 男子更衣室",
           "en": "Conference Tower 6F men's changing room"
         },
+        "shortName": {
+          "ja": "更衣室",
+          "en": "Changing room",
+          "ko": "탈의실",
+          "zh-Hans": "更衣室",
+          "zh-Hant": "更衣室"
+        },
         "days": [1, 2],
         "source": {
           "kind": "official",
@@ -1127,6 +1183,13 @@
         "name": {
           "ja": "会議棟1階 女子更衣室（レセプションホール）",
           "en": "Conference Tower 1F women's changing room (Reception Hall)"
+        },
+        "shortName": {
+          "ja": "更衣室",
+          "en": "Changing room",
+          "ko": "탈의실",
+          "zh-Hans": "更衣室",
+          "zh-Hant": "更衣室"
         },
         "days": [1, 2],
         "source": {
@@ -1163,6 +1226,13 @@
           "ja": "会議棟6階 男子更衣室",
           "en": "Conference Tower 6F men's changing room"
         },
+        "shortName": {
+          "ja": "更衣室",
+          "en": "Changing room",
+          "ko": "탈의실",
+          "zh-Hans": "更衣室",
+          "zh-Hant": "更衣室"
+        },
         "days": [3],
         "source": {
           "kind": "official",
@@ -1197,6 +1267,13 @@
         "name": {
           "ja": "会議棟1階 女子更衣室（レセプションホール）",
           "en": "Conference Tower 1F women's changing room (Reception Hall)"
+        },
+        "shortName": {
+          "ja": "更衣室",
+          "en": "Changing room",
+          "ko": "탈의실",
+          "zh-Hans": "更衣室",
+          "zh-Hant": "更衣室"
         },
         "days": [3],
         "source": {
@@ -1233,6 +1310,13 @@
           "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
           "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
         },
+        "shortName": {
+          "ja": "更衣室",
+          "en": "Changing room",
+          "ko": "탈의실",
+          "zh-Hans": "更衣室",
+          "zh-Hant": "更衣室"
+        },
         "days": [1, 2],
         "source": {
           "kind": "official",
@@ -1267,6 +1351,13 @@
         "name": {
           "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
           "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
+        },
+        "shortName": {
+          "ja": "更衣室",
+          "en": "Changing room",
+          "ko": "탈의실",
+          "zh-Hans": "更衣室",
+          "zh-Hant": "更衣室"
         },
         "days": [3],
         "source": {
@@ -1303,6 +1394,13 @@
           "ja": "QRチケット引換所（当日 8:00〜12:30）",
           "en": "QR Ticket Exchange (same day 8:00-12:30)"
         },
+        "shortName": {
+          "ja": "QR引換",
+          "en": "QR exchange",
+          "ko": "QR 교환",
+          "zh-Hans": "QR 换票",
+          "zh-Hant": "QR 換票"
+        },
         "days": [1, 2, 3],
         "source": {
           "kind": "official",
@@ -1338,6 +1436,13 @@
           "ja": "QRチケット引換所（エントランスプラザ 12:30〜／翌日分 13:30〜）",
           "en": "QR Ticket Exchange (Entrance Plaza, from 12:30; next-day tickets from 13:30)"
         },
+        "shortName": {
+          "ja": "QR引換",
+          "en": "QR exchange",
+          "ko": "QR 교환",
+          "zh-Hans": "QR 换票",
+          "zh-Hant": "QR 換票"
+        },
         "days": [1, 2, 3],
         "source": {
           "kind": "official",
@@ -1371,6 +1476,13 @@
         "name": {
           "ja": "午後入場リストバンド当日販売（エントランスプラザ2階 大型ビジョン付近）",
           "en": "PM Entry wristband sales (Entrance Plaza 2F, near the big screen)"
+        },
+        "shortName": {
+          "ja": "リストバンド販売",
+          "en": "Wristband sales",
+          "ko": "리스트밴드 판매",
+          "zh-Hans": "手环销售",
+          "zh-Hant": "手環販售"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1906,8 +2018,8 @@
         "type": "LineString",
         "coordinates": [
           [139.7919, 35.63045],
-          [139.79215, 35.6307],
-          [139.79242, 35.631],
+          [139.79215, 35.6308],
+          [139.79245, 35.63108],
           [139.79255, 35.6313],
           [139.7923, 35.6316],
           [139.79205, 35.6319],
@@ -1960,10 +2072,18 @@
         "id": "route.west-waiting-line-detour",
         "class": "route",
         "kind": "arrival",
+        "conditional": true,
         "levels": [1],
         "name": {
           "ja": "西待機列 迂回ルート",
           "en": "West Waiting Line detour"
+        },
+        "shortName": {
+          "ja": "列の最後尾により迂回",
+          "en": "Detour, by where the line ends",
+          "ko": "대기열 끝 위치에 따라 우회",
+          "zh-Hans": "视队尾位置绕行",
+          "zh-Hant": "視隊尾位置繞行"
         },
         "days": [1, 2, 3],
         "source": {
