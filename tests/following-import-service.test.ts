@@ -529,6 +529,7 @@ function setup(): SQLiteD1Database {
       "migrations/0003_accounts_shared_plans.sql",
       "migrations/0004_sanitized_catalog.sql",
       "migrations/0005_shared_plan_crdt_notifications.sql",
+      "migrations/0014_sign_in_allowlist.sql",
     ]
       .map((path) => readFileSync(path, "utf8"))
       .join("\n"),
