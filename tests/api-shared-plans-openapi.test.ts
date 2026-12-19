@@ -152,7 +152,12 @@ for (const transport of [
     presentedGeneration: "7",
   },
 ] as const) {
-  test(transport.name, async () => {
+  test(transport.name, async (t) => {
+    const { planSyncHTTP } =
+      await import("../src/lib/server/plan-sync-diagnostics");
+    const report = t.mock.method(planSyncHTTP, "report", () => undefined);
+    let upstream: Response | undefined;
+    let failUpgrade = false;
     const planID = "00000000-0000-4000-8000-000000000001";
     const publicUserID = "0123456789abcdef0123456789abcdef";
     const database = new SQLiteD1Database(`
@@ -216,34 +221,38 @@ for (const transport of [
       get() {
         return {
           fetch(input: RequestInfo | URL, init?: RequestInit) {
+            if (failUpgrade) throw new TypeError("SECRET");
             internalRequest = new Request(input, init);
-            return Response.json(transport.objectResponse);
+            return upstream ?? Response.json(transport.objectResponse);
           },
         };
       },
     };
     const app = createHomepageApp(() => new Response("astro"));
-    const response = await app.fetch(
-      new Request(`https://cominavi.net/api/v2/plans/${planID}/sync`, {
-        headers: {
-          Authorization: `Bearer ${token.token}`,
-          ...(transport.upgrade ? { Upgrade: transport.upgrade } : {}),
-          ...(transport.presentedGeneration
-            ? {
-                "X-ComiNavi-Membership-Generation":
-                  transport.presentedGeneration,
-              }
-            : {}),
-        },
-      }),
-      {
-        COMINAVI_DB: database.binding,
-        COMINAVI_JWT_SECRET: secret,
-        COMINAVI_PLAN_SYNC: planSyncNamespace,
-      } as unknown as Cloudflare.Env,
-      executionContext,
-    );
+    const request = () =>
+      app.fetch(
+        new Request(`https://cominavi.net/api/v2/plans/${planID}/sync`, {
+          headers: {
+            Authorization: `Bearer ${token.token}`,
+            ...(transport.upgrade ? { Upgrade: transport.upgrade } : {}),
+            ...(transport.presentedGeneration
+              ? {
+                  "X-ComiNavi-Membership-Generation":
+                    transport.presentedGeneration,
+                }
+              : {}),
+          },
+        }),
+        {
+          COMINAVI_DB: database.binding,
+          COMINAVI_JWT_SECRET: secret,
+          COMINAVI_PLAN_SYNC: planSyncNamespace,
+        } as unknown as Cloudflare.Env,
+        executionContext,
+      );
 
+    const response = await request();
+    assert.equal(report.mock.callCount(), 0);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), transport.objectResponse);
     if (transport.internalURL)
@@ -262,6 +271,31 @@ for (const transport of [
       internalRequest?.headers.get("X-ComiNavi-Membership-Generation"),
       transport.presentedGeneration,
     );
+    if (!transport.upgrade) {
+      for (const [code, broken] of [
+        ["invalid_snapshot_json", new Response("SECRET")],
+        ["invalid_snapshot_schema", Response.json({ document: "SECRET" })],
+        ["upstream_unavailable", new Response("SECRET", { status: 502 })],
+      ] as const) {
+        upstream = broken;
+        const failure = await request();
+        assert.equal(failure.status, 503);
+        assert.deepEqual(report.mock.calls.at(-1)?.arguments, [
+          { stage: "snapshot", httpStatus: broken.status },
+          { code, retryable: true },
+        ]);
+      }
+      assert.equal(report.mock.callCount(), 3);
+    } else {
+      failUpgrade = true;
+      const failure = await request();
+      assert.equal(failure.status, 500);
+      assert.deepEqual(report.mock.calls.at(-1)?.arguments, [
+        { stage: "upgrade_forward", httpStatus: 500, errorType: "TypeError" },
+        { code: "upstream_unavailable", retryable: true },
+      ]);
+      assert.equal(report.mock.callCount(), 1);
+    }
   });
 }
 
@@ -290,4 +324,29 @@ test("WebSocket sync upgrade refuses a malformed presented membership generation
       error: "invalid_membership_generation",
     });
   }
+});
+
+test("upgrade and bootstrap report their own pre-session authorization failures", async (t) => {
+  const { planSyncHTTP } =
+    await import("../src/lib/server/plan-sync-diagnostics");
+  const report = t.mock.method(planSyncHTTP, "report", () => undefined);
+  const app = createHomepageApp(() => new Response("astro"));
+  for (const stage of ["upgrade_auth", "snapshot"]) {
+    const response = await app.fetch(
+      new Request(
+        "https://example.invalid/api/v2/plans/00000000-0000-4000-8000-000000000001/sync",
+        {
+          headers: stage === "upgrade_auth" ? { Upgrade: "websocket" } : {},
+        },
+      ),
+      {} as Cloudflare.Env,
+      executionContext,
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(report.mock.calls.at(-1)?.arguments, [
+      { stage, httpStatus: 401 },
+      { code: "authentication_required", retryable: false },
+    ]);
+  }
+  assert.equal(report.mock.callCount(), 2);
 });

@@ -6,6 +6,12 @@ export const serverSentryDSN =
 
 const stages = [
   "upgrade",
+  "upgrade_auth",
+  "upgrade_membership",
+  "upgrade_forward",
+  "snapshot",
+  "fence",
+  "member_fence",
   "decode",
   "authority",
   "session",
@@ -22,6 +28,13 @@ const stages = [
 ] as const;
 
 const codes = new Set([
+  "authentication_required",
+  "access_denied",
+  "plan_not_found",
+  "http_error",
+  "upstream_unavailable",
+  "invalid_snapshot_json",
+  "invalid_snapshot_schema",
   "session_limit",
   "invalid_membership_generation",
   "sync_authority_changed",
@@ -48,6 +61,7 @@ const codes = new Set([
 ]);
 
 const counters = [
+  "httpStatus",
   "line",
   "column",
   "sessions",
@@ -70,6 +84,7 @@ const counters = [
 
 export type SyncMetrics = Partial<Record<(typeof counters)[number], number>> & {
   stage: (typeof stages)[number];
+  errorType?: string;
   operation?: PlanOperationType;
   proof?: "dependencies" | "operations";
   sequential?: boolean;
@@ -236,4 +251,40 @@ export class PlanSyncDiagnostics {
       return;
     }
   }
+}
+
+// One bounded throttle per Worker isolate. The request and user are never
+// stored here. captureEvent resolves the active Hono scope on each call.
+export const planSyncHTTP = new PlanSyncDiagnostics((event) =>
+  import.meta.env?.PROD ? Sentry.captureEvent(event) : "",
+);
+
+export function reportSyncHTTPFailure(
+  stage: "upgrade_auth" | "upgrade_membership" | "upgrade_forward" | "snapshot",
+  status: number,
+  cause?: unknown,
+): void {
+  if (status < 400) return;
+  const statuses: Record<number, string> = {
+    401: "authentication_required",
+    403: "access_denied",
+    404: "plan_not_found",
+  };
+  const code =
+    statuses[status] ?? (status >= 500 ? "upstream_unavailable" : "http_error");
+  const metrics: SyncMetrics = { stage, httpStatus: status };
+  if (status >= 500 && cause instanceof Error) {
+    metrics.errorType =
+      cause instanceof TypeError
+        ? "TypeError"
+        : cause instanceof SyntaxError
+          ? "SyntaxError"
+          : cause instanceof RangeError
+            ? "RangeError"
+            : "Error";
+  }
+  planSyncHTTP.report(metrics, {
+    code,
+    retryable: status >= 500 || status === 429,
+  });
 }
