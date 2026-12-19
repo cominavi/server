@@ -805,12 +805,16 @@ function reconstructExactPatch(
   operation: PlanOperation,
   actualChange: ReturnType<typeof Automerge.decodeChange>,
 ): void {
-  const expected = Automerge.change(
-    Automerge.clone(before, { actor: validationActorID(before) }),
-    (draft) =>
-      applyPlanOperation(draft, operationID, operation, {
-        semanticResolution: hasUnresolvedSemanticConflict(before, operation),
-      }),
+  // The view is restricted to actualChange.deps. A returning actor can
+  // name its own previous change as well as a peer head that already
+  // descends from it. Forking at that view removes redundant ancestors.
+  // Compare the reconstructed change against this exact causal frontier.
+  const base = Automerge.clone(before, { actor: validationActorID(before) });
+  const baseHeads = sortedHeads(base);
+  const expected = Automerge.change(base, (draft) =>
+    applyPlanOperation(draft, operationID, operation, {
+      semanticResolution: hasUnresolvedSemanticConflict(before, operation),
+    }),
   );
   const expectedBytes = Automerge.getLastLocalChange(expected);
   if (!expectedBytes) throw invalidOperation();
@@ -818,7 +822,7 @@ function reconstructExactPatch(
   const actualCanonical = canonicalChangeOps(actualChange);
   const expectedCanonical = canonicalChangeOps(expectedChange);
   if (
-    canonicalJSON(actualChange.deps.slice().sort()) !==
+    canonicalJSON(baseHeads) !==
       canonicalJSON(expectedChange.deps.slice().sort()) ||
     canonicalJSON(actualCanonical.operations) !==
       canonicalJSON(expectedCanonical.operations)
