@@ -1,8 +1,11 @@
 import type { PushQueueMessage } from "./push-queue";
-import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { createDatabase } from "../db/client";
 import { runDrizzleBatch } from "../db/batch";
 import {
+  catalogCircles,
+  catalogEvents,
   circleUpdateEvents,
   circleUpdateTargets,
   circles,
@@ -16,6 +19,14 @@ import {
   userFavorites,
   users,
 } from "../db/schema";
+import { pushWindows } from "./plan-notifications";
+import {
+  circleUpdatePushText,
+  pushLocale,
+  sharedPlanPushText,
+  type SharedPlanPushAlert,
+  type SharedPlanPushEvent,
+} from "./push-text";
 
 interface APNsBindings {
   COMINAVI_DB: D1Database;
@@ -38,12 +49,11 @@ interface DeliveryRow {
   circle_name: string;
   author_handle: string;
   text: string;
+  locale: string | null;
   subscribed: number;
 }
 
 interface SharedPlanDeliveryRow {
-  id: number;
-  attempt_count: number;
   token: string;
   apns_environment: "sandbox" | "production";
   bundle_id: string;
@@ -51,10 +61,10 @@ interface SharedPlanDeliveryRow {
   plan_id: string;
   plan_name: string;
   event_type: string;
-  i18n_key: string;
   payload_version: number;
-  urgency: "routine" | "conflict";
   collapse_key: string | null;
+  locale: string | null;
+  recipient_public_id: string;
 }
 
 let cachedProviderToken:
@@ -225,6 +235,11 @@ export async function processPushQueueMessage(
   }
 }
 
+/**
+ * Sends one alert for all open changes of one plan, device and importance.
+ * Every change has its own delivery and queue message. The message that finds
+ * the plan quiet claims the whole group; the others find nothing to do.
+ */
 async function processSharedPlanPush(
   message: Message<PushQueueMessage>,
   bindings: APNsBindings,
@@ -239,36 +254,32 @@ async function processSharedPlanPush(
     return;
   }
   const now = Math.floor(nowMilliseconds / 1_000);
-  const db = createDatabase(bindings.COMINAVI_DB);
-  const claimed = await db
-    .update(sharedPlanNotificationDeliveries)
-    .set({
-      status: "processing",
-      attemptCount: sql`${sharedPlanNotificationDeliveries.attemptCount} + 1`,
-      leaseExpiresAt: now + 120,
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(sharedPlanNotificationDeliveries.id, deliveryID),
-        inArray(sharedPlanNotificationDeliveries.status, ["pending", "retry"]),
-        lte(sharedPlanNotificationDeliveries.availableAt, now),
-      ),
-    )
-    .returning({ id: sharedPlanNotificationDeliveries.id })
-    .get();
-  if (!claimed) {
+  const database = bindings.COMINAVI_DB;
+  const db = createDatabase(database);
+  const group = await loadOpenSharedPlanGroup(database, deliveryID, now);
+  if (!group) {
     message.ack();
     return;
   }
-  const delivery = await loadSharedPlanDelivery(
-    bindings.COMINAVI_DB,
-    deliveryID,
-  );
+  const { maximum } = pushWindows[group.importance];
+  if (now < group.quietAt && now < group.firstCreatedAt + maximum) {
+    // Newer changes wait too. Their messages, or the scheduled scan, send all.
+    message.ack();
+    return;
+  }
+  const claimed = await claimSharedPlanGroup(database, group, now);
+  const leader = claimed.at(-1);
+  if (!leader) {
+    message.ack();
+    return;
+  }
+  const ids = claimed.map((row) => row.id);
+  const attempts = Math.max(...claimed.map((row) => row.attemptCount));
+  const delivery = await loadSharedPlanDelivery(database, leader.id);
   if (!delivery) {
-    await finishSharedPlanDelivery(
-      bindings.COMINAVI_DB,
-      deliveryID,
+    await finishSharedPlanDeliveries(
+      database,
+      ids,
       "suppressed",
       now,
       "plan_authority_changed",
@@ -277,8 +288,14 @@ async function processSharedPlanPush(
     return;
   }
   try {
+    const alert = await loadSharedPlanAlert(
+      database,
+      delivery,
+      group.importance,
+      ids,
+    );
     const token = await providerToken(bindings, now);
-    const request = makeSharedPlanAPNsRequest(delivery, token);
+    const request = makeSharedPlanAPNsRequest(delivery, alert, token);
     await beforeFinalAuthorityCheck?.();
     const authorized = await db
       .select({ authorized: sharedPlanNotificationDeliveries.id })
@@ -302,7 +319,7 @@ async function processSharedPlanPush(
       .innerJoin(users, eq(users.id, sharedPlanNotificationDeliveries.userID))
       .where(
         and(
-          eq(sharedPlanNotificationDeliveries.id, deliveryID),
+          eq(sharedPlanNotificationDeliveries.id, leader.id),
           eq(sharedPlanNotificationDeliveries.status, "processing"),
           isNull(sharedPlanMembers.revokedAt),
           isNull(sharedPlans.archivedAt),
@@ -324,9 +341,9 @@ async function processSharedPlanPush(
       )
       .get();
     if (!authorized) {
-      await finishSharedPlanDelivery(
-        bindings.COMINAVI_DB,
-        deliveryID,
+      await finishSharedPlanDeliveries(
+        database,
+        ids,
         "suppressed",
         now,
         "plan_authority_changed",
@@ -349,7 +366,7 @@ async function processSharedPlanPush(
         })
         .where(
           and(
-            eq(sharedPlanNotificationDeliveries.id, deliveryID),
+            inDeliveries(ids),
             eq(sharedPlanNotificationDeliveries.status, "processing"),
           ),
         )
@@ -364,50 +381,166 @@ async function processSharedPlanPush(
       reason === "DeviceTokenNotForTopic" ||
       reason === "Unregistered"
     ) {
-      await runDrizzleBatch(bindings.COMINAVI_DB, [
+      await runDrizzleBatch(database, [
         sql`
           UPDATE ${pushDevices}
            SET enabled = 0, invalidated_at = ${now}, updated_at = ${now}
            WHERE id = (
              SELECT device_id FROM ${sharedPlanNotificationDeliveries}
-             WHERE id = ${deliveryID}
+             WHERE id = ${leader.id}
            )`,
         sql`
           UPDATE ${sharedPlanNotificationDeliveries}
           SET status = 'dead', apns_id = ${apnsID}, last_error = ${reason},
               lease_expires_at = NULL, updated_at = ${now}
-          WHERE id = ${deliveryID}`,
+          WHERE ${inDeliveries(ids)}`,
       ]);
       message.ack();
       return;
     }
     if (response.status >= 500 || response.status === 429) {
-      await retrySharedPlanDelivery(
+      await retrySharedPlanDeliveries(
         message,
-        bindings.COMINAVI_DB,
-        delivery,
+        database,
+        ids,
+        attempts,
         reason,
         now,
       );
       return;
     }
-    await finishSharedPlanDelivery(
-      bindings.COMINAVI_DB,
-      deliveryID,
-      "dead",
-      now,
-      reason,
-    );
+    await finishSharedPlanDeliveries(database, ids, "dead", now, reason);
     message.ack();
   } catch (error) {
-    await retrySharedPlanDelivery(
+    await retrySharedPlanDeliveries(
       message,
-      bindings.COMINAVI_DB,
-      delivery,
+      database,
+      ids,
+      attempts,
       error instanceof Error ? error.message : "push_transport_error",
       now,
     );
   }
+}
+
+interface SharedPlanGroup {
+  deviceID: number;
+  userID: number;
+  planID: string;
+  urgency: "routine" | "conflict";
+  personal: number;
+  planNotificationEpoch: number;
+  membershipNotificationEpoch: number;
+  importance: SharedPlanPushAlert["importance"];
+  firstCreatedAt: number;
+  /** When the newest change has waited long enough. */
+  quietAt: number;
+}
+
+async function loadOpenSharedPlanGroup(
+  database: D1Database,
+  deliveryID: number,
+  now: number,
+): Promise<SharedPlanGroup | null> {
+  const db = createDatabase(database);
+  const row = await db
+    .select({
+      deviceID: sharedPlanNotificationDeliveries.deviceID,
+      userID: sharedPlanNotificationDeliveries.userID,
+      planID: sharedPlanEvents.planID,
+      urgency: sharedPlanNotificationDeliveries.urgency,
+      personal: sharedPlanNotificationDeliveries.personal,
+      planNotificationEpoch:
+        sharedPlanNotificationDeliveries.planNotificationEpoch,
+      membershipNotificationEpoch:
+        sharedPlanNotificationDeliveries.membershipNotificationEpoch,
+    })
+    .from(sharedPlanNotificationDeliveries)
+    .innerJoin(
+      sharedPlanEvents,
+      eq(sharedPlanEvents.id, sharedPlanNotificationDeliveries.eventID),
+    )
+    .where(
+      and(
+        eq(sharedPlanNotificationDeliveries.id, deliveryID),
+        inArray(sharedPlanNotificationDeliveries.status, ["pending", "retry"]),
+        lte(sharedPlanNotificationDeliveries.availableAt, now),
+      ),
+    )
+    .get();
+  if (!row) return null;
+  const times = await db
+    .select({
+      firstCreatedAt: sql<number>`min(${sharedPlanNotificationDeliveries.createdAt})`,
+      quietAt: sql<number>`max(${sharedPlanNotificationDeliveries.availableAt})`,
+    })
+    .from(sharedPlanNotificationDeliveries)
+    .where(openInGroup(row))
+    .get();
+  return {
+    ...row,
+    importance:
+      row.urgency === "conflict"
+        ? "conflict"
+        : row.personal === 1
+          ? "personal"
+          : "routine",
+    firstCreatedAt: times?.firstCreatedAt ?? now,
+    quietAt: times?.quietAt ?? now,
+  };
+}
+
+function openInGroup(
+  group: Omit<SharedPlanGroup, "importance" | "firstCreatedAt" | "quietAt">,
+): SQL | undefined {
+  return and(
+    eq(sharedPlanNotificationDeliveries.deviceID, group.deviceID),
+    eq(sharedPlanNotificationDeliveries.userID, group.userID),
+    inArray(sharedPlanNotificationDeliveries.status, ["pending", "retry"]),
+    eq(sharedPlanNotificationDeliveries.urgency, group.urgency),
+    eq(sharedPlanNotificationDeliveries.personal, group.personal),
+    eq(
+      sharedPlanNotificationDeliveries.planNotificationEpoch,
+      group.planNotificationEpoch,
+    ),
+    eq(
+      sharedPlanNotificationDeliveries.membershipNotificationEpoch,
+      group.membershipNotificationEpoch,
+    ),
+    sql`(
+      SELECT grouped.plan_id FROM ${sharedPlanEvents} AS grouped
+      WHERE grouped.id = ${sharedPlanNotificationDeliveries.eventID}
+    ) = ${group.planID}`,
+  );
+}
+
+/** Claims the open group in one statement; oldest change first. */
+async function claimSharedPlanGroup(
+  database: D1Database,
+  group: SharedPlanGroup,
+  now: number,
+): Promise<Array<{ id: number; attemptCount: number }>> {
+  const rows = await createDatabase(database)
+    .update(sharedPlanNotificationDeliveries)
+    .set({
+      status: "processing",
+      attemptCount: sql`${sharedPlanNotificationDeliveries.attemptCount} + 1`,
+      leaseExpiresAt: now + 120,
+      updatedAt: now,
+    })
+    .where(openInGroup(group))
+    .returning({
+      id: sharedPlanNotificationDeliveries.id,
+      attemptCount: sharedPlanNotificationDeliveries.attemptCount,
+    });
+  return rows.sort((left, right) => left.id - right.id);
+}
+
+/** One bound value for any number of deliveries: D1 allows 100 per query. */
+function inDeliveries(ids: readonly number[]): SQL {
+  return sql`${sharedPlanNotificationDeliveries.id} IN (
+    SELECT value FROM json_each(${JSON.stringify(ids)})
+  )`;
 }
 
 async function loadSharedPlanDelivery(
@@ -416,8 +549,6 @@ async function loadSharedPlanDelivery(
 ): Promise<SharedPlanDeliveryRow | null> {
   const row = await createDatabase(database)
     .select({
-      id: sql<number>`${sharedPlanNotificationDeliveries.id}`.as("delivery_id"),
-      attemptCount: sharedPlanNotificationDeliveries.attemptCount,
       token: pushDevices.token,
       apnsEnvironment: pushDevices.apnsEnvironment,
       bundleID: pushDevices.bundleID,
@@ -425,10 +556,10 @@ async function loadSharedPlanDelivery(
       planID: sharedPlanEvents.planID,
       planName: sharedPlans.name,
       eventType: sharedPlanEvents.eventType,
-      i18nKey: sharedPlanEvents.i18nKey,
       payloadVersion: sharedPlanEvents.payloadVersion,
-      urgency: sharedPlanNotificationDeliveries.urgency,
       collapseKey: sharedPlanNotificationDeliveries.collapseKey,
+      locale: pushDevices.locale,
+      recipientPublicID: users.publicID,
     })
     .from(sharedPlanNotificationDeliveries)
     .innerJoin(
@@ -473,8 +604,6 @@ async function loadSharedPlanDelivery(
     .get();
   return row
     ? {
-        id: row.id,
-        attempt_count: row.attemptCount,
         token: row.token,
         apns_environment: row.apnsEnvironment,
         bundle_id: row.bundleID,
@@ -482,18 +611,129 @@ async function loadSharedPlanDelivery(
         plan_id: row.planID,
         plan_name: row.planName,
         event_type: row.eventType,
-        i18n_key: row.i18nKey,
         payload_version: row.payloadVersion,
-        urgency: row.urgency,
         collapse_key: row.collapseKey,
+        locale: row.locale,
+        recipient_public_id: row.recipientPublicID,
       }
     : null;
 }
 
+async function loadSharedPlanAlert(
+  database: D1Database,
+  delivery: SharedPlanDeliveryRow,
+  importance: SharedPlanPushAlert["importance"],
+  ids: readonly number[],
+): Promise<SharedPlanPushAlert> {
+  const db = createDatabase(database);
+  const summary = await db
+    .select({
+      actors: sql<number>`count(DISTINCT coalesce(${sharedPlanEvents.actorUserID}, 0))`,
+      actorName: sql<string | null>`max(${users.displayName})`,
+      assignments: sql<number>`coalesce(sum(
+        ${sharedPlanEvents.eventType} = 'shared_plan.need.buyer_allocation.v1'
+      ), 0)`,
+    })
+    .from(sharedPlanNotificationDeliveries)
+    .innerJoin(
+      sharedPlanEvents,
+      eq(sharedPlanEvents.id, sharedPlanNotificationDeliveries.eventID),
+    )
+    .leftJoin(users, eq(users.id, sharedPlanEvents.actorUserID))
+    .where(inDeliveries(ids))
+    .get();
+  return {
+    planName: delivery.plan_name,
+    recipientPublicID: delivery.recipient_public_id,
+    importance,
+    count: ids.length,
+    soleActorName: summary?.actors === 1 ? summary.actorName : undefined,
+    allAssignments: summary?.assignments === ids.length,
+    events: ids.length <= 2 ? await loadSharedPlanPushEvents(db, ids) : [],
+  };
+}
+
+async function loadSharedPlanPushEvents(
+  db: ReturnType<typeof createDatabase>,
+  ids: readonly number[],
+): Promise<SharedPlanPushEvent[]> {
+  const actor = alias(users, "actor");
+  const buyer = alias(users, "buyer");
+  const wcID = sql`CASE ${sharedPlanEvents.sourceKind}
+    WHEN 'conflict' THEN CAST(
+      json_extract(${sharedPlanEvents.payloadJSON}, '$.path[1]') AS INTEGER)
+    ELSE json_extract(${sharedPlanEvents.payloadJSON}, '$.payload.wcID') END`;
+  // The operation names its purchase by ID only. The item's name and the
+  // member who asked for it are in the event that added it.
+  const added = (field: string, required: SQL) => sql<string | null>`(
+    SELECT json_extract(added.payload_json, ${`$.payload.${field}`})
+    FROM ${sharedPlanEvents} AS added
+    WHERE added.plan_id = ${sharedPlanEvents.planID}
+      AND added.source_kind = 'operation' AND added.source_id IS NOT NULL
+      AND added.event_type = 'shared_plan.need.create.v1'
+      AND json_extract(added.payload_json, '$.payload.needID')
+        = json_extract(${sharedPlanEvents.payloadJSON}, '$.payload.needID')
+      AND ${required}
+    ORDER BY added.created_at DESC LIMIT 1
+  )`;
+  const rows = await db
+    .select({
+      eventType: sharedPlanEvents.eventType,
+      payloadJSON: sharedPlanEvents.payloadJSON,
+      // Aliased: D1 drops one of two result columns with the same name.
+      actorPublicID: sql<string | null>`${actor.publicID}`.as(
+        "actor_public_id",
+      ),
+      actorName: sql<string | null>`${actor.displayName}`.as("actor_name"),
+      buyerName: sql<string | null>`${buyer.displayName}`.as("buyer_name"),
+      // The published catalog names the circles; `circles` is the older seed.
+      circleName: sql<string | null>`coalesce((
+        SELECT ${catalogCircles.name} FROM ${catalogCircles}
+        JOIN ${catalogEvents}
+          ON ${catalogEvents.activeVersionID} = ${catalogCircles.versionID}
+        WHERE ${catalogEvents.comiketNo} = ${sharedPlans.comiketNo}
+          AND ${catalogCircles.wcID} = ${wcID}
+      ), ${circles.circleName})`,
+      itemName: added(
+        "itemName",
+        sql`json_extract(added.payload_json, '$.payload.itemName') IS NOT NULL`,
+      ),
+      requesterPublicID: added("requesterUserID", sql`1`),
+    })
+    .from(sharedPlanNotificationDeliveries)
+    .innerJoin(
+      sharedPlanEvents,
+      eq(sharedPlanEvents.id, sharedPlanNotificationDeliveries.eventID),
+    )
+    .innerJoin(sharedPlans, eq(sharedPlans.id, sharedPlanEvents.planID))
+    .leftJoin(actor, eq(actor.id, sharedPlanEvents.actorUserID))
+    .leftJoin(
+      buyer,
+      eq(
+        buyer.publicID,
+        sql`json_extract(${sharedPlanEvents.payloadJSON}, '$.payload.buyerUserID')`,
+      ),
+    )
+    .leftJoin(
+      circles,
+      and(eq(circles.comiketNo, sharedPlans.comiketNo), eq(circles.wcID, wcID)),
+    )
+    .where(inDeliveries(ids))
+    .orderBy(asc(sharedPlanNotificationDeliveries.id));
+  return rows.map(({ payloadJSON, ...row }) => {
+    const { payload } = JSON.parse(payloadJSON) as {
+      payload?: Record<string, unknown>;
+    };
+    return { ...row, payload: payload ?? {} };
+  });
+}
+
 function makeSharedPlanAPNsRequest(
   delivery: SharedPlanDeliveryRow,
+  alert: SharedPlanPushAlert,
   providerJWT: string,
 ): Request {
+  const isRoutine = alert.importance === "routine";
   const host =
     delivery.apns_environment === "production"
       ? "https://api.push.apple.com"
@@ -503,7 +743,8 @@ function makeSharedPlanAPNsRequest(
     "Content-Type": "application/json",
     "apns-topic": delivery.bundle_id,
     "apns-push-type": "alert",
-    "apns-priority": "10",
+    // 5 lets the device deliver a silent alert when it suits its battery.
+    "apns-priority": isRoutine ? "5" : "10",
     "apns-expiration": String(Math.floor(Date.now() / 1_000) + 21_600),
   };
   if (delivery.collapse_key)
@@ -514,14 +755,11 @@ function makeSharedPlanAPNsRequest(
     headers,
     body: JSON.stringify({
       aps: {
-        alert: {
-          "loc-key": delivery.i18n_key,
-          "loc-args": [delivery.plan_name],
-        },
-        sound: "default",
+        alert: sharedPlanPushText(pushLocale(delivery.locale), alert),
+        ...(isRoutine ? {} : { sound: "default" }),
+        category: "shared-plan",
         "thread-id": `shared-plan-${delivery.plan_id}`,
-        "interruption-level":
-          delivery.urgency === "conflict" ? "time-sensitive" : "active",
+        "interruption-level": isRoutine ? "passive" : "active",
       },
       cominavi: {
         version: 1,
@@ -563,6 +801,7 @@ async function loadDelivery(
       circleName: sql<string>`coalesce(${circles.circleName}, '')`,
       authorHandle: socialPosts.authorHandle,
       text: socialPosts.text,
+      locale: pushDevices.locale,
       subscribed,
     })
     .from(notificationDeliveries)
@@ -609,6 +848,7 @@ async function loadDelivery(
         circle_name: row.circleName,
         author_handle: row.authorHandle,
         text: row.text,
+        locale: row.locale,
         subscribed: row.subscribed,
       }
     : null;
@@ -619,7 +859,9 @@ function makeAPNsRequest(delivery: DeliveryRow, providerJWT: string): Request {
     delivery.apns_environment === "production"
       ? "https://api.push.apple.com"
       : "https://api.sandbox.push.apple.com";
-  const content = notificationContent(delivery);
+  const timeSensitive = ["attendance", "inventory", "presence"].includes(
+    delivery.state_kind,
+  );
   return new Request(`${host}/3/device/${delivery.token}`, {
     method: "POST",
     signal: AbortSignal.timeout(15_000),
@@ -638,12 +880,15 @@ function makeAPNsRequest(delivery: DeliveryRow, providerJWT: string): Request {
     },
     body: JSON.stringify({
       aps: {
-        alert: { title: content.title, body: content.body },
+        alert: circleUpdatePushText(pushLocale(delivery.locale), {
+          updateKind: delivery.update_kind,
+          circleName: delivery.circle_name,
+          authorHandle: delivery.author_handle,
+          postText: delivery.text,
+        }),
         sound: "default",
         "thread-id": `c${delivery.comiket_no}-circle-${delivery.wc_id}`,
-        "interruption-level": content.timeSensitive
-          ? "time-sensitive"
-          : "active",
+        "interruption-level": timeSensitive ? "time-sensitive" : "active",
       },
       cominavi: {
         version: 1,
@@ -655,33 +900,6 @@ function makeAPNsRequest(delivery: DeliveryRow, providerJWT: string): Request {
       },
     }),
   });
-}
-
-function notificationContent(delivery: DeliveryRow): {
-  title: string;
-  body: string;
-  timeSensitive: boolean;
-} {
-  const circle = delivery.circle_name || `@${delivery.author_handle}`;
-  const titles: Record<string, string> = {
-    attendance_absent: `${circle} は欠席です`,
-    inventory_sold_out: `${circle} は完売しました`,
-    inventory_low_stock: `${circle} は残りわずかです`,
-    presence_temporarily_away: `${circle} は一時離席中です`,
-    presence_present: `${circle} がスペースに戻りました`,
-    presence_closed: `${circle} は撤収しました`,
-    shinagaki_published: `${circle} のお品書きが更新されました`,
-    cover_published: `${circle} の表紙が公開されました`,
-  };
-  const timeSensitive = ["attendance", "inventory", "presence"].includes(
-    delivery.state_kind,
-  );
-  const body = delivery.text.replace(/\s+/g, " ").trim().slice(0, 140);
-  return {
-    title: titles[delivery.update_kind] ?? `${circle} から新しいお知らせ`,
-    body: body || `@${delivery.author_handle} の投稿を確認してください。`,
-    timeSensitive,
-  };
 }
 
 async function providerToken(
@@ -800,19 +1018,20 @@ async function finishDelivery(
     .run();
 }
 
-async function retrySharedPlanDelivery(
+async function retrySharedPlanDeliveries(
   message: Message<PushQueueMessage>,
   database: D1Database,
-  delivery: SharedPlanDeliveryRow,
+  ids: readonly number[],
+  attempts: number,
   reason: string,
   now: number,
 ): Promise<void> {
-  if (delivery.attempt_count >= 8) {
-    await finishSharedPlanDelivery(database, delivery.id, "dead", now, reason);
+  if (attempts >= 8) {
+    await finishSharedPlanDeliveries(database, ids, "dead", now, reason);
     message.ack();
     return;
   }
-  const delay = Math.min(3_600, 15 * 2 ** Math.min(delivery.attempt_count, 8));
+  const delay = Math.min(3_600, 15 * 2 ** Math.min(attempts, 8));
   await createDatabase(database)
     .update(sharedPlanNotificationDeliveries)
     .set({
@@ -822,14 +1041,14 @@ async function retrySharedPlanDelivery(
       lastError: reason.slice(0, 1_000),
       updatedAt: now,
     })
-    .where(eq(sharedPlanNotificationDeliveries.id, delivery.id))
+    .where(inDeliveries(ids))
     .run();
   message.retry({ delaySeconds: delay });
 }
 
-async function finishSharedPlanDelivery(
+async function finishSharedPlanDeliveries(
   database: D1Database,
-  deliveryID: number,
+  ids: readonly number[],
   status: "dead" | "suppressed",
   now: number,
   reason: string,
@@ -842,6 +1061,6 @@ async function finishSharedPlanDelivery(
       leaseExpiresAt: null,
       updatedAt: now,
     })
-    .where(eq(sharedPlanNotificationDeliveries.id, deliveryID))
+    .where(inDeliveries(ids))
     .run();
 }

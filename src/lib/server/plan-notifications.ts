@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { runDrizzleBatch } from "../db/batch";
 import { createDatabase } from "../db/client";
@@ -15,6 +15,16 @@ import { enqueueSharedPlanPushDeliveries } from "./push-queue";
 
 export const maximumNotificationAudienceMembers = 50;
 export const maximumNotificationFanoutPairsPerDrain = 100;
+
+/**
+ * How long an alert waits for more changes to the same plan. It is sent when
+ * no change came for `quiet` seconds, or `maximum` seconds after the first.
+ */
+export const pushWindows = {
+  routine: { quiet: 60, maximum: 300 },
+  personal: { quiet: 15, maximum: 60 },
+  conflict: { quiet: 0, maximum: 0 },
+} as const;
 
 export interface SharedPlanOutboxEvent {
   eventID: string;
@@ -56,7 +66,9 @@ export async function fanoutSharedPlanOutboxEvent(
   queue: Queue<import("./push-queue").PushQueueMessage>,
   event: SharedPlanOutboxEvent,
   recipient: SharedPlanOutboxRecipient,
+  nowMilliseconds = Date.now(),
 ): Promise<void> {
+  const personal = personalAlert(event);
   const results = await runDrizzleBatch(database, [
     sql`INSERT INTO ${sharedPlanEvents} (
       id, plan_id, actor_user_id, event_type, i18n_key,
@@ -85,14 +97,21 @@ export async function fanoutSharedPlanOutboxEvent(
       event_id, user_id, device_id, urgency, collapse_key, status,
       plan_notification_epoch, membership_notification_epoch,
       attempt_count, available_at, lease_expires_at, apns_id,
-      delivered_at, last_error, created_at, updated_at
+      delivered_at, last_error, created_at, updated_at, personal
     )
     SELECT event.id, user.id, device.id,
       ${event.sourceKind === "conflict" ? "conflict" : "routine"},
-      ${event.sourceKind === "conflict" ? null : `shared-plan:${event.planID}`.slice(0, 64)},
+      CASE WHEN ${event.sourceKind === "conflict" ? 1 : 0} OR ${personal}
+        THEN NULL ELSE ${`shared-plan:${event.planID}`.slice(0, 64)} END,
       'pending', ${event.planNotificationEpoch},
-      ${recipient.membershipNotificationEpoch}, 0, ${event.createdAt},
-      NULL, NULL, NULL, NULL, ${event.createdAt}, ${event.createdAt}
+      ${recipient.membershipNotificationEpoch}, 0,
+      ${event.createdAt} + CASE
+        WHEN ${event.sourceKind === "conflict" ? 1 : 0}
+          THEN ${pushWindows.conflict.quiet}
+        WHEN ${personal} THEN ${pushWindows.personal.quiet}
+        ELSE ${pushWindows.routine.quiet} END,
+      NULL, NULL, NULL, NULL, ${event.createdAt}, ${event.createdAt},
+      ${personal}
     FROM ${sharedPlanEvents} AS event
     JOIN ${sharedPlans} AS plan ON plan.id = event.plan_id
     JOIN ${users} AS user ON user.id = ${recipient.userID}
@@ -140,7 +159,10 @@ export async function fanoutSharedPlanOutboxEvent(
   }
   if ((results[2]?.meta.changes ?? 0) > 0) {
     const deliveries = await createDatabase(database)
-      .select({ id: sharedPlanNotificationDeliveries.id })
+      .select({
+        id: sharedPlanNotificationDeliveries.id,
+        availableAt: sharedPlanNotificationDeliveries.availableAt,
+      })
       .from(sharedPlanNotificationDeliveries)
       .where(
         and(
@@ -153,9 +175,34 @@ export async function fanoutSharedPlanOutboxEvent(
         ),
       )
       .orderBy(asc(sharedPlanNotificationDeliveries.id));
-    await enqueueSharedPlanPushDeliveries(
-      queue,
-      deliveries.map((row) => row.id),
-    );
+    await enqueueSharedPlanPushDeliveries(queue, deliveries, nowMilliseconds);
+  }
+}
+
+/**
+ * SQL for 1 when the event is about the recipient: somebody made them a
+ * buyer, or removed an item that they asked for. Reads the aliases `event`
+ * and `user` of the delivery insert.
+ */
+function personalAlert(event: SharedPlanOutboxEvent): SQL {
+  switch (event.eventType) {
+    case "shared_plan.need.buyer_allocation.v1":
+      return sql`(COALESCE(
+        json_extract(event.payload_json, '$.payload.buyerUserID')
+          = user.public_id
+        AND json_extract(event.payload_json, '$.payload.quantity') > 0, 0))`;
+    case "shared_plan.need.delete.v1":
+      return sql`(COALESCE((
+        SELECT json_extract(added.payload_json, '$.payload.requesterUserID')
+        FROM ${sharedPlanEvents} AS added
+        WHERE added.plan_id = event.plan_id
+          AND added.source_kind = 'operation' AND added.source_id IS NOT NULL
+          AND added.event_type = 'shared_plan.need.create.v1'
+          AND json_extract(added.payload_json, '$.payload.needID')
+            = json_extract(event.payload_json, '$.payload.needID')
+        ORDER BY added.created_at DESC LIMIT 1
+      ) = user.public_id, 0))`;
+    default:
+      return sql`0`;
   }
 }

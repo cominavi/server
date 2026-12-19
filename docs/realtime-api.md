@@ -224,6 +224,27 @@ favorite and device are still active, then sends APNs with a short-lived ES256
 provider token. Attendance, inventory, and presence changes use the
 time-sensitive interruption level; artwork updates use active delivery.
 
+An alert is complete text, never a `loc-key`: an installed app may lack a key
+that the server knows, and iOS then shows the key. `push-text.ts` holds the
+words in `ja`, `en`, `ko`, `zh-Hans`, and `zh-Hant`. The language is the
+device registration's `locale`, which the app sets to the language it displays
+(`Bundle.main.preferredLocalizations`). A missing or unsupported locale means
+Japanese. Names of plans, items, circles, and people stay as entered.
+
+### Shared Plan alerts
+
+Every event stays in the inbox. Alerts are grouped by device, plan, and
+importance, which the fanout decides per recipient:
+
+| Importance | Events                                                                | Sent after the last change (at most after the first) | Delivery                                    |
+| :--------- | :-------------------------------------------------------------------- | :--------------------------------------------------- | :------------------------------------------ |
+| `conflict` | A conflict that needs a choice                                        | At once                                              | `active`, sound                             |
+| `personal` | Someone made the recipient a buyer, or removed an item they asked for | 15 s (60 s)                                          | `active`, sound                             |
+| `routine`  | Everything else                                                       | 60 s (5 min)                                         | `passive`, no sound, one collapse ID a plan |
+
+A group of one names the change and its circle; a larger group is one summary
+("3件の変更"). The person who made a change never gets an alert for it.
+
 Transient failures retry with backoff and a dead-letter queue. Expired
 processing leases are put back into retry after a Worker termination. APNs responses
 that prove a token is invalid disable that device. The two-minute scheduled

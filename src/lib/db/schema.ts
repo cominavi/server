@@ -3211,6 +3211,7 @@ export const sharedPlanNotificationDeliveries = sqliteTable(
     lastError: text("last_error"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
+    personal: integer("personal").notNull().default(sql.raw("0")),
   },
   (table) => [
     foreignKey({
@@ -3228,6 +3229,11 @@ export const sharedPlanNotificationDeliveries = sqliteTable(
     index("shared_plan_notification_deliveries_ready").on(
       table.status,
       table.availableAt,
+      table.id,
+    ),
+    index("shared_plan_notification_deliveries_device_open").on(
+      table.deviceID,
+      table.status,
       table.id,
     ),
     unique().on(table.eventID, table.deviceID),
@@ -3252,6 +3258,10 @@ export const sharedPlanNotificationDeliveries = sqliteTable(
     check(
       "shared_plan_notification_deliveries_check_5",
       sql.raw("attempt_count >= 0"),
+    ),
+    check(
+      "shared_plan_notification_deliveries_check_6",
+      sql.raw("personal IN (0, 1)"),
     ),
   ],
 );
