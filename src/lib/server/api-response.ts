@@ -13,7 +13,10 @@ export function jsonResponse(value: unknown, status = 200): Response {
   });
 }
 
-export function apiErrorResponse(error: unknown): Response {
+export function apiErrorResponse(
+  error: unknown,
+  { logUnhandled = true } = {},
+): Response {
   if (
     error instanceof AuthenticationError ||
     error instanceof FollowingImportError ||
@@ -34,10 +37,11 @@ export function apiErrorResponse(error: unknown): Response {
     );
   }
 
-  console.error(
-    "Unhandled ComiNavi API error",
-    error instanceof Error ? error.message : error,
-  );
+  if (logUnhandled)
+    console.error(
+      "Unhandled ComiNavi API error",
+      error instanceof Error ? error.message : error,
+    );
   return jsonResponse(
     { error: "internal_error", message: "The request could not be completed." },
     500,

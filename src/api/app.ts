@@ -1,6 +1,11 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import * as Sentry from "@sentry/hono/cloudflare";
-import { serverSentryDSN } from "../lib/server/plan-sync-diagnostics";
+import {
+  planSyncHTTP,
+  reportSyncHTTPFailure,
+  scrubPlanSyncEvent,
+  serverSentryDSN,
+} from "../lib/server/plan-sync-diagnostics";
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import type { Context } from "hono";
@@ -104,16 +109,34 @@ export function scrubSensitiveCrawlerHeadersFromSentrySpan<
   return span;
 }
 
-/**
- * Request bodies Sentry must never capture: the exact-byte signed internal
- * streams, and the Google/Apple entry forms, which post plaintext invite codes.
- */
+// Both the sync endpoint and plan creation can return an entire Automerge save.
+// Hono may already have replaced the ID with a route template.
+function isSyncRequest(
+  request?: { url?: string; method?: string },
+  transaction?: string,
+) {
+  // The body hook has only a URL. With no method, protect the bootstrap.
+  // A known GET lists plans and can retain its normal trace.
+  const method = (
+    request?.method ?? transaction?.match(/^([a-z]+) /i)?.[1]
+  )?.toUpperCase();
+  return [request?.url, transaction].some(
+    (route) =>
+      route &&
+      (/plan-sync\.internal\//i.test(route) ||
+        /\/api\/v2\/plans\/[^/?]+\/sync\/?(?:[?#]|$)/i.test(route) ||
+        (method !== "GET" && /\/api\/v2\/plans\/?(?:[?#]|$)/i.test(route))),
+  );
+}
+
+/** Keep signed streams, credential forms and sync bodies out of Sentry. */
 export function ignoresSentryRequestBody(url: string): boolean {
   const path = new URL(url).pathname;
   // Astro also serves the entry pages with trailing slashes and any case
   // the router normalizes, so compare a normalized form.
   const entry = path.toLowerCase().replace(/\/+$/, "");
   return (
+    isSyncRequest({ url }) ||
     path.startsWith("/api/v2/internal/") ||
     entry === "/auth/google" ||
     entry === "/auth/apple"
@@ -137,9 +160,45 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
         "outgoingResponse",
       ],
     },
-    beforeSend: scrubSensitiveCrawlerHeadersFromSentryEvent,
-    beforeSendTransaction: scrubSensitiveCrawlerHeadersFromSentryEvent,
-    beforeSendSpan: scrubSensitiveCrawlerHeadersFromSentrySpan,
+    beforeSend: (event) =>
+      event.logger === "shared_plan_sync" ||
+      isSyncRequest(event.request, event.transaction)
+        ? scrubPlanSyncEvent(event)
+        : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
+    // The general HTTP collector includes headers and response bodies.
+    // A bootstrap response can contain the entire Automerge save.
+    beforeSendTransaction: (event) =>
+      isSyncRequest(event.request, event.transaction)
+        ? null
+        : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
+    beforeSendSpan: (span) => {
+      // A transport can emit child HTTP spans separately from transactions.
+      const method = [
+        span.data?.["http.request.method"],
+        span.data?.["http.method"],
+      ].find(
+        (value): value is string =>
+          typeof value === "string" && /^[a-z]+$/i.test(value),
+      );
+      const targets = [
+        span.description,
+        span.data?.["url.full"],
+        span.data?.["http.url"],
+        span.data?.["http.target"],
+        span.data?.["url.path"],
+      ];
+      if (
+        targets.some(
+          (value) =>
+            typeof value === "string" &&
+            isSyncRequest({ url: value, method }, span.description),
+        )
+      ) {
+        span.description = "Shared Plan sync";
+        span.data = {};
+      }
+      return scrubSensitiveCrawlerHeadersFromSentrySpan(span);
+    },
     integrations: (defaults) => [
       ...defaults.filter((integration) => integration.name !== "HttpServer"),
       Sentry.httpServerIntegration({
@@ -305,7 +364,11 @@ export function createHomepageApp(astroFetch: AstroFetch) {
 
   app.get("/api/v2/plans/:planID/sync", async (context) => {
     if (context.req.header("Upgrade")?.toLowerCase() !== "websocket") {
-      return handleOpenAPIRequest(context);
+      const response = await handleOpenAPIRequest(context);
+      // A 503 is reported at its source, including snapshot decoding failures.
+      if (response.status !== 503)
+        reportSyncHTTPFailure("snapshot", response.status);
+      return response;
     }
     // The membership generation that the device stored with its replica
     // (cominavi/cominavi#69). Optional until the rollout switch
@@ -313,24 +376,32 @@ export function createHomepageApp(astroFetch: AstroFetch) {
     // binds a new replica only when it equals the member's current one.
     const presentedGeneration = context.req.header(membershipGenerationHeader);
     if (parsePresentedMembershipGeneration(presentedGeneration) === null) {
+      planSyncHTTP.report(
+        { stage: "upgrade", httpStatus: 400 },
+        { code: "invalid_membership_generation", retryable: false },
+      );
       return context.json({ error: "invalid_membership_generation" }, 400);
     }
 
+    let stage: "upgrade_auth" | "upgrade_membership" | "upgrade_forward" =
+      "upgrade_auth";
     try {
       const identity = await authenticateRequestWithBindings(
         context.req.raw,
         context.env,
       );
       const planID = context.req.param("planID");
+      stage = "upgrade_membership";
       const membership = await assertPlanMember(
         context.env.COMINAVI_DB,
         identity.userID,
         planID,
       );
+      stage = "upgrade_forward";
       const stub = context.env.COMINAVI_PLAN_SYNC.get(
         context.env.COMINAVI_PLAN_SYNC.idFromName(planID),
       );
-      return await stub.fetch("https://plan-sync.internal/connect", {
+      const response = await stub.fetch("https://plan-sync.internal/connect", {
         method: "GET",
         headers: {
           Upgrade: "websocket",
@@ -344,8 +415,14 @@ export function createHomepageApp(astroFetch: AstroFetch) {
             : { [membershipGenerationHeader]: presentedGeneration }),
         },
       });
+      // The Durable Object records capacity failures with session counts.
+      if (response.status !== 409)
+        reportSyncHTTPFailure(stage, response.status);
+      return response;
     } catch (error) {
-      return apiErrorResponse(error);
+      const response = apiErrorResponse(error, { logUnhandled: false });
+      reportSyncHTTPFailure(stage, response.status, error);
+      return response;
     }
   });
 

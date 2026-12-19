@@ -10,6 +10,7 @@ import {
   updateSharedPlan,
   type CollectionPage,
 } from "../lib/server/shared-plans";
+import { planSyncHTTP } from "../lib/server/plan-sync-diagnostics";
 import { ServiceError } from "../lib/server/service-error";
 import { authenticatedProcedure, type AuthenticatedAPIContext } from "./core";
 
@@ -309,15 +310,24 @@ export async function loadPlanSyncSnapshot(
   } catch {
     throw planSyncUnavailable("snapshot");
   }
-  if (!response.ok) throw planSyncUnavailable("snapshot");
+  if (!response.ok) throw planSyncUnavailable("snapshot", response.status);
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
-    throw planSyncUnavailable("snapshot");
+    throw planSyncUnavailable(
+      "snapshot",
+      response.status,
+      "invalid_snapshot_json",
+    );
   }
   const parsed = syncSnapshotSchema.safeParse(payload);
-  if (!parsed.success) throw planSyncUnavailable("snapshot");
+  if (!parsed.success)
+    throw planSyncUnavailable(
+      "snapshot",
+      response.status,
+      "invalid_snapshot_schema",
+    );
   return parsed.data;
 }
 
@@ -334,7 +344,7 @@ export async function fencePlan(
   } catch {
     throw planSyncUnavailable("fence");
   }
-  if (!response.ok) throw planSyncUnavailable("fence");
+  if (!response.ok) throw planSyncUnavailable("fence", response.status);
 }
 
 export async function fencePlanMember(
@@ -354,7 +364,7 @@ export async function fencePlanMember(
   } catch {
     throw planSyncUnavailable("member_fence");
   }
-  if (!response.ok) throw planSyncUnavailable("member_fence");
+  if (!response.ok) throw planSyncUnavailable("member_fence", response.status);
 }
 
 function planSyncStub(env: Cloudflare.Env, planID: string) {
@@ -375,7 +385,15 @@ function planAuthorityHeaders(
   };
 }
 
-function planSyncUnavailable(action: string): ServiceError {
+function planSyncUnavailable(
+  action: "snapshot" | "fence" | "member_fence",
+  httpStatus?: number,
+  code:
+    | "upstream_unavailable"
+    | "invalid_snapshot_json"
+    | "invalid_snapshot_schema" = "upstream_unavailable",
+): ServiceError {
+  planSyncHTTP.report({ stage: action, httpStatus }, { code, retryable: true });
   return new ServiceError(
     "plan_sync_unavailable",
     503,
