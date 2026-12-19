@@ -27,17 +27,20 @@ export async function enqueuePushDeliveries(
   }
 }
 
+/** Each message arrives just after its delivery becomes available. */
 export async function enqueueSharedPlanPushDeliveries(
   queue: Queue<PushQueueMessage>,
-  deliveryIDs: number[],
+  deliveries: ReadonlyArray<{ id: number; availableAt: number }>,
+  nowMilliseconds = Date.now(),
 ): Promise<void> {
-  const unique = Array.from(new Set(deliveryIDs)).filter(
-    (value) => Number.isSafeInteger(value) && value > 0,
-  );
-  for (let offset = 0; offset < unique.length; offset += 100) {
+  const now = Math.floor(nowMilliseconds / 1_000);
+  for (let offset = 0; offset < deliveries.length; offset += 100) {
     await queue.sendBatch(
-      unique.slice(offset, offset + 100).map((sharedPlanDeliveryID) => ({
-        body: { kind: "shared-plan" as const, sharedPlanDeliveryID },
+      deliveries.slice(offset, offset + 100).map(({ id, availableAt }) => ({
+        body: { kind: "shared-plan" as const, sharedPlanDeliveryID: id },
+        ...(availableAt > now
+          ? { delaySeconds: Math.min(availableAt - now + 1, 43_200) }
+          : {}),
       })),
     );
   }
@@ -110,7 +113,10 @@ export async function enqueuePendingPushDeliveries(
     rows.map((row) => row.id),
   );
   const sharedPlanRows = await db
-    .select({ id: sharedPlanNotificationDeliveries.id })
+    .select({
+      id: sharedPlanNotificationDeliveries.id,
+      availableAt: sharedPlanNotificationDeliveries.availableAt,
+    })
     .from(sharedPlanNotificationDeliveries)
     .innerJoin(users, eq(users.id, sharedPlanNotificationDeliveries.userID))
     .innerJoin(
@@ -130,10 +136,7 @@ export async function enqueuePendingPushDeliveries(
       asc(sharedPlanNotificationDeliveries.id),
     )
     .limit(500);
-  await enqueueSharedPlanPushDeliveries(
-    queue,
-    sharedPlanRows.map((row) => row.id),
-  );
+  await enqueueSharedPlanPushDeliveries(queue, sharedPlanRows, nowMilliseconds);
   return rows.length + sharedPlanRows.length;
 }
 import {

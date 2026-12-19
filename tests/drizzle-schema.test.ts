@@ -22,6 +22,7 @@ const migrations = [
   "migrations/0011_catalog_identity.sql",
   "migrations/0012_curated_decisions.sql",
   "migrations/0014_sign_in_allowlist.sql",
+  "migrations/0015_shared_plan_push_importance.sql",
 ];
 
 const expectedTextEnums: Record<string, string[]> = {

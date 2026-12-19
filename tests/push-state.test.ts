@@ -756,6 +756,7 @@ function serviceDatabase(): SQLiteD1Database {
       "migrations/0004_sanitized_catalog.sql",
       "migrations/0005_shared_plan_crdt_notifications.sql",
       "migrations/0006_notification_inbox.sql",
+      "migrations/0015_shared_plan_push_importance.sql",
     ]
       .map((path) => readFileSync(path, "utf8"))
       .join("\n"),

@@ -1,0 +1,512 @@
+{
+  "ja": {
+    "circle added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがサークルを追加しました"
+    },
+    "circle removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがサークルを削除しました"
+    },
+    "circle chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがサークルに残す内容を選びました"
+    },
+    "circle memo": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがサークルのメモを編集しました"
+    },
+    "circle status": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがサークルの状況を更新しました"
+    },
+    "purchase added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「アクスタ」を追加しました"
+    },
+    "purchase added without a name": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」を追加しました"
+    },
+    "purchase removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがあなたの「新刊セット」を削除しました"
+    },
+    "purchase chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」に残す内容を選びました"
+    },
+    "wanted quantity": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」の希望数を3に変更しました"
+    },
+    "buyer is the recipient": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがあなたに「新刊セット」2点を割り当てました"
+    },
+    "buyer is the actor": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」を2点買います"
+    },
+    "buyer is someone else": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "RenさんがSoraさんに「新刊セット」2点を割り当てました"
+    },
+    "buyer is unknown": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」の担当を変更しました"
+    },
+    "recipient no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんがあなたを「新刊セット」の担当から外しました"
+    },
+    "actor no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」の担当を外れました"
+    },
+    "someone else no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "RenさんがSoraさんを「新刊セット」の担当から外しました"
+    },
+    "bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」2点を購入済みにしました"
+    },
+    "not bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Renさんが「新刊セット」の購入済みを取り消しました"
+    },
+    "conflict": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "このプランの変更に確認が必要です"
+    }
+  },
+  "en": {
+    "circle added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren added a circle"
+    },
+    "circle removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren removed a circle"
+    },
+    "circle chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren chose what to keep for a circle"
+    },
+    "circle memo": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren edited a circle memo"
+    },
+    "circle status": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren updated a circle's status"
+    },
+    "purchase added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren added “アクスタ”"
+    },
+    "purchase added without a name": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren added “新刊セット”"
+    },
+    "purchase removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren removed your “新刊セット”"
+    },
+    "purchase chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren chose what to keep for “新刊セット”"
+    },
+    "wanted quantity": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren changed the wanted quantity of “新刊セット” to 3"
+    },
+    "buyer is the recipient": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren assigned 2 of “新刊セット” to you"
+    },
+    "buyer is the actor": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren will buy 2 of “新刊セット”"
+    },
+    "buyer is someone else": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren assigned 2 of “新刊セット” to Sora"
+    },
+    "buyer is unknown": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren changed who buys “新刊セット”"
+    },
+    "recipient no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren took you off “新刊セット”"
+    },
+    "actor no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren is no longer buying “新刊セット”"
+    },
+    "someone else no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren took Sora off “新刊セット”"
+    },
+    "bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren marked 2 of “新刊セット” bought"
+    },
+    "not bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren marked “新刊セット” not bought"
+    },
+    "conflict": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "A change in this plan needs review"
+    }
+  },
+  "ko": {
+    "circle added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 서클을 추가했습니다"
+    },
+    "circle removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 서클을 삭제했습니다"
+    },
+    "circle chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 서클에 남길 내용을 선택했습니다"
+    },
+    "circle memo": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 서클 메모를 편집했습니다"
+    },
+    "circle status": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 서클 상태를 업데이트했습니다"
+    },
+    "purchase added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘アクスタ’⁠을⁠(를) 추가했습니다"
+    },
+    "purchase added without a name": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’⁠을⁠(를) 추가했습니다"
+    },
+    "purchase removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 내 ‘新刊セット’⁠을⁠(를) 삭제했습니다"
+    },
+    "purchase chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’에 남길 내용을 선택했습니다"
+    },
+    "wanted quantity": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’의 원하는 수량을 3개로 바꿨습니다"
+    },
+    "buyer is the recipient": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 나에게 ‘新刊セット’ 2개를 배정했습니다"
+    },
+    "buyer is the actor": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’ 2개를 삽니다"
+    },
+    "buyer is someone else": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 Sora에게 ‘新刊セット’ 2개를 배정했습니다"
+    },
+    "buyer is unknown": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’의 구매 담당자를 바꿨습니다"
+    },
+    "recipient no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’에서 나의 구매 담당을 해제했습니다"
+    },
+    "actor no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’의 구매 담당에서 빠졌습니다"
+    },
+    "someone else no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’에서 Sora의 구매 담당을 해제했습니다"
+    },
+    "bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’ 2개를 구매 완료로 표시했습니다"
+    },
+    "not bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 님이 ‘新刊セット’의 구매 완료를 취소했습니다"
+    },
+    "conflict": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "이 플랜의 변경 사항을 검토해야 합니다"
+    }
+  },
+  "zh-Hans": {
+    "circle added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 添加了一个社团"
+    },
+    "circle removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 移除了一个社团"
+    },
+    "circle chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 选择了社团要保留的内容"
+    },
+    "circle memo": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 编辑了社团备注"
+    },
+    "circle status": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 更新了社团状态"
+    },
+    "purchase added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 添加了“アクスタ”"
+    },
+    "purchase added without a name": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 添加了“新刊セット”"
+    },
+    "purchase removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 移除了你的“新刊セット”"
+    },
+    "purchase chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 选择了“新刊セット”要保留的内容"
+    },
+    "wanted quantity": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 将“新刊セット”想要的数量改为 3"
+    },
+    "buyer is the recipient": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 把 2 件“新刊セット”分配给了你"
+    },
+    "buyer is the actor": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 会买 2 件“新刊セット”"
+    },
+    "buyer is someone else": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 把 2 件“新刊セット”分配给了Sora"
+    },
+    "buyer is unknown": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 更改了“新刊セット”的购买负责人"
+    },
+    "recipient no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 取消了你对“新刊セット”的购买分配"
+    },
+    "actor no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 不再负责购买“新刊セット”"
+    },
+    "someone else no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 取消了Sora对“新刊セット”的购买分配"
+    },
+    "bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 将 2 件“新刊セット”标记为已购买"
+    },
+    "not bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 取消了“新刊セット”的已购买标记"
+    },
+    "conflict": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "此计划中的一项更改需要查看"
+    }
+  },
+  "zh-Hant": {
+    "circle added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 新增了一個社團"
+    },
+    "circle removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 移除了一個社團"
+    },
+    "circle chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 選擇了社團要保留的內容"
+    },
+    "circle memo": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 編輯了社團備註"
+    },
+    "circle status": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 更新了社團狀態"
+    },
+    "purchase added": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 新增了「アクスタ」"
+    },
+    "purchase added without a name": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 新增了「新刊セット」"
+    },
+    "purchase removed": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 移除了你的「新刊セット」"
+    },
+    "purchase chosen": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 選擇了「新刊セット」要保留的內容"
+    },
+    "wanted quantity": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 將「新刊セット」想要的數量改為 3"
+    },
+    "buyer is the recipient": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 把 2 件「新刊セット」分配給了你"
+    },
+    "buyer is the actor": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 會買 2 件「新刊セット」"
+    },
+    "buyer is someone else": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 把 2 件「新刊セット」分配給了Sora"
+    },
+    "buyer is unknown": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 更改了「新刊セット」的購買負責人"
+    },
+    "recipient no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 取消了你對「新刊セット」的購買分配"
+    },
+    "actor no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 不再負責購買「新刊セット」"
+    },
+    "someone else no longer buys": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 取消了Sora對「新刊セット」的購買分配"
+    },
+    "bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 將 2 件「新刊セット」標記為已購買"
+    },
+    "not bought": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "Ren 取消了「新刊セット」的已購買標記"
+    },
+    "conflict": {
+      "title": "冬コミ C109",
+      "subtitle": "さくら工房",
+      "body": "此計畫中的一項變更需要查看"
+    }
+  }
+}
