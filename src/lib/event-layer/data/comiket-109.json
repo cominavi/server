@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-18T04:46:00+09:00",
+  "publishedAt": "2026-12-18T14:58:00+09:00",
   "informationAsOf": "2026-12-04",
   "days": [
     {
@@ -24,7 +24,10 @@
       "id": "early-east",
       "name": {
         "ja": "アーリー入場（東地区）",
-        "en": "Early Entry (East)"
+        "en": "Early Entry (East)",
+        "ko": "조기 입장(동 지구)",
+        "zh-Hans": "提前入场（东区）",
+        "zh-Hant": "提前入場（東區）"
       },
       "entryTime": "10:30",
       "source": {
@@ -39,7 +42,10 @@
       "id": "early-ws",
       "name": {
         "ja": "アーリー入場（西南地区）",
-        "en": "Early Entry (West/South)"
+        "en": "Early Entry (West/South)",
+        "ko": "조기 입장(서남 지구)",
+        "zh-Hans": "提前入场（西南区）",
+        "zh-Hant": "提前入場（西南區）"
       },
       "entryTime": "10:30",
       "source": {
@@ -54,7 +60,10 @@
       "id": "cos-early",
       "name": {
         "ja": "更衣室先行入場",
-        "en": "Changing Room Early Entry"
+        "en": "Changing Room Early Entry",
+        "ko": "탈의실 선행 입장",
+        "zh-Hans": "更衣室优先入场",
+        "zh-Hant": "更衣室優先入場"
       },
       "entryTime": "11:00",
       "source": {
@@ -69,7 +78,10 @@
       "id": "am",
       "name": {
         "ja": "午前入場",
-        "en": "AM Entry"
+        "en": "AM Entry",
+        "ko": "오전 입장",
+        "zh-Hans": "上午入场",
+        "zh-Hant": "上午入場"
       },
       "entryTime": "11:00",
       "source": {
@@ -84,7 +96,10 @@
       "id": "pm",
       "name": {
         "ja": "午後入場",
-        "en": "PM Entry"
+        "en": "PM Entry",
+        "ko": "오후 입장",
+        "zh-Hans": "下午入场",
+        "zh-Hant": "下午入場"
       },
       "entryTime": "12:30",
       "source": {
@@ -414,7 +429,10 @@
         "levels": [1],
         "name": {
           "ja": "東地区受付（東入場口）",
-          "en": "East Entry"
+          "en": "East Entry",
+          "ko": "동 지구 입장 접수(동 입장구)",
+          "zh-Hans": "东区入场处（东入口）",
+          "zh-Hant": "東區入場處（東入口）"
         },
         "tickets": ["early-east", "am"],
         "days": [1, 2, 3],
@@ -440,7 +458,10 @@
         "levels": [2],
         "name": {
           "ja": "西南地区受付（エントランスプラザ2階 タリーズ横）",
-          "en": "West/South Entry (Entrance Plaza 2F, next to Tully's)"
+          "en": "West/South Entry (Entrance Plaza 2F, next to Tully's)",
+          "ko": "서남 지구 입장 접수(입구 플라자 2F, Tully's 옆)",
+          "zh-Hans": "西南区入场处（入口广场2F，Tully's 旁）",
+          "zh-Hant": "西南區入場處（入口廣場2F，Tully's 旁）"
         },
         "tickets": ["early-ws", "am", "pm"],
         "days": [1, 2, 3],
@@ -466,7 +487,10 @@
         "levels": [2],
         "name": {
           "ja": "西南地区受付（エントランスプラザ2階 タリーズ横・12:00以降は東地区チケットも）",
-          "en": "West/South Entry (Entrance Plaza 2F, next to Tully's; East tickets too from 12:00)"
+          "en": "West/South Entry (Entrance Plaza 2F, next to Tully's; East tickets too from 12:00)",
+          "ko": "서남 지구 입장 접수(입구 플라자 2F, Tully's 옆, 12:00부터 동 지구 티켓도)",
+          "zh-Hans": "西南区入场处（入口广场2F，Tully's 旁；12:00起东区门票也可）",
+          "zh-Hant": "西南區入場處（入口廣場2F，Tully's 旁；12:00起東區門票也可）"
         },
         "tickets": ["early-ws", "am", "pm", "early-east"],
         "days": [1, 2, 3],
@@ -492,7 +516,10 @@
         "levels": [1],
         "name": {
           "ja": "TFT更衣室 入口（更衣室先行入場チケット専用）",
-          "en": "TFT changing room entrance (Changing Room Early Entry tickets only)"
+          "en": "TFT changing room entrance (Changing Room Early Entry tickets only)",
+          "ko": "TFT 탈의실 입구(탈의실 선행 입장 티켓 전용)",
+          "zh-Hans": "TFT 更衣室入口（仅限更衣室优先入场门票）",
+          "zh-Hant": "TFT 更衣室入口（僅限更衣室優先入場門票）"
         },
         "tickets": ["cos-early"],
         "days": [1, 2, 3],
@@ -541,7 +568,10 @@
         "levels": [1],
         "name": {
           "ja": "東待機列（アーリー）",
-          "en": "East Waiting Line (Early)"
+          "en": "East Waiting Line (Early)",
+          "ko": "동 대기열(조기 입장)",
+          "zh-Hans": "东等候队列（提前入场）",
+          "zh-Hant": "東等候隊列（提前入場）"
         },
         "tickets": ["early-east"],
         "days": [1, 2, 3],
@@ -575,7 +605,10 @@
         "levels": [1],
         "name": {
           "ja": "東待機列（午前入場）",
-          "en": "East Waiting Line (AM)"
+          "en": "East Waiting Line (AM)",
+          "ko": "동 대기열(오전 입장)",
+          "zh-Hans": "东等候队列（上午入场）",
+          "zh-Hant": "東等候隊列（上午入場）"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -623,7 +656,10 @@
         "levels": [1],
         "name": {
           "ja": "西待機列（午前・午後入場／プロムナード公園）",
-          "en": "West Waiting Line (AM, PM; Promenade Park)"
+          "en": "West Waiting Line (AM, PM; Promenade Park)",
+          "ko": "서 대기열(오전·오후 입장, 프롬나드 공원)",
+          "zh-Hans": "西等候队列（上午、下午入场；步道公园）",
+          "zh-Hant": "西等候隊列（上午、下午入場；步道公園）"
         },
         "tickets": ["am", "pm"],
         "days": [1, 2, 3],
@@ -657,7 +693,10 @@
         "levels": [1],
         "name": {
           "ja": "西待機列（午前入場・センタープロムナード側）",
-          "en": "West Waiting Line (AM), Center Promenade part"
+          "en": "West Waiting Line (AM), Center Promenade part",
+          "ko": "서 대기열(오전 입장), 센터 프롬나드 쪽",
+          "zh-Hans": "西等候队列（上午入场），中央步道一侧",
+          "zh-Hant": "西等候隊列（上午入場），中央步道一側"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -690,7 +729,10 @@
         "levels": [1],
         "name": {
           "ja": "西待機列（午前入場・センタープロムナード側）",
-          "en": "West Waiting Line (AM), Center Promenade part"
+          "en": "West Waiting Line (AM), Center Promenade part",
+          "ko": "서 대기열(오전 입장), 센터 프롬나드 쪽",
+          "zh-Hans": "西等候队列（上午入场），中央步道一侧",
+          "zh-Hant": "西等候隊列（上午入場），中央步道一側"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -724,7 +766,10 @@
         "levels": [1],
         "name": {
           "ja": "西待機列（午前入場・センタープロムナード側）",
-          "en": "West Waiting Line (AM), Center Promenade part"
+          "en": "West Waiting Line (AM), Center Promenade part",
+          "ko": "서 대기열(오전 입장), 센터 프롬나드 쪽",
+          "zh-Hans": "西等候队列（上午入场），中央步道一侧",
+          "zh-Hant": "西等候隊列（上午入場），中央步道一側"
         },
         "tickets": ["am"],
         "days": [1, 2, 3],
@@ -763,7 +808,10 @@
         "levels": [4],
         "name": {
           "ja": "西南待機列（アーリー／屋上展示場）",
-          "en": "West/South Waiting Line (Early; Rooftop Exhibition Area)"
+          "en": "West/South Waiting Line (Early; Rooftop Exhibition Area)",
+          "ko": "서남 대기열(조기 입장, 옥상 전시장)",
+          "zh-Hans": "西南等候队列（提前入场；屋顶展示场）",
+          "zh-Hant": "西南等候隊列（提前入場；屋頂展示場）"
         },
         "tickets": ["early-ws"],
         "days": [1, 2, 3],
@@ -814,7 +862,10 @@
         "levels": [1],
         "name": {
           "ja": "東8コスプレエリア（外）",
-          "en": "East 8 cosplay area (outside)"
+          "en": "East 8 cosplay area (outside)",
+          "ko": "동 8 코스프레 구역(바깥)",
+          "zh-Hans": "东8 Cosplay 区域（室外）",
+          "zh-Hant": "東8 Cosplay 區域（室外）"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -861,7 +912,10 @@
         "levels": [1],
         "name": {
           "ja": "庭園コスプレエリア",
-          "en": "Garden cosplay area"
+          "en": "Garden cosplay area",
+          "ko": "정원 코스프레 구역",
+          "zh-Hans": "庭园 Cosplay 区域",
+          "zh-Hant": "庭園 Cosplay 區域"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -909,7 +963,10 @@
         "levels": [4],
         "name": {
           "ja": "屋上展示場コスプレエリア",
-          "en": "Rooftop Exhibition Area cosplay area"
+          "en": "Rooftop Exhibition Area cosplay area",
+          "ko": "옥상 전시장 코스프레 구역",
+          "zh-Hans": "屋顶展示场 Cosplay 区域",
+          "zh-Hant": "屋頂展示場 Cosplay 區域"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -966,7 +1023,10 @@
         "levels": [1],
         "name": {
           "ja": "東8コスプレエリア（外）",
-          "en": "East 8 cosplay area (outside)"
+          "en": "East 8 cosplay area (outside)",
+          "ko": "동 8 코스프레 구역(바깥)",
+          "zh-Hans": "东8 Cosplay 区域（室外）",
+          "zh-Hant": "東8 Cosplay 區域（室外）"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -1013,7 +1073,10 @@
         "levels": [1],
         "name": {
           "ja": "庭園コスプレエリア",
-          "en": "Garden cosplay area"
+          "en": "Garden cosplay area",
+          "ko": "정원 코스프레 구역",
+          "zh-Hans": "庭园 Cosplay 区域",
+          "zh-Hant": "庭園 Cosplay 區域"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -1061,7 +1124,10 @@
         "levels": [4],
         "name": {
           "ja": "屋上展示場コスプレエリア",
-          "en": "Rooftop Exhibition Area cosplay area"
+          "en": "Rooftop Exhibition Area cosplay area",
+          "ko": "옥상 전시장 코스프레 구역",
+          "zh-Hans": "屋顶展示场 Cosplay 区域",
+          "zh-Hant": "屋頂展示場 Cosplay 區域"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -1118,7 +1184,10 @@
         "levels": [1],
         "name": {
           "ja": "東7外アンテナサイト コスプレエリア",
-          "en": "Cosplay area outside East 7 (Antenna Site Parking Area)"
+          "en": "Cosplay area outside East 7 (Antenna Site Parking Area)",
+          "ko": "동 7 바깥 코스프레 구역(안테나 사이트 주차장)",
+          "zh-Hans": "东7室外 Cosplay 区域（天线站点停车场）",
+          "zh-Hant": "東7室外 Cosplay 區域（天線站點停車場）"
         },
         "shortName": {
           "ja": "コスプレエリア",
@@ -1164,7 +1233,10 @@
         "levels": [1],
         "name": {
           "ja": "庭園コスプレエリア（更衣室先行入場の待機場所）",
-          "en": "Garden cosplay area (waiting place for Changing Room Early Entry)"
+          "en": "Garden cosplay area (waiting place for Changing Room Early Entry)",
+          "ko": "정원 코스프레 구역(탈의실 선행 입장 대기 장소)",
+          "zh-Hans": "庭园 Cosplay 区域（更衣室优先入场的等候区）",
+          "zh-Hant": "庭園 Cosplay 區域（更衣室優先入場的等候地點）"
         },
         "tickets": ["cos-early"],
         "days": [1, 2, 3],
@@ -1199,7 +1271,10 @@
         "levels": [2],
         "name": {
           "ja": "会議棟6階 男子更衣室",
-          "en": "Conference Tower 6F men's changing room"
+          "en": "Conference Tower 6F men's changing room",
+          "ko": "회의동 6F 남성 탈의실",
+          "zh-Hans": "会议楼6F 男更衣室",
+          "zh-Hant": "會議樓6F 男更衣室"
         },
         "shortName": {
           "ja": "更衣室",
@@ -1241,7 +1316,10 @@
         "levels": [1],
         "name": {
           "ja": "会議棟1階 女子更衣室（レセプションホール）",
-          "en": "Conference Tower 1F women's changing room (Reception Hall)"
+          "en": "Conference Tower 1F women's changing room (Reception Hall)",
+          "ko": "회의동 1F 여성 탈의실(리셉션 홀)",
+          "zh-Hans": "会议楼1F 女更衣室（接待大厅）",
+          "zh-Hant": "會議樓1F 女更衣室（接待大廳）"
         },
         "shortName": {
           "ja": "更衣室",
@@ -1283,7 +1361,10 @@
         "levels": [2],
         "name": {
           "ja": "会議棟6階 男子更衣室",
-          "en": "Conference Tower 6F men's changing room"
+          "en": "Conference Tower 6F men's changing room",
+          "ko": "회의동 6F 남성 탈의실",
+          "zh-Hans": "会议楼6F 男更衣室",
+          "zh-Hant": "會議樓6F 男更衣室"
         },
         "shortName": {
           "ja": "更衣室",
@@ -1325,7 +1406,10 @@
         "levels": [1],
         "name": {
           "ja": "会議棟1階 女子更衣室（レセプションホール）",
-          "en": "Conference Tower 1F women's changing room (Reception Hall)"
+          "en": "Conference Tower 1F women's changing room (Reception Hall)",
+          "ko": "회의동 1F 여성 탈의실(리셉션 홀)",
+          "zh-Hans": "会议楼1F 女更衣室（接待大厅）",
+          "zh-Hant": "會議樓1F 女更衣室（接待大廳）"
         },
         "shortName": {
           "ja": "更衣室",
@@ -1367,7 +1451,10 @@
         "levels": [2],
         "name": {
           "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
-          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
+          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)",
+          "ko": "TFT 서관 2F 탈의실(남성: 홀 500, 여성: 홀 1000. 아침은 탈의실 선행 입장 전용, 귀가 시에는 누구나)",
+          "zh-Hans": "TFT 西馆2F 更衣室（男：Hall 500，女：Hall 1000；早上仅限更衣室优先入场，回程时任何人均可）",
+          "zh-Hant": "TFT 西館2F 更衣室（男：Hall 500，女：Hall 1000；早上僅限更衣室優先入場，回程時任何人均可）"
         },
         "shortName": {
           "ja": "更衣室",
@@ -1409,7 +1496,10 @@
         "levels": [2],
         "name": {
           "ja": "TFT西館2階 更衣室（男子：ホール500／女子：ホール1000。朝は更衣室先行入場チケット専用、帰りは誰でも）",
-          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)"
+          "en": "TFT West Wing 2F changing rooms (men: Hall 500, women: Hall 1000; mornings for Changing Room Early Entry only, anyone when going home)",
+          "ko": "TFT 서관 2F 탈의실(남성: 홀 500, 여성: 홀 1000. 아침은 탈의실 선행 입장 전용, 귀가 시에는 누구나)",
+          "zh-Hans": "TFT 西馆2F 更衣室（男：Hall 500，女：Hall 1000；早上仅限更衣室优先入场，回程时任何人均可）",
+          "zh-Hant": "TFT 西館2F 更衣室（男：Hall 500，女：Hall 1000；早上僅限更衣室優先入場，回程時任何人均可）"
         },
         "shortName": {
           "ja": "更衣室",
@@ -1451,7 +1541,10 @@
         "levels": [1],
         "name": {
           "ja": "QRチケット引換所（当日 8:00〜12:30）",
-          "en": "QR Ticket Exchange (same day 8:00-12:30)"
+          "en": "QR Ticket Exchange (same day 8:00-12:30)",
+          "ko": "QR 티켓 교환소(당일 8:00~12:30)",
+          "zh-Hans": "QR 换票处（当天 8:00–12:30）",
+          "zh-Hant": "QR 換票處（當天 8:00–12:30）"
         },
         "shortName": {
           "ja": "QR引換",
@@ -1493,7 +1586,10 @@
         "levels": [2],
         "name": {
           "ja": "QRチケット引換所（エントランスプラザ 12:30〜／翌日分 13:30〜）",
-          "en": "QR Ticket Exchange (Entrance Plaza, from 12:30; next-day tickets from 13:30)"
+          "en": "QR Ticket Exchange (Entrance Plaza, from 12:30; next-day tickets from 13:30)",
+          "ko": "QR 티켓 교환소(입구 플라자, 12:30부터, 다음 날 티켓은 13:30부터)",
+          "zh-Hans": "QR 换票处（入口广场，12:30起；次日门票13:30起）",
+          "zh-Hant": "QR 換票處（入口廣場，12:30起；次日門票13:30起）"
         },
         "shortName": {
           "ja": "QR引換",
@@ -1534,7 +1630,10 @@
         "levels": [2],
         "name": {
           "ja": "午後入場リストバンド当日販売（エントランスプラザ2階 大型ビジョン付近）",
-          "en": "PM Entry wristband sales (Entrance Plaza 2F, near the big screen)"
+          "en": "PM Entry wristband sales (Entrance Plaza 2F, near the big screen)",
+          "ko": "오후 입장 리스트밴드 당일 판매(입구 플라자 2F, 대형 스크린 부근)",
+          "zh-Hans": "下午入场手环当天销售（入口广场2F，大屏幕附近）",
+          "zh-Hant": "下午入場手環當天販售（入口廣場2F，大螢幕附近）"
         },
         "shortName": {
           "ja": "リストバンド販売",
@@ -1575,7 +1674,10 @@
         "levels": [1],
         "name": {
           "ja": "救護室（東1ホール主催者事務室）",
-          "en": "First aid room (East Hall 1 organizer's office)"
+          "en": "First aid room (East Hall 1 organizer's office)",
+          "ko": "구호실(동 1홀 주최자 사무실)",
+          "zh-Hans": "救护室（东1馆主办方办公室）",
+          "zh-Hant": "急救室（東1館主辦方辦公室）"
         },
         "days": [1, 2],
         "source": {
@@ -1610,7 +1712,10 @@
         "levels": [1],
         "name": {
           "ja": "救護室（東1ホール主催者事務室）",
-          "en": "First aid room (East Hall 1 organizer's office)"
+          "en": "First aid room (East Hall 1 organizer's office)",
+          "ko": "구호실(동 1홀 주최자 사무실)",
+          "zh-Hans": "救护室（东1馆主办方办公室）",
+          "zh-Hant": "急救室（東1館主辦方辦公室）"
         },
         "days": [3],
         "source": {
@@ -1645,7 +1750,10 @@
         "levels": [1],
         "name": {
           "ja": "救護室（会議棟1階）",
-          "en": "First aid room (Conference Tower 1F)"
+          "en": "First aid room (Conference Tower 1F)",
+          "ko": "구호실(회의동 1F)",
+          "zh-Hans": "救护室（会议楼1F）",
+          "zh-Hant": "急救室（會議樓1F）"
         },
         "days": [1, 2],
         "source": {
@@ -1680,7 +1788,10 @@
         "levels": [1],
         "name": {
           "ja": "救護室（会議棟1階）",
-          "en": "First aid room (Conference Tower 1F)"
+          "en": "First aid room (Conference Tower 1F)",
+          "ko": "구호실(회의동 1F)",
+          "zh-Hans": "救护室（会议楼1F）",
+          "zh-Hant": "急救室（會議樓1F）"
         },
         "days": [3],
         "source": {
@@ -1715,7 +1826,10 @@
         "levels": [2],
         "name": {
           "ja": "救護室（南1ホール2階）",
-          "en": "First aid room (South Hall 1, 2F)"
+          "en": "First aid room (South Hall 1, 2F)",
+          "ko": "구호실(남 1홀 2F)",
+          "zh-Hans": "救护室（南1馆2F）",
+          "zh-Hant": "急救室（南1館2F）"
         },
         "days": [1, 2],
         "source": {
@@ -1750,7 +1864,10 @@
         "levels": [2],
         "name": {
           "ja": "救護室（南1ホール2階）",
-          "en": "First aid room (South Hall 1, 2F)"
+          "en": "First aid room (South Hall 1, 2F)",
+          "ko": "구호실(남 1홀 2F)",
+          "zh-Hans": "救护室（南1馆2F）",
+          "zh-Hant": "急救室（南1館2F）"
         },
         "days": [3],
         "source": {
@@ -1785,7 +1902,10 @@
         "levels": [2],
         "name": {
           "ja": "東4〜6ホール上部（改修工事のため閉鎖）",
-          "en": "East 4–6 upper floor (closed for renovation)"
+          "en": "East 4–6 upper floor (closed for renovation)",
+          "ko": "동 4~6홀 상층(개보수 공사로 폐쇄)",
+          "zh-Hans": "东4〜6馆上层（因整修工程关闭）",
+          "zh-Hant": "東4〜6館上層（因整修工程關閉）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1818,7 +1938,10 @@
         "levels": [2],
         "name": {
           "ja": "ファミリーマート（東展示棟ガレリア2階・休止中）",
-          "en": "FamilyMart (East Galleria 2F; closed)"
+          "en": "FamilyMart (East Galleria 2F; closed)",
+          "ko": "패밀리마트(동 갤러리아 2F, 휴업)",
+          "zh-Hans": "FamilyMart（东连廊2F；暂停营业）",
+          "zh-Hant": "FamilyMart（東連廊2F；暫停營業）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1851,7 +1974,10 @@
         "levels": [1],
         "name": {
           "ja": "東4〜6ホールのガレリア側の諸室・トイレ（工事中）",
-          "en": "East 4–6 rooms and toilets on the Galleria side (closed: works)"
+          "en": "East 4–6 rooms and toilets on the Galleria side (closed: works)",
+          "ko": "동 4~6홀 갤러리아 쪽 시설·화장실(공사 중)",
+          "zh-Hans": "东4〜6馆连廊一侧的房间和卫生间（施工中）",
+          "zh-Hant": "東4〜6館連廊一側的房間和洗手間（施工中）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1884,7 +2010,10 @@
         "levels": [1],
         "name": {
           "ja": "救護室（東4ホール側・工事中）",
-          "en": "First aid room by East 4 (closed: works)"
+          "en": "First aid room by East 4 (closed: works)",
+          "ko": "구호실(동 4홀 쪽, 공사 중)",
+          "zh-Hans": "救护室（东4馆一侧，施工中）",
+          "zh-Hant": "急救室（東4館一側，施工中）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1917,7 +2046,10 @@
         "levels": [1],
         "name": {
           "ja": "東4〜6ホール外壁側の諸室・トイレ（工事中）",
-          "en": "East 4–6 rooms and toilets on the outer wall (closed: works)"
+          "en": "East 4–6 rooms and toilets on the outer wall (closed: works)",
+          "ko": "동 4~6홀 외벽 쪽 시설·화장실(공사 중)",
+          "zh-Hans": "东4〜6馆外墙一侧的房间和卫生间（施工中）",
+          "zh-Hant": "東4〜6館外牆一側的房間和洗手間（施工中）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1955,7 +2087,10 @@
         "levels": [1],
         "name": {
           "ja": "国際展示場駅 → 東駐車場（東地区行き）",
-          "en": "Kokusai-Tenjijo Station (R03) to the East parking (East area)"
+          "en": "Kokusai-Tenjijo Station (R03) to the East parking (East area)",
+          "ko": "국제전시장역(R03) → 동 주차장(동 지구 방면)",
+          "zh-Hans": "国际展示场站（R03）→ 东停车场（前往东区）",
+          "zh-Hant": "國際展示場站（R03）→ 東停車場（前往東區）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -1985,7 +2120,10 @@
         "levels": [1],
         "name": {
           "ja": "東駐車場 → 東地区受付（9:00以降）",
-          "en": "East parking to East Entry (from 9:00)"
+          "en": "East parking to East Entry (from 9:00)",
+          "ko": "동 주차장 → 동 지구 입장 접수(9:00부터)",
+          "zh-Hans": "东停车场 → 东区入场处（9:00起）",
+          "zh-Hant": "東停車場 → 東區入場處（9:00起）"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2016,7 +2154,10 @@
         "levels": [1],
         "name": {
           "ja": "有明駅 → 東地区受付ルート",
-          "en": "Yurikamome Ariake Station (U12) to the East route"
+          "en": "Yurikamome Ariake Station (U12) to the East route",
+          "ko": "유리카모메 아리아케역(U12) → 동 지구 경로",
+          "zh-Hans": "百合海鸥线有明站（U12）→ 东区路线",
+          "zh-Hant": "百合海鷗線有明站（U12）→ 東區路線"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2052,7 +2193,10 @@
         "levels": [1],
         "name": {
           "ja": "東京ビッグサイト駅 → 東地区受付ルート",
-          "en": "Yurikamome Tokyo Big Sight Station (U11) to the East route"
+          "en": "Yurikamome Tokyo Big Sight Station (U11) to the East route",
+          "ko": "유리카모메 도쿄 빅사이트역(U11) → 동 지구 경로",
+          "zh-Hans": "百合海鸥线 Tokyo Big Sight 站（U11）→ 东区路线",
+          "zh-Hant": "百合海鷗線 Tokyo Big Sight 站（U11）→ 東區路線"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2086,7 +2230,10 @@
         "levels": [1],
         "name": {
           "ja": "東京ビッグサイト駅 → 西待機列",
-          "en": "Yurikamome Tokyo Big Sight Station (U11) to the West Waiting Line"
+          "en": "Yurikamome Tokyo Big Sight Station (U11) to the West Waiting Line",
+          "ko": "유리카모메 도쿄 빅사이트역(U11) → 서 대기열",
+          "zh-Hans": "百合海鸥线 Tokyo Big Sight 站（U11）→ 西等候队列",
+          "zh-Hant": "百合海鷗線 Tokyo Big Sight 站（U11）→ 西等候隊列"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2125,7 +2272,10 @@
         "levels": [1],
         "name": {
           "ja": "西待機列 迂回ルート",
-          "en": "West Waiting Line detour"
+          "en": "West Waiting Line detour",
+          "ko": "서 대기열 우회 경로",
+          "zh-Hans": "西等候队列绕行路线",
+          "zh-Hant": "西等候隊列繞行路線"
         },
         "shortName": {
           "ja": "列の最後尾により迂回",
@@ -2165,7 +2315,10 @@
         "levels": [1],
         "name": {
           "ja": "西待機列 → やぐら橋",
-          "en": "West Waiting Line to Yagura Bridge"
+          "en": "West Waiting Line to Yagura Bridge",
+          "ko": "서 대기열 → 야구라 다리",
+          "zh-Hans": "西等候队列 → Yagura 桥",
+          "zh-Hant": "西等候隊列 → Yagura 橋"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2203,7 +2356,10 @@
         "levels": [1],
         "name": {
           "ja": "国際展示場駅 → やぐら橋",
-          "en": "Kokusai-Tenjijo Station (R03) to Yagura Bridge"
+          "en": "Kokusai-Tenjijo Station (R03) to Yagura Bridge",
+          "ko": "국제전시장역(R03) → 야구라 다리",
+          "zh-Hans": "国际展示场站（R03）→ Yagura 桥",
+          "zh-Hant": "國際展示場站（R03）→ Yagura 橋"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2235,7 +2391,10 @@
         "levels": [2],
         "name": {
           "ja": "やぐら橋 → 西南地区受付",
-          "en": "Yagura Bridge to West/South Entry"
+          "en": "Yagura Bridge to West/South Entry",
+          "ko": "야구라 다리 → 서남 지구 입장 접수",
+          "zh-Hans": "Yagura 桥 → 西南区入场处",
+          "zh-Hant": "Yagura 橋 → 西南區入場處"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2278,7 +2437,10 @@
         "levels": [1],
         "name": {
           "ja": "国際展示場駅 → TFT更衣室",
-          "en": "Kokusai-Tenjijo Station (R03) to the TFT changing room"
+          "en": "Kokusai-Tenjijo Station (R03) to the TFT changing room",
+          "ko": "국제전시장역(R03) → TFT 탈의실",
+          "zh-Hans": "国际展示场站（R03）→ TFT 更衣室",
+          "zh-Hant": "國際展示場站（R03）→ TFT 更衣室"
         },
         "days": [1, 2, 3],
         "source": {
@@ -2310,7 +2472,10 @@
         "levels": [1],
         "name": {
           "ja": "東京ビッグサイト駅 → TFT更衣室",
-          "en": "Yurikamome Tokyo Big Sight Station (U11) to the TFT changing room"
+          "en": "Yurikamome Tokyo Big Sight Station (U11) to the TFT changing room",
+          "ko": "유리카모메 도쿄 빅사이트역(U11) → TFT 탈의실",
+          "zh-Hans": "百合海鸥线 Tokyo Big Sight 站（U11）→ TFT 更衣室",
+          "zh-Hant": "百合海鷗線 Tokyo Big Sight 站（U11）→ TFT 更衣室"
         },
         "days": [1, 2, 3],
         "source": {
