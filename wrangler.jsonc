@@ -3,6 +3,7 @@
   "name": "cominavi-homepage",
   "account_id": "bee683f3b5473a422feaa41e040ac176",
   "main": "src/worker.ts",
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "assets": {
     "run_worker_first": [
       "/.well-known/*",

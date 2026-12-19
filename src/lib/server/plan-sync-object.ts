@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import { base64URL, decodeBase64URL, sha256Hex } from "./auth-sessions";
 import {
   classifySyncFrame,
+  SyncProtocolError,
   hasPlanSessionCapacity,
   isCanonicalSyncUUID,
   membershipGenerationHeader,
@@ -22,6 +23,7 @@ import {
   advancePlanPeerSessions,
   type PlanPeerSessionInput,
 } from "./plan-sync-peer";
+import { PlanSyncDiagnostics, type SyncMetrics } from "./plan-sync-diagnostics";
 import { SerializedOperationQueue } from "./serialized-operation-queue";
 import {
   canonicalJSON,
@@ -90,6 +92,7 @@ const maximumSavedDocumentBytes = 1_500_000;
 const maximumFrameReceiptsPerSession = 2_048;
 
 export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
+  private readonly diagnostics = new PlanSyncDiagnostics();
   private readonly operations = new SerializedOperationQueue();
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
@@ -278,6 +281,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         request.headers.get(membershipGenerationHeader),
       );
       if (presentedGeneration === null) {
+        this.diagnostics.report(
+          { stage: "upgrade" },
+          { code: "invalid_membership_generation", retryable: false },
+        );
         return Response.json(
           { error: "invalid_membership_generation" },
           { status: 400 },
@@ -293,6 +300,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             attachment !== null && attachment.planID === authority.planID,
         );
       if (!hasPlanSessionCapacity(activeAttachments, authority.userID)) {
+        this.diagnostics.report(
+          { stage: "upgrade", sessions: activeAttachments.length },
+          { code: "session_limit", retryable: true },
+        );
         return Response.json({ error: "session_limit" }, { status: 409 });
       }
 
@@ -356,20 +367,62 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
     message: string | ArrayBuffer,
   ): Promise<void> {
     await this.runSerialized(async () => {
+      const metrics: SyncMetrics = { stage: "decode", committed: false };
+      const started = Date.now();
+      const reject = (
+        code: string,
+        closeCode = 4400,
+        details?: Readonly<Record<string, unknown>>,
+      ) => {
+        metrics.elapsedMs = Date.now() - started;
+        const error = planSyncErrorEnvelope(code, details);
+        const diagnosticID = this.diagnostics.report(metrics, error);
+        try {
+          // The backlog envelope is frozen byte-for-byte by the v1 fixture.
+          socket.send(
+            JSON.stringify(
+              code === "plan_sync_backlog_limit"
+                ? error
+                : { ...error, diagnosticID },
+            ),
+          );
+        } catch {
+          // A broken reply channel may also drop the rejection itself.
+          this.diagnostics.report(
+            { ...metrics, stage: "reply" },
+            { code: "socket_error", retryable: true },
+          );
+        }
+        try {
+          socket.close(closeCode, code.slice(0, 120));
+        } catch {
+          // The peer may already have closed the session.
+        }
+      };
       try {
         if (typeof message !== "string" || message.length > 1450 * 1024) {
-          return this.closeProtocol(socket, "invalid_sync_frame");
+          return reject("invalid_sync_frame");
         }
         const attachment = attachmentFor(socket);
         // A session from before membership generations were recorded: end it
         // without an error frame so the client reconnects with a new hello.
-        if (!attachment) return socket.close(4400, "sync_session_stale");
+        if (!attachment) {
+          this.diagnostics.report(
+            { stage: "session" },
+            { code: "sync_session_stale", retryable: true },
+          );
+          return socket.close(4400, "sync_session_stale");
+        }
         // Also ends a session whose member was revoked and reinstated since
         // its hello (attachment.membershipEpoch is no longer current).
+        metrics.stage = "authority";
         if (!(await this.hasAuthority(attachment, true))) {
-          return this.closeProtocol(socket, "membership_revoked", 4403);
+          return reject("membership_revoked", 4403);
         }
+        metrics.stage = "decode";
         const envelope = parseSyncEnvelope(message, attachment);
+        metrics.stage = "session";
+        metrics.seq = envelope.seq;
         const session = this.ctx.storage.sql
           .exec<SessionRow>(
             `SELECT sync_state, next_client_seq, next_server_seq,
@@ -378,10 +431,14 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             attachment.sessionID,
           )
           .toArray()[0];
-        if (!session) return this.closeProtocol(socket, "sync_session_missing");
+        if (!session) return reject("sync_session_missing");
+        metrics.stage = "decode";
         const payload = decodeBase64URL(envelope.payload);
+        metrics.expectedSeq = session.next_client_seq;
+        metrics.payloadBytes = payload.byteLength;
+        metrics.stage = "receipt";
         if (payload.byteLength > maximumSyncPayloadBytes) {
-          return this.closeProtocol(socket, "sync_payload_too_large", 4422);
+          return reject("sync_payload_too_large", 4422);
         }
         const payloadHash = await sha256Hex(payload);
         const receipt = this.ctx.storage.sql
@@ -399,30 +456,24 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             envelope.frameID,
           )
           .toArray()[0];
-        let frameClassification: "new" | "duplicate";
-        try {
-          frameClassification = classifySyncFrame(
-            envelope,
-            payloadHash,
-            session.next_client_seq,
-            receipt
-              ? {
-                  sessionID: receipt.session_id,
-                  seq: receipt.seq,
-                  payloadHash: receipt.payload_hash,
-                }
-              : null,
-          );
-        } catch (error) {
-          return this.closeProtocol(
-            socket,
-            error instanceof Error ? error.message : "invalid_sync_frame",
-          );
-        }
+        const frameClassification = classifySyncFrame(
+          envelope,
+          payloadHash,
+          session.next_client_seq,
+          receipt
+            ? {
+                sessionID: receipt.session_id,
+                seq: receipt.seq,
+                payloadHash: receipt.payload_hash,
+              }
+            : null,
+        );
         if (frameClassification === "duplicate" && receipt) {
           this.ctx.waitUntil(
             this.runSerialized(() => this.flushNotificationOutbox()),
           );
+          metrics.committed = true;
+          metrics.stage = "reply";
           await this.sendIfAuthorized(socket, attachment, receipt.ack_json);
           return;
         }
@@ -431,9 +482,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             session.replica_id !== envelope.replicaID) ||
           (session.actor_id !== null && session.actor_id !== envelope.actorID)
         ) {
-          return this.closeProtocol(socket, "sync_identity_changed");
+          return reject("sync_identity_changed");
         }
 
+        metrics.stage = "actor";
         const current = this.loadDocument();
         // Bind a replica to the session's generation on its first frame,
         // only when the device presented that generation, and reject a known
@@ -450,7 +502,9 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           String(this.env.COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION) ===
             "true",
         );
+        metrics.stage = "merge";
         const priorHeads = sortedHeads(current);
+        metrics.priorHeads = priorHeads.length;
         const syncState = Automerge.decodeSyncState(
           new Uint8Array(session.sync_state),
         );
@@ -460,6 +514,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           payload,
         );
         const candidateHeads = sortedHeads(candidate);
+        metrics.candidateHeads = candidateHeads.length;
         const changed = priorHeads.join(",") !== candidateHeads.join(",");
         let validated: ValidatedPlanMutation | null = null;
         let actorBinding: PlanActorAuthority | null = null;
@@ -468,6 +523,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           if (
             String(this.env.COMINAVI_SHARED_PLAN_MUTATIONS_ENABLED) !== "true"
           ) {
+            this.diagnostics.report(metrics, {
+              code: "plan_mutations_feature_gated",
+              retryable: false,
+            });
             const sent = await this.sendIfAuthorized(
               socket,
               attachment,
@@ -490,12 +549,15 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             envelope.replicaID,
             envelope.actorID,
             envelope.frameID,
+            metrics,
           );
+          metrics.conflicts = prepared.validated.conflicts.length;
           validated = prepared.validated;
           actorBinding = prepared.actorBinding;
           outbox = prepared.outbox;
         }
 
+        metrics.stage = "commit";
         const committedDocument = validated?.document ?? current;
         const [outgoingState, outgoing] = Automerge.generateSyncMessage(
           committedDocument,
@@ -659,49 +721,66 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
             maximumFrameReceiptsPerSession,
           );
         });
-        const acknowledged = await this.sendIfAuthorized(
-          socket,
-          attachment,
-          ack,
-        );
-        if (acknowledged && outgoing) {
-          await this.sendIfAuthorized(
+        metrics.committed = true;
+        metrics.stage = "reply";
+        try {
+          const acknowledged = await this.sendIfAuthorized(
             socket,
             attachment,
-            JSON.stringify({
-              v: 1,
-              type: "sync",
-              planID: attachment.planID,
-              sessionID: attachment.sessionID,
-              seq: session.next_server_seq,
-              frameID: crypto.randomUUID(),
-              payload: base64URL(outgoing),
-            }),
+            ack,
           );
-        }
-        if (validated) {
-          this.ctx.waitUntil(
-            this.runSerialized(() =>
-              this.broadcastCommittedDocument(
-                committedDocument,
-                attachment.sessionID,
+          if (acknowledged && outgoing) {
+            await this.sendIfAuthorized(
+              socket,
+              attachment,
+              JSON.stringify({
+                v: 1,
+                type: "sync",
+                planID: attachment.planID,
+                sessionID: attachment.sessionID,
+                seq: session.next_server_seq,
+                frameID: crypto.randomUUID(),
+                payload: base64URL(outgoing),
+              }),
+            );
+          }
+        } finally {
+          // The durable write already won. A broken origin socket must not
+          // prevent other members receiving the commit and its notifications.
+          if (validated) {
+            this.ctx.waitUntil(
+              this.runSerialized(() =>
+                this.broadcastCommittedDocument(
+                  committedDocument,
+                  attachment.sessionID,
+                ),
               ),
-            ),
-          );
-        }
-        if (outbox && outbox.events.length > 0) {
-          this.ctx.waitUntil(
-            this.runSerialized(() => this.flushNotificationOutbox()),
-          );
+            );
+          }
+          if (outbox && outbox.events.length > 0) {
+            this.ctx.waitUntil(
+              this.runSerialized(() => this.flushNotificationOutbox()),
+            );
+          }
         }
       } catch (error) {
-        this.closeProtocol(
-          socket,
-          error instanceof PlanDocumentError
-            ? error.code
-            : "invalid_sync_frame",
-          error instanceof PlanDocumentError ? 4422 : 4400,
-          error instanceof PlanDocumentError ? error.details : undefined,
+        if (error instanceof PlanDocumentError)
+          return reject(error.code, 4422, error.details);
+        if (error instanceof SyncProtocolError) return reject(error.code);
+        // Storage/authority failures and lost replies don't invalidate the
+        // client's edits. Never retry malformed or unverified change bytes.
+        const transient = [
+          "authority",
+          "session",
+          "receipt",
+          "actor",
+          "outbox",
+          "commit",
+          "reply",
+        ].includes(metrics.stage);
+        reject(
+          transient ? "sync_temporarily_unavailable" : "invalid_sync_frame",
+          transient ? 4503 : 4400,
         );
       }
     });
@@ -731,6 +810,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
   }
 
   async webSocketError(socket: WebSocket): Promise<void> {
+    this.diagnostics.report(
+      { stage: "socket" },
+      { code: "socket_error", retryable: true },
+    );
     await this.webSocketClose(socket);
   }
 
@@ -741,12 +824,15 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
     replicaID: string,
     actorID: string,
     frameID: string,
+    metrics: SyncMetrics,
   ): Promise<{
     validated: ValidatedPlanMutation;
     actorBinding: PlanActorAuthority;
     outbox: PreparedNotificationOutbox;
   }> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      metrics.stage = "authority";
+      metrics.attempt = attempt + 1;
       const snapshot = await loadPlanSyncAuthoritySnapshot(
         this.env.COMINAVI_DB,
         attachment,
@@ -758,7 +844,9 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         actorID,
         snapshot,
       );
+      metrics.stage = "validation";
       const validated = await validatePlanMutation(current, candidate, {
+        diagnostics: metrics,
         planID: attachment.planID,
         comiketNo: current.comiketNo,
         frameActorID: actorID,
@@ -769,6 +857,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         ),
         membershipEpoch: snapshot.membershipEpoch,
       });
+      metrics.stage = "outbox";
       const outbox = await this.prepareNotificationOutbox(
         attachment,
         snapshot,
@@ -776,16 +865,23 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         validated,
         frameID,
       );
-      if (outbox.events.length > 0)
-        await this.ctx.storage.setAlarm(Date.now() + 1_000);
+      // Arm before the final authority read. A crash immediately after
+      // commit must still leave a drain scheduled. Don't postpone older work.
+      if (outbox.events.length > 0) {
+        const alarm = await this.ctx.storage.getAlarm();
+        const target = Date.now() + 1_000;
+        if (alarm === null || alarm > target)
+          await this.ctx.storage.setAlarm(target);
+      }
+      metrics.stage = "authority";
       const confirmation = await loadPlanSyncAuthoritySnapshot(
         this.env.COMINAVI_DB,
         attachment,
       );
+      if (!confirmation) throw new PlanDocumentError("unregistered_plan_actor");
       if (
-        confirmation &&
         authoritySnapshotDigest(confirmation) ===
-          authoritySnapshotDigest(snapshot)
+        authoritySnapshotDigest(snapshot)
       ) {
         return {
           validated,
@@ -794,7 +890,9 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         };
       }
     }
-    throw new PlanDocumentError("unregistered_plan_actor");
+    // A changing audience or plan revision is not evidence of revocation.
+    // A new session must check the membership generation again before upload.
+    throw new SyncProtocolError("sync_authority_changed");
   }
 
   private storedActorsFor(
@@ -1018,6 +1116,12 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         }
         if (processed >= maximumNotificationFanoutPairsPerDrain) break;
       }
+    } catch (error) {
+      this.diagnostics.report(
+        { stage: "outbox", committed: true },
+        { code: "outbox_failed", retryable: true },
+      );
+      throw error;
     } finally {
       this.ctx.storage.sql.exec(
         `DELETE FROM local_notification_audiences_v2
@@ -1076,7 +1180,12 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         socket,
       });
     }
-    await advancePlanPeerSessions(peers);
+    await advancePlanPeerSessions(peers, () => {
+      this.diagnostics.report(
+        { stage: "broadcast" },
+        { code: "invalid_sync_session", retryable: true },
+      );
+    });
   }
 
   private cleanupStaleSessions(): void {
@@ -1190,16 +1299,6 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
       socket,
       message,
     );
-  }
-
-  private closeProtocol(
-    socket: WebSocket,
-    code: string,
-    closeCode = 4400,
-    details?: Readonly<Record<string, unknown>>,
-  ): void {
-    socket.send(JSON.stringify(planSyncErrorEnvelope(code, details)));
-    socket.close(closeCode, code.slice(0, 120));
   }
 
   private async runSerialized<T>(operation: () => Promise<T>): Promise<T> {

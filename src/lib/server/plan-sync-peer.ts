@@ -55,12 +55,14 @@ export async function advancePlanPeerSession(
 
 export async function advancePlanPeerSessions(
   inputs: readonly PlanPeerSessionInput[],
+  onFailure?: () => void,
 ): Promise<void> {
   await Promise.all(
     inputs.map(async (input) => {
       try {
         await advancePlanPeerSession(input);
       } catch {
+        onFailure?.();
         input.socket.close(4400, "invalid_sync_session");
       }
     }),

@@ -1,5 +1,6 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import * as Sentry from "@sentry/hono/cloudflare";
+import { serverSentryDSN } from "../lib/server/plan-sync-diagnostics";
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import type { Context } from "hono";
@@ -121,7 +122,7 @@ export function ignoresSentryRequestBody(url: string): boolean {
 
 export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
   return {
-    dsn: "https://5366d55254bddce30ce78749ace96c70@o4508052459225088.ingest.us.sentry.io/4511898103709696",
+    dsn: serverSentryDSN,
     tracesSampleRate: 1.0,
     enableLogs: true,
     dataCollection: {

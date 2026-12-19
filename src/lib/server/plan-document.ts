@@ -1,3 +1,4 @@
+import type { SyncMetrics } from "./plan-sync-diagnostics";
 import * as Automerge from "@automerge/automerge";
 import { sha256Hex } from "./auth-sessions";
 import { isCanonicalSyncUUID } from "./sync-protocol";
@@ -72,6 +73,7 @@ export interface PlanActorAuthority {
 }
 
 export interface PlanMutationValidationContext {
+  diagnostics?: SyncMetrics;
   planID: string;
   comiketNo: number;
   frameActorID: string;
@@ -177,6 +179,8 @@ export async function validatePlanMutation(
   } catch {
     throw invalidOperation("change_set");
   }
+  const metrics = context.diagnostics;
+  if (metrics) metrics.changes = changes.length;
   if (changes.length === 0) throw invalidOperation("change_set");
   if (changes.length > maximumNewOperationsPerSyncFrame)
     throw new PlanDocumentError("plan_sync_backlog_limit", {
@@ -199,6 +203,13 @@ export async function validatePlanMutation(
   let expectedToActualOperationID = new Map<string, string>();
 
   for (const item of sorted) {
+    if (metrics) {
+      metrics.changeIndex = operations.length;
+      metrics.dependencies = item.decoded.deps.length;
+      metrics.writes = item.decoded.ops.length;
+      delete metrics.operation;
+      delete metrics.sequential;
+    }
     const actor = context.actors.get(item.decoded.actor);
     if (
       !actor ||
@@ -243,6 +254,10 @@ export async function validatePlanMutation(
       assertNoOperationConflict(after, operationID);
       return parseOperation(afterOperations[operationID]);
     });
+    if (metrics) {
+      metrics.operation = operation.type;
+      metrics.sequential = advancesWorking;
+    }
     if (operation.actorUserID !== actor.userPublicID)
       throw invalidOperation("member_reference");
     withInvalidOperationReason("member_reference", () =>
@@ -263,11 +278,18 @@ export async function validatePlanMutation(
           item.decoded,
           expectedToActualOperationID,
           hasUnresolvedSemanticConflict(before, operation),
+          metrics,
         );
         expectedWorking = reconstructed.document;
         expectedToActualOperationID = reconstructed.expectedToActualOperationID;
       } else {
-        reconstructExactPatch(before, operationID, operation, item.decoded);
+        reconstructExactPatch(
+          before,
+          operationID,
+          operation,
+          item.decoded,
+          metrics,
+        );
       }
     });
     const payloadHash = await sha256Hex(canonicalJSON(operation.payload));
@@ -804,6 +826,7 @@ function reconstructExactPatch(
   operationID: string,
   operation: PlanOperation,
   actualChange: ReturnType<typeof Automerge.decodeChange>,
+  metrics?: SyncMetrics,
 ): void {
   // This one-change fork is discarded, never merged. Reproduce the
   // sender's actor here because Automerge includes its previous change
@@ -822,10 +845,16 @@ function reconstructExactPatch(
   const expectedCanonical = canonicalChangeOps(expectedChange);
   if (
     canonicalJSON(actualChange.deps.slice().sort()) !==
-      canonicalJSON(expectedChange.deps.slice().sort()) ||
-    canonicalJSON(actualCanonical.operations) !==
-      canonicalJSON(expectedCanonical.operations)
+    canonicalJSON(expectedChange.deps.slice().sort())
   ) {
+    if (metrics) metrics.proof = "dependencies";
+    throw invalidOperation();
+  }
+  if (
+    canonicalJSON(actualCanonical.operations) !==
+    canonicalJSON(expectedCanonical.operations)
+  ) {
+    if (metrics) metrics.proof = "operations";
     throw invalidOperation();
   }
 }
@@ -837,6 +866,7 @@ function reconstructSequentialExactPatch(
   actualChange: ReturnType<typeof Automerge.decodeChange>,
   expectedToActualOperationID: Map<string, string>,
   semanticResolution: boolean,
+  metrics?: SyncMetrics,
 ): {
   document: Automerge.Doc<PlanDocument>;
   expectedToActualOperationID: Map<string, string>;
@@ -856,6 +886,7 @@ function reconstructSequentialExactPatch(
     canonicalJSON(actualCanonical.operations) !==
     canonicalJSON(expectedCanonical.operations)
   ) {
+    if (metrics) metrics.proof = "operations";
     throw invalidOperation();
   }
   const actualByCanonicalID = new Map(
@@ -2540,7 +2571,7 @@ function isSafeInteger(
   );
 }
 
-function isOperationType(value: unknown): value is PlanOperationType {
+export function isOperationType(value: unknown): value is PlanOperationType {
   return [
     "shared_plan.circle.presence.v1",
     "shared_plan.circle.resolve_parent.v1",

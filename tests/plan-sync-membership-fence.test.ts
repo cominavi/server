@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import * as Sentry from "@sentry/cloudflare";
+import { scrubPlanSyncEvent } from "../src/lib/server/plan-sync-diagnostics";
 
 import {
   applyPlanOperation,
@@ -240,9 +242,87 @@ test("edits in the replica's own generation and a fresh replica after reinstatem
 
 // --- harness ----------------------------------------------------------------
 
+test("instrumented WebSocket correlates a rejected frame to a scrubbed SDK envelope", async () => {
+  const events: Sentry.ErrorEvent[] = [];
+  const plan = await planFixture({ events });
+  const device = await plan.bootstrapDevice();
+  const session = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, session), null);
+  assert.equal(events.length, 0);
+  device.edit(9012);
+  session.nextSeq++;
+  const error = await plan.syncUntilQuiet(device, session);
+  assert.equal(error?.code, "sync_sequence_violation");
+  assert.match(error.diagnosticID!, /^[0-9a-f]{32}$/);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.event_id, error.diagnosticID);
+  assert.equal(events[0]?.tags?.stage, "receipt");
+  assert.equal(events[0]?.contexts?.plan_sync?.seq, session.nextSeq - 1);
+  for (const value of [
+    planID,
+    editorPublicID,
+    device.actorID,
+    device.replicaID,
+    session.sessionID,
+  ]) {
+    assert.ok(!JSON.stringify(events).includes(value));
+  }
+});
+
+for (const fault of ["storage", "churn", "reply"] as const) {
+  test(`a transient ${fault} failure renegotiates the same edit without quarantining the replica`, async () => {
+    const events: Sentry.ErrorEvent[] = [];
+    const plan = await planFixture({ events });
+    const device = await plan.bootstrapDevice();
+    const session = await plan.connect(device);
+    assert.equal(await plan.syncUntilQuiet(device, session), null);
+    const observer = await plan.connectObserver();
+    const id = device.edit(9013);
+    if (fault === "reply") session.socket.failNextAck = true;
+    else plan.inject(fault);
+    const error = await plan.syncUntilQuiet(device, session);
+    assert.equal(
+      error?.code,
+      fault === "churn"
+        ? "sync_authority_changed"
+        : "sync_temporarily_unavailable",
+    );
+    assert.equal(error?.retryable, true);
+    assert.equal(events[0]?.contexts?.plan_sync?.committed, fault === "reply");
+    assert.equal(plan.serverHasOperation(id), fault === "reply");
+    assert.equal(observer.socket.sent.some(isSync), fault === "reply");
+    assert.equal(plan.notificationCount() > 0, fault === "reply");
+    assert.ok(!JSON.stringify(events).includes("SECRET"));
+    const resumed = await plan.connect(device);
+    assert.equal(await plan.syncUntilQuiet(device, resumed), null);
+    assert.equal(plan.serverHasOperation(id), true);
+    assert.equal(plan.actorRegistryRows(), 1);
+    assert.equal(plan.ledgerSize(), 1);
+  });
+}
+
+test("a dead origin socket cannot abort fanout or throw from the rejection path", async () => {
+  const plan = await planFixture();
+  const device = await plan.bootstrapDevice();
+  const session = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, session), null);
+  const observer = await plan.connectObserver();
+  session.socket.send = () => {
+    throw new Error("socket closed");
+  };
+  const id = device.edit(9014);
+  await plan.deliverNextFrame(device, session);
+  await plan.drain();
+  assert.equal(plan.serverHasOperation(id), true);
+  assert.ok(observer.socket.sent.some(isSync));
+  assert.ok(plan.notificationCount() > 0);
+});
+
 interface ServerMessage {
+  retryable?: boolean;
   type: string;
   code?: string;
+  diagnosticID?: string;
   membershipGeneration?: number;
   sessionID?: string;
   seq?: number;
@@ -256,8 +336,14 @@ class FakeSocket {
   private attachment: unknown = null;
   read = 0;
 
+  failNextAck = false;
   send(message: string): void {
-    this.sent.push(JSON.parse(message) as ServerMessage);
+    const parsed = JSON.parse(message) as ServerMessage;
+    if (this.failNextAck && parsed.type === "ack") {
+      this.failNextAck = false;
+      throw new Error("SECRET");
+    }
+    this.sent.push(parsed);
   }
 
   close(code: number, reason: string): void {
@@ -326,7 +412,9 @@ class Session {
   }
 }
 
-async function planFixture(options: { requireGeneration?: boolean } = {}) {
+async function planFixture(
+  options: { requireGeneration?: boolean; events?: Sentry.ErrorEvent[] } = {},
+) {
   const d1 = new SQLiteD1Database(d1Schema);
   d1.native.exec(`
     INSERT INTO users (id, public_id, display_name) VALUES
@@ -344,6 +432,9 @@ async function planFixture(options: { requireGeneration?: boolean } = {}) {
   let queued = 0;
   const background: Promise<unknown>[] = [];
   let lastPair: FakeSocket[] = [];
+  let failTransaction = false;
+  let revisions = 0;
+  let alarm: number | null = null;
   const ctx = {
     storage: {
       sql: {
@@ -368,6 +459,10 @@ async function planFixture(options: { requireGeneration?: boolean } = {}) {
         storage.exec("BEGIN");
         try {
           const result = operation();
+          if (failTransaction) {
+            failTransaction = false;
+            throw new Error("SECRET");
+          }
           storage.exec("COMMIT");
           return result;
         } catch (error) {
@@ -375,7 +470,16 @@ async function planFixture(options: { requireGeneration?: boolean } = {}) {
           throw error;
         }
       },
-      setAlarm: async () => {},
+      getAlarm: async () => {
+        if (revisions > 0) {
+          d1.native.exec("UPDATE shared_plans SET revision = revision + 1");
+          revisions--;
+        }
+        return alarm;
+      },
+      setAlarm: async (time: number) => {
+        alarm = time;
+      },
       deleteAll: async () => {},
     },
     getWebSockets: () => accepted.filter((socket) => socket.closed === null),
@@ -398,7 +502,32 @@ async function planFixture(options: { requireGeneration?: boolean } = {}) {
       },
     },
   };
-  const object = new PlanSyncObject(ctx as never, env as never) as unknown as {
+  const SyncObject = options.events
+    ? Sentry.instrumentDurableObjectWithSentry<
+        Cloudflare.Env,
+        InstanceType<typeof PlanSyncObject>,
+        typeof PlanSyncObject
+      >(
+        () => ({
+          dsn: "https://public@example.invalid/1",
+          sendDefaultPii: false,
+          maxBreadcrumbs: 0,
+          beforeSend: scrubPlanSyncEvent,
+          transport: () => ({
+            send: async ([, items]) => {
+              for (const [header, payload] of items) {
+                if (header.type === "event")
+                  options.events!.push(payload as Sentry.ErrorEvent);
+              }
+              return { statusCode: 200 };
+            },
+            flush: async () => true,
+          }),
+        }),
+        PlanSyncObject,
+      )
+    : PlanSyncObject;
+  const object = new SyncObject(ctx as never, env as never) as unknown as {
     fetch(request: Request): Promise<Response>;
     webSocketMessage(socket: FakeSocket, message: string): Promise<void>;
     webSocketClose(socket: FakeSocket): Promise<void>;
@@ -542,6 +671,17 @@ async function planFixture(options: { requireGeneration?: boolean } = {}) {
     },
 
     drain,
+    inject(fault: "storage" | "churn") {
+      if (fault === "storage") failTransaction = true;
+      else revisions = 3;
+    },
+    ledgerSize() {
+      return storage
+        .prepare(
+          "SELECT SUM(entry_count) AS total FROM operation_ledger_batches_v2",
+        )
+        .get()?.total;
+    },
 
     async disconnect(session: Session): Promise<void> {
       session.socket.close(1000, "client_closed");

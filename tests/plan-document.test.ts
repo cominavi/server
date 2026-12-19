@@ -99,8 +99,12 @@ test("a returning editor cannot insert arbitrary ancestral dependencies", async 
   const [candidate] = Automerge.applyChanges(Automerge.clone(before), [
     Automerge.encodeChange(undo),
   ]);
+  const diagnostics = { stage: "validation" } as const;
   await assert.rejects(
-    validatePlanMutation(before, candidate, contextWithPeer()),
+    validatePlanMutation(before, candidate, {
+      ...contextWithPeer(),
+      diagnostics,
+    }),
     {
       code: "invalid_plan_operation",
       details: {
@@ -111,6 +115,16 @@ test("a returning editor cannot insert arbitrary ancestral dependencies", async 
       },
     },
   );
+  assert.deepEqual(diagnostics, {
+    stage: "validation",
+    changes: 1,
+    changeIndex: 0,
+    dependencies: undo.deps.length,
+    writes: undo.ops.length,
+    operation: "shared_plan.need.fulfilled_quantity.v1",
+    sequential: false,
+    proof: "dependencies",
+  });
 });
 
 test("a redundant actor dependency still requires an exact undo patch", async () => {
@@ -127,8 +141,12 @@ test("a redundant actor dependency still requires an exact undo patch", async ()
   const [candidate] = Automerge.applyChanges(Automerge.clone(before), [
     Automerge.encodeChange(undo),
   ]);
+  const diagnostics = { stage: "validation" } as const;
   await assert.rejects(
-    validatePlanMutation(before, candidate, contextWithPeer()),
+    validatePlanMutation(before, candidate, {
+      ...contextWithPeer(),
+      diagnostics,
+    }),
     {
       code: "invalid_plan_operation",
       details: {
@@ -139,6 +157,16 @@ test("a redundant actor dependency still requires an exact undo patch", async ()
       },
     },
   );
+  assert.deepEqual(diagnostics, {
+    stage: "validation",
+    changes: 1,
+    changeIndex: 0,
+    dependencies: undo.deps.length,
+    writes: undo.ops.length,
+    operation: "shared_plan.need.fulfilled_quantity.v1",
+    sequential: false,
+    proof: "operations",
+  });
 });
 
 test("one typed operation reconstructs one exact Automerge change", async () => {
