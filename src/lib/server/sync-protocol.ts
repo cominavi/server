@@ -61,7 +61,10 @@ export interface SyncFrameReceipt {
 
 export class SyncProtocolError extends Error {
   constructor(
-    readonly code: "frame_receipt_violation" | "sync_sequence_violation",
+    readonly code:
+      | "frame_receipt_violation"
+      | "sync_sequence_violation"
+      | "sync_authority_changed",
   ) {
     super(code);
   }
@@ -83,16 +86,23 @@ export function planSyncErrorEnvelope(
     type: "error",
     code,
     message: syncErrorMessage(code),
-    // Only the socket state was lost. The client must start a new hello
+    // Start a new hello for lost session state or interrupted server work
     // and generate new frames from its durable document. A changed receipt,
     // actor or rejected operation still requires separate recovery.
-    retryable: code === "sync_session_missing" || code === "sync_sequence_violation",
+    retryable:
+      code === "sync_session_missing" ||
+      code === "sync_sequence_violation" ||
+      code === "sync_temporarily_unavailable" ||
+      code === "sync_authority_changed",
     ...(details ? { details } : {}),
   };
 }
 
 function syncErrorMessage(code: string): string {
   switch (code) {
+    case "sync_temporarily_unavailable":
+    case "sync_authority_changed":
+      return "The server could not confirm this sync. Reconnect to check saved changes.";
     case "invalid_plan_operation":
       return "One or more saved changes could not be verified. They remain available on this device for export or recovery.";
     case "invalid_plan_document":

@@ -15,7 +15,24 @@ import { processExpiredCirclemsOAuth } from "./lib/server/circlems-oauth-flow";
 import { processPendingCircleTagOverlayCleanup } from "./lib/server/tag-overlay-cleanup";
 import { processPendingCrawlerSnapshotCleanup } from "./lib/server/crawler-snapshots";
 import { createHomepageApp } from "./api/app";
-export { PlanSyncObject } from "./lib/server/plan-sync-object";
+import * as Sentry from "@sentry/cloudflare";
+import { PlanSyncObject as PlanSync } from "./lib/server/plan-sync-object";
+import {
+  serverSentryDSN,
+  scrubPlanSyncEvent,
+} from "./lib/server/plan-sync-diagnostics";
+
+// WebSocket handlers run outside the Hono request scope.
+export const PlanSyncObject = Sentry.instrumentDurableObjectWithSentry(
+  (_env: Cloudflare.Env) => ({
+    dsn: serverSentryDSN,
+    enabled: import.meta.env.PROD,
+    sendDefaultPii: false,
+    maxBreadcrumbs: 0,
+    beforeSend: scrubPlanSyncEvent,
+  }),
+  PlanSync,
+);
 
 const app = createHomepageApp(astro.fetch);
 

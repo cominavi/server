@@ -1487,8 +1487,13 @@ function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
-test("only session loss and sequence gaps ask clients to negotiate a fresh socket", () => {
-  for (const code of ["sync_session_missing", "sync_sequence_violation"]) {
+test("session loss and transient server failures ask clients to negotiate a fresh socket", () => {
+  for (const code of [
+    "sync_session_missing",
+    "sync_sequence_violation",
+    "sync_temporarily_unavailable",
+    "sync_authority_changed",
+  ]) {
     assert.equal(planSyncErrorEnvelope(code).retryable, true, code);
   }
   for (const code of [
