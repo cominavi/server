@@ -24,6 +24,100 @@ const userC = "33333333333333333333333333333333";
 const circleOperationID = "33333333-3333-4333-8333-333333333333";
 const memoOperationID = "44444444-4444-4444-8444-444444444444";
 
+// Captured from iOS SharedPlanFoundationTests.testBoardUndoAgainstServerBootstrap.
+// The local actor bought one copy, the peer saw it and added their own want,
+// then the local actor tapped Undo. The remaining writes exercise every other
+// undo entry in SharedPlanWritePlanner, including reactivation and null marks.
+function swiftUndoChanges() {
+  const saved = Automerge.load<PlanDocument>(
+    new Uint8Array(readFileSync("tests/fixtures/ios-undo.am")),
+  );
+  return Automerge.getChanges(loadBootstrap(), saved);
+}
+
+test("Swift undo after a peer edit proves each change separately and as a batch", async () => {
+  const changes = swiftUndoChanges();
+  const [mine] = Automerge.applyChanges(loadBootstrap(), changes.slice(0, 4));
+  const [before] = Automerge.applyChanges(
+    Automerge.clone(mine),
+    changes.slice(4, 6),
+  );
+  const undo = changes.slice(6);
+  assert.deepEqual(
+    Automerge.decodeChange(undo[0]!).deps.sort(),
+    [...Automerge.getHeads(mine), ...Automerge.getHeads(before)].sort(),
+  );
+  const [candidate] = Automerge.applyChanges(Automerge.clone(before), undo);
+  const batch = await validatePlanMutation(
+    before,
+    candidate,
+    contextWithPeer(),
+  );
+  assert.equal(batch.operations.length, undo.length);
+  assert.deepEqual(
+    batch.operations.slice(0, 2).map((op) => op.operationType),
+    [
+      "shared_plan.need.fulfilled_quantity.v1",
+      "shared_plan.need.buyer_allocation.v1",
+    ],
+  );
+  let current = before;
+  for (const bytes of undo) {
+    const [next] = Automerge.applyChanges(Automerge.clone(current), [bytes]);
+    const result = await validatePlanMutation(current, next, contextWithPeer());
+    assert.equal(result.operations.length, 1);
+    current = result.document;
+  }
+  assert.deepEqual(
+    Automerge.getHeads(current),
+    Automerge.getHeads(batch.document),
+  );
+  const needs = Object.values(current.circles["9001"]!.needs);
+  const own = needs.find(
+    (need) =>
+      need.requesterUserID === userID && need.presence.state === "active",
+  )!;
+  assert.equal(own.fulfilledQuantity, 0);
+  assert.equal(own.buyerAllocations[userID], 0);
+  assert.equal(own.itemName, "新刊セット");
+  assert.equal(own.unitPrice, null);
+  assert.equal(own.wantedQuantity, 1);
+  assert.equal(
+    needs.find((need) => need.requesterUserID === userB)?.buyerAllocations[
+      userB
+    ],
+    1,
+  );
+});
+
+test("a redundant actor dependency still requires an exact undo patch", async () => {
+  const changes = swiftUndoChanges();
+  const [before] = Automerge.applyChanges(loadBootstrap(), changes.slice(0, 6));
+  const undo = Automerge.decodeChange(changes[6]!);
+  assert.equal(undo.deps.length, 2);
+  // Leave the operation ledger intact but change the actual register write.
+  const write = undo.ops.find(
+    (op) => op.key === "fulfilledQuantity" && op.action === "set",
+  )!;
+  assert.equal(write.value, 0);
+  write.value = 2;
+  const [candidate] = Automerge.applyChanges(Automerge.clone(before), [
+    Automerge.encodeChange(undo),
+  ]);
+  await assert.rejects(
+    validatePlanMutation(before, candidate, contextWithPeer()),
+    {
+      code: "invalid_plan_operation",
+      details: {
+        reason: "exact_change_proof",
+        supportCode: "SP-OP-302",
+        recovery: "export_and_rebuild_local_copy",
+        localChangesPreserved: true,
+      },
+    },
+  );
+});
+
 test("one typed operation reconstructs one exact Automerge change", async () => {
   const bootstrap = loadBootstrap();
   const circle = change(bootstrap, circleOperationID, {
