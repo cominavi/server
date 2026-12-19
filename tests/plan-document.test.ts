@@ -90,6 +90,29 @@ test("Swift undo after a peer edit proves each change separately and as a batch"
   );
 });
 
+test("a returning editor cannot insert arbitrary ancestral dependencies", async () => {
+  const changes = swiftUndoChanges();
+  const [before] = Automerge.applyChanges(loadBootstrap(), changes.slice(0, 6));
+  const undo = Automerge.decodeChange(changes[6]!);
+  // An older peer change is neither a head nor the sender's predecessor.
+  undo.deps.push(Automerge.decodeChange(changes[4]!).hash);
+  const [candidate] = Automerge.applyChanges(Automerge.clone(before), [
+    Automerge.encodeChange(undo),
+  ]);
+  await assert.rejects(
+    validatePlanMutation(before, candidate, contextWithPeer()),
+    {
+      code: "invalid_plan_operation",
+      details: {
+        reason: "exact_change_proof",
+        supportCode: "SP-OP-302",
+        recovery: "export_and_rebuild_local_copy",
+        localChangesPreserved: true,
+      },
+    },
+  );
+});
+
 test("a redundant actor dependency still requires an exact undo patch", async () => {
   const changes = swiftUndoChanges();
   const [before] = Automerge.applyChanges(loadBootstrap(), changes.slice(0, 6));
