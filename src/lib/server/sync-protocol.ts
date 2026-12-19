@@ -75,7 +75,7 @@ export function planSyncErrorEnvelope(
   type: "error";
   code: string;
   message: string;
-  retryable: false;
+  retryable: boolean;
   details?: Readonly<Record<string, unknown>>;
 } {
   return {
@@ -83,7 +83,10 @@ export function planSyncErrorEnvelope(
     type: "error",
     code,
     message: syncErrorMessage(code),
-    retryable: false,
+    // Only the socket state was lost. The client must start a new hello
+    // and generate new frames from its durable document. A changed receipt,
+    // actor or rejected operation still requires separate recovery.
+    retryable: code === "sync_session_missing" || code === "sync_sequence_violation",
     ...(details ? { details } : {}),
   };
 }
