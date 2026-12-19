@@ -1486,3 +1486,24 @@ function sortedHeads(document: Automerge.Doc<unknown>): string[] {
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
+
+test("only session loss and sequence gaps ask clients to negotiate a fresh socket", () => {
+  for (const code of ["sync_session_missing", "sync_sequence_violation"]) {
+    assert.equal(planSyncErrorEnvelope(code).retryable, true, code);
+  }
+  for (const code of [
+    "invalid_sync_frame",
+    "sync_identity_changed",
+    "frame_receipt_violation",
+    "invalid_plan_operation",
+    "invalid_plan_document",
+    "membership_revoked",
+    "unregistered_plan_actor",
+    "plan_sync_backlog_limit",
+    "plan_compaction_required",
+    "sync_payload_too_large",
+    "unknown_error",
+  ]) {
+    assert.equal(planSyncErrorEnvelope(code).retryable, false, code);
+  }
+});
