@@ -7,9 +7,10 @@ import HomePage from "../src/components/pages/HomePage";
 import PrivacyPage from "../src/components/pages/PrivacyPage";
 
 test("the homepage body is server-rendered from TSX with all seven features", () => {
+  const appStoreURL = "https://apps.apple.com/jp/app/id6795657806";
   const testFlightURL = "https://testflight.apple.com/join/HrDC1xuC";
   const markup = renderToStaticMarkup(
-    createElement(HomePage, { testFlightURL }),
+    createElement(HomePage, { appStoreURL, testFlightURL }),
   );
   assert.match(markup, /<main class="home">/);
   assert.equal(markup.match(/class="feature-item"/g)?.length, 7);
@@ -28,8 +29,12 @@ test("the homepage body is server-rendered from TSX with all seven features", ()
     markup,
     /href="https:\/\/testflight\.apple\.com\/join\/HrDC1xuC"/,
   );
-  assert.match(markup, /TestFlight で試す/);
-  assert.match(markup, /開発中のベータ版です/);
+  assert.match(markup, /ベータ版を TestFlight で試す/);
+  assert.match(
+    markup,
+    /href="https:\/\/apps\.apple\.com\/jp\/app\/id6795657806"/,
+  );
+  assert.match(markup, /App Store で入手/);
   assert.match(markup, /プライバシー \/ Privacy/);
 });
 
@@ -49,7 +54,7 @@ test("Astro pages are thin zero-hydration wrappers around TSX", async () => {
   ]);
   assert.match(
     home,
-    /<HomePage testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\} \/>/,
+    /<HomePage\s+appStoreURL=\{env\.COMINAVI_APP_STORE_URL\}\s+testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\}\s+\/>/,
   );
   assert.match(privacy, /<PrivacyPage \/>/);
   assert.doesNotMatch(`${home}\n${privacy}`, /client:/);

@@ -340,7 +340,7 @@ test("join capabilities are crawlable but never cached, referred, or indexed", (
   assert.doesNotMatch(source, /「\{invitation\.planName\}」/);
 });
 
-test("join page sends beta testers to the current TestFlight build", () => {
+test("join page sends visitors to the App Store", () => {
   const pageSource = readFileSync("src/pages/join/[token].astro", "utf8");
   const homeSource = readFileSync("src/pages/index.astro", "utf8");
   const homeComponentSource = readFileSync(
@@ -348,18 +348,21 @@ test("join page sends beta testers to the current TestFlight build", () => {
     "utf8",
   );
   const wranglerSource = readFileSync("wrangler.jsonc", "utf8");
-  // The homepage wiring and rendered TestFlight link are asserted in
-  // page-authoring.test.ts; this test covers the join page and wrangler.
-  assert.match(pageSource, /env\.COMINAVI_TESTFLIGHT_URL/);
-  assert.match(pageSource, /TestFlight で試す/);
-  assert.match(pageSource, /TestFlight を開く/);
-  assert.doesNotMatch(
-    `${homeSource}\n${homeComponentSource}\n${pageSource}`,
-    /App Store/,
-  );
+  // The homepage wiring and rendered App Store and TestFlight links are
+  // asserted in page-authoring.test.ts; this test covers the join page and
+  // wrangler.
+  assert.match(pageSource, /env\.COMINAVI_APP_STORE_URL/);
+  assert.equal(pageSource.match(/App Store で入手/g)?.length, 2);
+  assert.doesNotMatch(pageSource, /TestFlight/);
+  assert.match(homeSource, /env\.COMINAVI_APP_STORE_URL/);
+  assert.match(homeComponentSource, /App Store で入手/);
   assert.match(
     wranglerSource,
     /"COMINAVI_TESTFLIGHT_URL": "https:\/\/testflight\.apple\.com\/join\/HrDC1xuC"/,
+  );
+  assert.match(
+    wranglerSource,
+    /"COMINAVI_APP_STORE_URL": "https:\/\/apps\.apple\.com\/jp\/app\/id6795657806"/,
   );
 });
 

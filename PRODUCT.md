@@ -42,9 +42,10 @@ optional compatibility destination.
 
 ## Capabilities and Constraints
 
-- The homepage describes an iPhone and iPad app that is still in development.
+- The homepage describes an iPhone and iPad app that is on the App Store, with
+  a TestFlight beta.
 - Public invitation routes must remain useful without the app and show plan and
-  Comiket context, privacy expectations, a TestFlight action, and an explicit
+  Comiket context, privacy expectations, an App Store action, and an explicit
   `cominavi://join/<token>` fallback.
 - Invitation links are reusable capabilities and never imply one fixed
   recipient before authentication.
