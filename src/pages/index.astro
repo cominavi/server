@@ -6,7 +6,10 @@ import Layout from "../layouts/Layout.astro";
 ---
 
 <Layout>
-  <HomePage testFlightURL={env.COMINAVI_TESTFLIGHT_URL} />
+  <HomePage
+    appStoreURL={env.COMINAVI_APP_STORE_URL}
+    testFlightURL={env.COMINAVI_TESTFLIGHT_URL}
+  />
 </Layout>
 
 <script>

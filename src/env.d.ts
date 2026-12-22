@@ -25,6 +25,7 @@ interface CominaviWorkerEnv {
   COMINAVI_PROVIDER_CREDENTIAL_KEY_V1: string;
   COMINAVI_CATALOG_PUBLISH_SECRET: string;
   COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET: string;
+  COMINAVI_APP_STORE_URL: string;
   COMINAVI_TESTFLIGHT_URL: string;
   COMINAVI_SHARED_PLAN_MUTATIONS_ENABLED: string;
   /** "true" rejects Shared Plan sync replicas that present no membership

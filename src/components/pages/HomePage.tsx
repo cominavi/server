@@ -21,6 +21,7 @@ type Feature = {
 };
 
 type HomePageProps = {
+  appStoreURL: string;
   testFlightURL: string;
 };
 
@@ -133,7 +134,10 @@ function Phrase({ children }: { children: string[] }) {
   );
 }
 
-export default function HomePage({ testFlightURL }: HomePageProps) {
+export default function HomePage({
+  appStoreURL,
+  testFlightURL,
+}: HomePageProps) {
   return (
     <main className="home">
       <section className="home-hero" id="top">
@@ -185,17 +189,20 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
             <div className="home-hero__actions">
               <a
                 className="home-primary-action"
-                href={testFlightURL}
-                aria-label="TestFlight で ComiNavi を試す（外部サイト）"
+                href={appStoreURL}
+                aria-label="App Store で入手（外部サイト）"
               >
                 <span className="home-primary-action__copy">
                   <span>iPhone / iPad</span>
-                  <strong>TestFlight で試す</strong>
+                  <strong>App Store で入手</strong>
                 </span>
                 <Icon name="external-link" />
               </a>
               <div className="home-hero__action-meta">
-                <p>開発中のベータ版です</p>
+                <a href={testFlightURL}>
+                  <span>ベータ版を TestFlight で試す</span>
+                  <Icon name="external-link" />
+                </a>
                 <a href="#features">
                   <span>できることを見る</span>
                   <Icon name="arrow-right" />
@@ -384,7 +391,7 @@ export default function HomePage({ testFlightURL }: HomePageProps) {
           <a href="/privacy">プライバシー / Privacy</a>
           <a href="https://github.com/ProjectAnni/cominavi">GitHub</a>
         </nav>
-        <p>現在開発中です。掲載内容は予告なく変わる場合があります。</p>
+        <p>掲載内容は予告なく変わる場合があります。</p>
       </footer>
     </main>
   );
