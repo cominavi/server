@@ -1,4 +1,5 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import { onError } from "@orpc/server";
 import * as Sentry from "@sentry/hono/cloudflare";
 import {
   planSyncHTTP,
@@ -13,6 +14,8 @@ import { generateOpenAPIDocument } from "./openapi";
 import { apiRouter } from "./router";
 import { canonicalErrorResponseBody } from "./core";
 import { apiErrorResponse } from "../lib/server/api-response";
+import { reportUnhandledAPIError } from "../lib/server/api-error-report";
+import { serveHealth } from "../lib/server/health";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
 import {
@@ -52,6 +55,9 @@ export type AstroFetch = (
 
 const openAPIHandler = new OpenAPIHandler(apiRouter, {
   customErrorResponseBodyEncoder: canonicalErrorResponseBody,
+  // oRPC turns every thrown error into a response. Without this, a defect in
+  // a procedure is a bare 500 that no log and no Sentry issue explains.
+  interceptors: [onError(reportUnhandledAPIError)],
 });
 
 const realtimeUpdatesPathPattern =
@@ -146,6 +152,9 @@ export function ignoresSentryRequestBody(url: string): boolean {
 export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
   return {
     dsn: serverSentryDSN,
+    // Only a deployed build reports. The test suite and `astro dev` construct
+    // this app too, and their requests must not count as production traffic.
+    enabled: import.meta.env?.PROD === true,
     tracesSampleRate: 1.0,
     enableLogs: true,
     dataCollection: {
@@ -251,6 +260,12 @@ export function createHomepageApp(astroFetch: AstroFetch) {
         return apiErrorResponse(error);
       }
     },
+  );
+
+  // Public and uncached, for uptime monitors and the event watcher. See
+  // lib/server/health.ts for what it reports and when it answers 503.
+  app.on(["GET", "HEAD"], "/api/v2/health", (context) =>
+    serveHealth(context.req.raw, context.env),
   );
 
   // Served outside the oRPC handler so the precomputed bytes keep their ETag
