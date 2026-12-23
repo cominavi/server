@@ -2917,6 +2917,7 @@ export const notificationDeliveries = sqliteTable(
       table.availableAt,
       table.id,
     ),
+    index("notification_deliveries_device").on(table.deviceID),
     unique().on(table.updateEventID, table.deviceID),
     check(
       "notification_deliveries_check_1",
