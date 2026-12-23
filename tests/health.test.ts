@@ -177,11 +177,15 @@ test("health is down without a published catalog, without its artifact, or witho
 
   const published = migratedDatabase();
   publishCatalog(published);
-  for (const objects of [{}, { [objectKey]: artifactBytes - 1 }]) {
-    const missing = await loadHealthReport(
-      environment(published, new HeadBucket(objects)),
-      now,
-    );
+  // The same conditions as the download route: an object that the route
+  // would refuse must not count as present.
+  for (const bucket of [
+    new HeadBucket({}),
+    new HeadBucket({ [objectKey]: artifactBytes - 1 }),
+    new HeadBucket({ [objectKey]: artifactBytes }, { sha256: "0".repeat(64) }),
+    new HeadBucket({ [objectKey]: artifactBytes }, { visibility: "public" }),
+  ]) {
+    const missing = await loadHealthReport(environment(published, bucket), now);
     assert.equal(missing.status, "down");
     assert.equal(missing.catalog.latest?.artifact, "missing");
   }
@@ -312,11 +316,26 @@ class HeadBucket {
   readonly heads: string[] = [];
   readonly binding: R2Bucket;
 
-  constructor(objects: Readonly<Record<string, number>>) {
+  constructor(
+    objects: Readonly<Record<string, number>>,
+    metadata: Readonly<Record<string, string>> = {},
+  ) {
     this.binding = {
       head: async (key: string) => {
         this.heads.push(key);
-        return key in objects ? { size: objects[key] } : null;
+        return key in objects
+          ? {
+              size: objects[key],
+              httpMetadata: {
+                contentType: "application/vnd.cominavi.catalog-v1+sqlite",
+              },
+              customMetadata: {
+                sha256,
+                visibility: "authenticated_download",
+                ...metadata,
+              },
+            }
+          : null;
       },
       get: async () => {
         throw new Error("the health probe must not download the catalog");

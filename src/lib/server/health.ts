@@ -10,6 +10,7 @@ import {
   sharedPlanNotificationDeliveries,
   users,
 } from "../db/schema";
+import { isDownloadableArtifactObject } from "./catalog-download";
 import { listPublishedCatalogs, loadPublishedArtifact } from "./catalogs";
 import { describeError } from "./error-description";
 
@@ -209,7 +210,7 @@ async function latestArtifactState(
     const object = await env.COMINAVI_CATALOG_DOWNLOADS.head(
       artifact.object_key,
     );
-    return object !== null && object.size === artifact.byte_count
+    return isDownloadableArtifactObject(object, artifact)
       ? "present"
       : "missing";
   } catch (error) {

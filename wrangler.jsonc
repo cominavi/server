@@ -19,9 +19,11 @@
     "enabled": true,
     "cross_version_cache": false,
   },
-  // Workers Logs: one invocation log per fetch, cron, queue and Durable Object
-  // invocation, plus the structured console lines (`event: ...`). Cloudflare
-  // redacts auth-like headers and ID-like URL parts. Traces stay in Sentry.
+  // Workers Logs keeps the structured console lines (`event: ...`) and
+  // uncaught exceptions. Invocation logs stay off: they store each request
+  // URL and its headers, and Cloudflare's redaction does not cover invitation
+  // tokens in a path, OAuth values in a query string, or the crawler
+  // signature header. Traces stay in Sentry.
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -29,7 +31,7 @@
       "enabled": true,
       "head_sampling_rate": 1,
       "persist": true,
-      "invocation_logs": true,
+      "invocation_logs": false,
     },
     "traces": {
       "enabled": false,
