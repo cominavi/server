@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-24T05:15:00+09:00",
+  "publishedAt": "2026-12-24T05:53:00+09:00",
   "informationAsOf": "2026-12-23",
   "days": [
     {
@@ -113,7 +113,7 @@
   ],
   "pending": [
     {
-      "what": "Late notices before the event: changes to entrances, waiting lines and routes. Published by 2026-12-23: the security notice of 2026-12-23 (baggage checks at entry where needed), which moves no entrance, waiting line or route. C108 posted a change summary 4 days before day 1",
+      "what": "Late notices before the event: changes to entrances, waiting lines and routes. None by 2026-12-23: the security notice of that day (baggage checks of general attendees where needed) names no entrance, waiting line or route. C108 posted a change summary 4 days before day 1",
       "expectedBy": "2026-12-28"
     },
     {
@@ -424,11 +424,11 @@
         "class": "entrance",
         "levels": [1],
         "name": {
-          "ja": "東地区受付（東入場口）",
-          "en": "East Entry",
-          "ko": "동 지구 입장 접수(동 입장구)",
-          "zh-Hans": "东区入场处（东入口）",
-          "zh-Hant": "東區入場處（東入口）"
+          "ja": "東地区受付（東入場口・再入場不可）",
+          "en": "East Entry (no re-entry here)",
+          "ko": "동 지구 입장 접수(동 입장구, 재입장 불가)",
+          "zh-Hans": "东区入场处（东入口，不可再入场）",
+          "zh-Hant": "東區入場處（東入口，不可再入場）"
         },
         "tickets": ["early-east", "am"],
         "days": [1, 2, 3],
@@ -437,7 +437,7 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Ticket-check icon 'East Entry 東進場處' at the north end of the East parking; notes p19: 東地区行き（アーリー・午前のみ）※12:00以降は西南地区から入場"
+          "note": "Ticket-check icon 'East Entry 東進場處' at the north end of the East parking; notes p19: 東地区行き（アーリー・午前のみ）※12:00以降は西南地区から入場; re-entry: C109Food.html (2026-12-21) and info-p/ (2026-12-12): 東地区から再入場はできません"
         },
         "checkedOn": "2026-12-24"
       }
