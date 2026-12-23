@@ -52,32 +52,106 @@ interface DownloadState {
   complete: boolean;
 }
 
+/** The release code of a download-only run. The service puts the job back. */
+export const catalogRefreshDownloadOnly = "download_only";
+
+// One command retires the jobs that can never succeed and then takes the
+// next one. The bound stops a run if the service keeps offering dead jobs.
+const maximumJobsPerRun = 5;
+
+export type CatalogRefreshRunEvent =
+  | { processed: false }
+  | { processed: true; versionID: string | undefined; replayed?: true }
+  | {
+      // The files of this job belong to another Comiket. The job is failed.
+      processed: false;
+      retired: typeof catalogSourceComiketMismatch;
+      jobID: string;
+      comiketNo: number;
+      message: string;
+    }
+  | {
+      // Circle.ms changed the files before the download. The service failed
+      // the job and did not name it; discovery queues the new files.
+      processed: false;
+      retired: "source_changed_before_download";
+    }
+  | {
+      processed: false;
+      downloaded: true;
+      jobID: string;
+      comiketNo: number;
+      sourceMD5Hint: string;
+      sourceUpdatedAt: string | null;
+      mainPath: string;
+      imagePath: string;
+    };
+
+export interface CatalogRefreshRunOptions {
+  /**
+   * Download and verify the files of the next job, publish nothing, and put
+   * the job back in the queue. The files stay in the work root, so a later
+   * run of the same job does not download them again.
+   */
+  downloadOnly?: boolean;
+  /** Receives each result. The default writes one JSON line to stdout. */
+  report?: (event: CatalogRefreshRunEvent) => void;
+}
+
 export async function runCatalogRefresh(
   baseURL: string,
   workRoot: string,
-  recoveryDepth = 0,
+  options: CatalogRefreshRunOptions = {},
 ): Promise<void> {
   validatePublisherBaseURL(baseURL);
   mkdirSync(workRoot, { recursive: true, mode: 0o700 });
+  const report =
+    options.report ??
+    ((event: CatalogRefreshRunEvent) => {
+      process.stdout.write(`${JSON.stringify(event)}\n`);
+    });
   const lock = await acquireCatalogRefreshRunLock(workRoot);
   try {
-    await runCatalogRefreshLocked(baseURL, workRoot, recoveryDepth);
+    for (let taken = 0; taken < maximumJobsPerRun; taken += 1) {
+      const outcome = await runCatalogRefreshLocked(
+        baseURL,
+        workRoot,
+        0,
+        options.downloadOnly === true,
+        report,
+      );
+      if (outcome === "finished") return;
+    }
+    throw new Error(
+      `The service offered ${maximumJobsPerRun} jobs that cannot succeed. Nothing was published; look at catalog_refresh_jobs before the next run.`,
+    );
   } finally {
     await lock.release();
   }
 }
 
+// "retired" means that this job is over for good and the next one can start.
 async function runCatalogRefreshLocked(
   baseURL: string,
   workRoot: string,
   recoveryDepth: number,
-): Promise<void> {
+  downloadOnly: boolean,
+  report: (event: CatalogRefreshRunEvent) => void,
+): Promise<"finished" | "retired"> {
   const secret = process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET ?? "";
   if (secret.length < 32) {
     throw new Error(
       "COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET must be configured.",
     );
   }
+  const recover = () =>
+    runCatalogRefreshLocked(
+      baseURL,
+      workRoot,
+      recoveryDepth + 1,
+      downloadOnly,
+      report,
+    );
   const activePath = join(workRoot, "active-refresh.json");
   let active = loadActiveState(activePath) ?? {
     leaseID: randomUUID(),
@@ -91,15 +165,13 @@ async function runCatalogRefreshLocked(
     } catch (error) {
       if (recoveryDepth < 1 && isAuthorityLost(error)) {
         rmSync(activePath, { force: true });
-        return runCatalogRefreshLocked(baseURL, workRoot, recoveryDepth + 1);
+        return recover();
       }
       throw error;
     }
     cleanupFinishedWork(workRoot, active, activePath);
-    process.stdout.write(
-      `${JSON.stringify({ processed: true, versionID: active.versionID, replayed: true })}\n`,
-    );
-    return;
+    report({ processed: true, versionID: active.versionID, replayed: true });
+    return "finished";
   }
   if (active.phase === "releasing") {
     try {
@@ -107,7 +179,7 @@ async function runCatalogRefreshLocked(
     } catch (error) {
       if (recoveryDepth < 1 && isAuthorityLost(error)) {
         rmSync(activePath, { force: true });
-        return runCatalogRefreshLocked(baseURL, workRoot, recoveryDepth + 1);
+        return recover();
       }
       throw error;
     }
@@ -127,14 +199,21 @@ async function runCatalogRefreshLocked(
   } catch (error) {
     if (recoveryDepth < 1 && isAuthorityLost(error)) {
       rmSync(activePath, { force: true });
-      return runCatalogRefreshLocked(baseURL, workRoot, recoveryDepth + 1);
+      return recover();
+    }
+    if (isSourceChangedBeforeDownload(error)) {
+      // The service failed the job before it answered, so the files that an
+      // earlier run of this lease left behind have no later use.
+      cleanupFinishedWork(workRoot, active, activePath);
+      report({ processed: false, retired: "source_changed_before_download" });
+      return "retired";
     }
     throw error;
   }
   if (!leased.job) {
     rmSync(activePath, { force: true });
-    process.stdout.write(`${JSON.stringify({ processed: false })}\n`);
-    return;
+    report({ processed: false });
+    return "finished";
   }
   const job = leased.job;
   if (!canonicalUUID.test(job.id)) throw new Error("Invalid refresh job ID.");
@@ -145,6 +224,8 @@ async function runCatalogRefreshLocked(
   saveJSON(activePath, active);
   const directory = join(workRoot, job.id);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const mainPath = join(directory, "source-main.sqlite");
+  const imagePath = join(directory, "source-image.sqlite");
 
   try {
     const currentJob = async (): Promise<RefreshJob> => {
@@ -176,61 +257,97 @@ async function runCatalogRefreshLocked(
       imageArchive,
     );
     await verifyArchiveMD5Pair(mainArchive, imageArchive, job.sourceMD5Hint);
-    const mainPath = join(directory, "source-main.sqlite");
-    const imagePath = join(directory, "source-image.sqlite");
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
     await decompressGzipArchive(mainArchive, mainPath);
     assertSourceComiket(mainPath, job.comiketNo);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
     await decompressGzipArchive(imageArchive, imagePath);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
-    const versionID = await publishCatalog({
-      baseURL,
-      claimID: job.id,
-      leaseID: active.leaseID,
-      mainPath,
-      imagePath,
-      outputPath: join(directory, "derived.sqlite"),
-      statePath: join(directory, "publication-state.json"),
-      sourceMD5Hint: job.sourceMD5Hint,
-      sourceMD5AlreadyVerified: true,
-      renewLease: () =>
-        renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint),
-      ...(job.sourceUpdatedAt
-        ? {
-            sourceUpdatedAt: new Date(
-              job.sourceUpdatedAt * 1_000,
-            ).toISOString(),
-          }
-        : {}),
-    });
-    active = { ...active, phase: "completing", versionID };
-    saveJSON(activePath, active);
-    await completeRefresh(baseURL, secret, active);
-    cleanupFinishedWork(workRoot, active, activePath);
-    process.stdout.write(`${JSON.stringify({ processed: true, versionID })}\n`);
+    if (!downloadOnly) {
+      const versionID = await publishCatalog({
+        baseURL,
+        claimID: job.id,
+        leaseID: active.leaseID,
+        mainPath,
+        imagePath,
+        outputPath: join(directory, "derived.sqlite"),
+        statePath: join(directory, "publication-state.json"),
+        sourceMD5Hint: job.sourceMD5Hint,
+        sourceMD5AlreadyVerified: true,
+        renewLease: () =>
+          renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint),
+        ...(job.sourceUpdatedAt
+          ? {
+              sourceUpdatedAt: new Date(
+                job.sourceUpdatedAt * 1_000,
+              ).toISOString(),
+            }
+          : {}),
+      });
+      active = { ...active, phase: "completing", versionID };
+      saveJSON(activePath, active);
+      await completeRefresh(baseURL, secret, active);
+      cleanupFinishedWork(workRoot, active, activePath);
+      report({ processed: true, versionID });
+      return "finished";
+    }
   } catch (error) {
+    const mismatch = error instanceof SourceComiketMismatchError ? error : null;
     active = {
       ...active,
       phase: "releasing",
-      errorCode:
-        error instanceof SourceComiketMismatchError
-          ? catalogSourceComiketMismatch
-          : "trusted_runner_failed",
+      errorCode: mismatch
+        ? catalogSourceComiketMismatch
+        : "trusted_runner_failed",
     };
     saveJSON(activePath, active);
     // Until the service acknowledges the release and the files are gone, the
     // saved state stays, and the next run repeats both. Neither failure may
     // hide the original error.
-    await releaseRefresh(baseURL, secret, active)
+    const retired = await releaseRefresh(baseURL, secret, active)
       .then(() => {
-        if (active.errorCode === catalogSourceComiketMismatch) {
-          cleanupFinishedWork(workRoot, active, activePath);
-        }
+        if (!mismatch) return false;
+        cleanupFinishedWork(workRoot, active, activePath);
+        return true;
       })
-      .catch(() => undefined);
-    throw error;
+      .catch(() => false);
+    if (!mismatch || !retired) throw error;
+    // The job is failed and its files are gone. It must not hold up the job
+    // of another Comiket that waits behind it (cominavi/cominavi#97).
+    process.stderr.write(`${mismatch.message}\n`);
+    report({
+      processed: false,
+      retired: catalogSourceComiketMismatch,
+      jobID: job.id,
+      comiketNo: job.comiketNo,
+      message: mismatch.message,
+    });
+    return "retired";
   }
+
+  // Download only. A release that the service does not acknowledge leaves
+  // the "releasing" state, and the next run repeats it before it takes a job.
+  active = {
+    ...active,
+    phase: "releasing",
+    errorCode: catalogRefreshDownloadOnly,
+  };
+  saveJSON(activePath, active);
+  await releaseRefresh(baseURL, secret, active);
+  rmSync(activePath, { force: true });
+  report({
+    processed: false,
+    downloaded: true,
+    jobID: job.id,
+    comiketNo: job.comiketNo,
+    sourceMD5Hint: job.sourceMD5Hint,
+    sourceUpdatedAt: job.sourceUpdatedAt
+      ? new Date(job.sourceUpdatedAt * 1_000).toISOString()
+      : null,
+    mainPath,
+    imagePath,
+  });
+  return "finished";
 }
 
 class SourceComiketMismatchError extends Error {}
@@ -674,6 +791,16 @@ class CatalogRefreshHTTPError extends Error {
   }
 }
 
+// The service answers a lease with this code after it failed the job: the
+// provider's MD5 pair is no longer the pair of the job.
+function isSourceChangedBeforeDownload(error: unknown): boolean {
+  return (
+    error instanceof CatalogRefreshHTTPError &&
+    error.status === 409 &&
+    error.code === "catalog_refresh_source_changed"
+  );
+}
+
 function isAuthorityLost(error: unknown): boolean {
   return (
     error instanceof CatalogRefreshHTTPError &&
@@ -804,12 +931,23 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const baseURL = process.argv[2];
-  const workRoot = process.argv[3];
-  if (!baseURL || !workRoot) {
+  // Some package-manager versions pass a bare "--" on to the script.
+  const arguments_ = process.argv.slice(2).filter((value) => value !== "--");
+  const flags = arguments_.filter((value) => value.startsWith("--"));
+  const [baseURL, workRoot, ...rest] = arguments_.filter(
+    (value) => !value.startsWith("--"),
+  );
+  if (
+    !baseURL ||
+    !workRoot ||
+    rest.length > 0 ||
+    flags.some((flag) => flag !== "--download-only")
+  ) {
     throw new Error(
-      "Usage: catalog:refresh <backend-base-url> <durable-work-root>",
+      "Usage: catalog:refresh <backend-base-url> <durable-work-root> [--download-only]",
     );
   }
-  await runCatalogRefresh(baseURL, workRoot);
+  await runCatalogRefresh(baseURL, workRoot, {
+    downloadOnly: flags.includes("--download-only"),
+  });
 }

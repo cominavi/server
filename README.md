@@ -288,8 +288,20 @@ publication. Scheduled refresh uses
 scheduled signer secret. The work root must be durable and exclusive to the
 runner; it retains resumable download and multipart state until the backend
 confirms atomic publication. If the downloaded database is for another Comiket
-than the job, the runner stops before any upload and the job fails without a
-retry. Never point either tool at a non-loopback HTTP
+than the job, the runner stops that job before any upload and the job fails
+without a retry. The same run then takes the next job, so a job of the wrong
+Comiket does not hold up the others; the run also goes on after a job whose
+provider files changed before the download. Each result is one JSON line on
+stdout, and a job that the run retired has a `retired` field.
+
+Add `--download-only` to look at a refresh before it is published. The run
+downloads and verifies the files of the next job, sends no publication or
+upload request, and releases the job with the code `download_only`, which
+puts it back in the queue. It prints the paths of the two SQLite files. A
+later run without the flag takes the same job and does not download the files
+again. Each run counts as one of the five attempts of a job.
+
+Never point either tool at a non-loopback HTTP
 origin, and never place raw provider databases in a public R2 prefix.
 
 The Astro Cloudflare adapter automatically provisions its `SESSION` KV namespace during deployment.

@@ -30,6 +30,7 @@ import {
   renewRefresh,
   runCatalogRefresh,
   verifyArchiveMD5Pair,
+  type CatalogRefreshRunEvent,
 } from "../tools/run-catalog-refresh";
 
 test("publisher commands require HTTPS and never send authority to arbitrary HTTP", () => {
@@ -274,10 +275,15 @@ test("lease renewal persists and exactly retries one command after response loss
   }
 });
 
-test("a database of another Comiket stops the run before any publication request", async () => {
+test("a database of another Comiket stops the job before any publication request", async () => {
   const run = await runRefreshWithSourceComiket({ job: 108, database: 109 });
+  assert.equal(run.error, null);
+  const retired = run.events.find((event) => "retired" in event);
+  assert.ok(retired && "message" in retired);
+  assert.equal(retired.jobID, mismatchJobID);
+  assert.equal(retired.comiketNo, 108);
   assert.match(
-    String(run.error),
+    retired.message,
     /Comiket 108.*contains Comiket 109.*Nothing was uploaded/,
   );
   assert.deepEqual(
@@ -291,12 +297,40 @@ test("a database of another Comiket stops the run before any publication request
   assert.deepEqual(run.jobDirectoriesAfterRun, [otherJobID]);
 });
 
+test("the job behind a job of another Comiket starts in the same run", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 108,
+    database: 109,
+    nextJob: 109,
+  });
+  // The fixture holds only ComiketInfoWC, so the importer refuses the second
+  // job. That refusal proves that the second job passed the Comiket check.
+  assert.match(String(run.error), /main catalog/);
+  assert.deepEqual(run.releaseErrorCodes, [
+    "source_comiket_mismatch",
+    "trusted_runner_failed",
+    "trusted_runner_failed",
+  ]);
+  assert.deepEqual(run.leasedJobIDs.slice(0, 2), [mismatchJobID, nextJobID]);
+  assert.equal(new Set(run.leaseIDs.slice(0, 2)).size, 2);
+  assert.deepEqual(
+    run.events
+      .filter((event) => "retired" in event)
+      .map((event) => event.retired),
+    ["source_comiket_mismatch"],
+  );
+});
+
 test("a mismatched job keeps its files until a replayed release is acknowledged", async () => {
   const run = await runRefreshWithSourceComiket({
     job: 108,
     database: 109,
     firstReleaseIsLost: true,
   });
+  assert.match(
+    String(run.error),
+    /Comiket 108.*contains Comiket 109.*Nothing was uploaded/,
+  );
   assert.deepEqual(run.releaseErrorCodes, [
     "source_comiket_mismatch",
     "source_comiket_mismatch",
@@ -320,6 +354,101 @@ test("a database of the job's Comiket passes the Comiket check", async () => {
   const run = await runRefreshWithSourceComiket({ job: 109, database: 109 });
   assert.match(String(run.error), /main catalog/);
   assert.equal(run.releaseErrorCodes[0], "trusted_runner_failed");
+});
+
+test("a job whose source changed before the download does not stop the run", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 108,
+    database: 109,
+    sourceChangedAtFirstLease: true,
+    nextJob: 109,
+  });
+  assert.match(String(run.error), /main catalog/);
+  // The service failed the first job itself, so the runner releases nothing
+  // for it and takes the next job with a new lease.
+  assert.deepEqual(run.leasedJobIDs.slice(0, 1), [nextJobID]);
+  assert.equal(new Set(run.leaseIDs.slice(0, 2)).size, 2);
+  assert.deepEqual(run.events[0], {
+    processed: false,
+    retired: "source_changed_before_download",
+  });
+  assert.equal(
+    run.releaseErrorCodes.includes("source_comiket_mismatch"),
+    false,
+  );
+});
+
+test("a run stops when the service offers only jobs that cannot succeed", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 108,
+    database: 109,
+    sourceChangesAtEveryLease: true,
+  });
+  assert.match(String(run.error), /5 jobs that cannot succeed/);
+  assert.equal(run.leaseIDsOfFirstRun.length, 5);
+  assert.equal(new Set(run.leaseIDsOfFirstRun).size, 5);
+});
+
+test("a download-only run publishes nothing and puts the job back", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    downloadOnly: true,
+  });
+  assert.equal(run.error, null);
+  assert.deepEqual(
+    run.paths.filter(
+      (path) => path !== "/api/v2/internal/catalog-refresh-jobs",
+    ),
+    [],
+  );
+  assert.deepEqual(run.releaseErrorCodes, ["download_only"]);
+  assert.equal(run.events.length, 1);
+  const downloaded = run.events[0]!;
+  assert.ok("downloaded" in downloaded);
+  assert.equal(downloaded.jobID, mismatchJobID);
+  assert.equal(downloaded.comiketNo, 109);
+  assert.equal(downloaded.sourceUpdatedAt, "2026-12-15T00:00:00.000Z");
+  assert.equal(run.comiketNoInDownloadedMain, 109);
+  // The files stay for the run that publishes; the lease state does not.
+  assert.deepEqual(run.jobDirectoriesAfterRun, [mismatchJobID, otherJobID]);
+  assert.equal(run.activeStateExistsAfterRun, false);
+});
+
+test("the run after a download-only run does not download the files again", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    downloadOnly: true,
+    nextRunTakesTheSameJob: true,
+  });
+  assert.equal(run.error, null);
+  assert.equal(run.downloadsInFirstRun, 2);
+  assert.equal(run.downloadsInNextRun, 0);
+  // The next run is an ordinary one: it goes on to the importer.
+  assert.match(String(run.nextRunError), /main catalog/);
+  assert.equal(new Set(run.leaseIDs).size, 2);
+});
+
+test("a download-only run retires a job of another Comiket and then downloads", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 108,
+    database: 109,
+    nextJob: 109,
+    downloadOnly: true,
+  });
+  assert.equal(run.error, null);
+  assert.deepEqual(run.releaseErrorCodes, [
+    "source_comiket_mismatch",
+    "download_only",
+  ]);
+  assert.deepEqual(
+    run.paths.filter(
+      (path) => path !== "/api/v2/internal/catalog-refresh-jobs",
+    ),
+    [],
+  );
+  assert.deepEqual(run.jobDirectoriesAfterRun, [nextJobID, otherJobID]);
 });
 
 test("OS advisory locking admits one runner and never wedges on stale file bytes", async () => {
@@ -386,18 +515,35 @@ test("an unexpected advisory-lock helper exit is fatal to the owning runner", as
 });
 
 const mismatchJobID = "22222222-2222-4222-8222-222222222222";
+const nextJobID = "33333333-3333-4333-8333-333333333333";
 const otherJobID = "77777777-7777-4777-8777-777777777777";
 
 // Runs the whole runner against a fake backend and fake provider downloads,
-// then runs it once more with an empty queue.
+// then runs it once more. The fake backend keeps a queue: a job leaves it
+// when the service would fail it for good, and stays after another release.
 async function runRefreshWithSourceComiket(comiket: {
   job: number;
   database: number | null;
+  /** A second job, for this Comiket, whose database is the same fixture. */
+  nextJob?: number;
   firstReleaseIsLost?: boolean;
+  sourceChangedAtFirstLease?: boolean;
+  sourceChangesAtEveryLease?: boolean;
+  downloadOnly?: boolean;
+  nextRunTakesTheSameJob?: boolean;
 }): Promise<{
   error: unknown;
+  nextRunError: unknown;
+  events: CatalogRefreshRunEvent[];
   paths: string[];
   releaseErrorCodes: string[];
+  leaseIDs: string[];
+  leaseIDsOfFirstRun: string[];
+  leasedJobIDs: string[];
+  downloadsInFirstRun: number;
+  downloadsInNextRun: number;
+  comiketNoInDownloadedMain: number | null;
+  activeStateExistsAfterRun: boolean;
   jobDirectoriesAfterRun: string[];
   jobDirectoriesAfterNextRun: string[];
 }> {
@@ -409,28 +555,72 @@ async function runRefreshWithSourceComiket(comiket: {
   source.close();
   const archive = Uint8Array.from(gzipSync(readFileSync(sourcePath)));
   const md5 = createHash("md5").update(archive).digest("hex");
-  const job = {
-    id: mismatchJobID,
-    comiketNo: comiket.job,
+  const fixtureJob = (id: string, comiketNo: number) => ({
+    id,
+    comiketNo,
     sourceMD5Hint: `${md5}:${md5}`,
     sourceMainURL: "https://downloads.example/main.sqlite.gz",
     sourceImageURL: "https://downloads.example/image.sqlite.gz",
-  };
+    sourceUpdatedAt: Date.parse("2026-12-15T00:00:00Z") / 1_000,
+  });
+  const queue = [
+    fixtureJob(mismatchJobID, comiket.job),
+    ...(comiket.nextJob === undefined
+      ? []
+      : [fixtureJob(nextJobID, comiket.nextJob)]),
+  ];
+  // A lease is replayed with the same lease ID during the downloads, and the
+  // service answers a replay with the job that the first request leased.
+  const jobOfLease = new Map<string, (typeof queue)[number] | null>();
   const paths: string[] = [];
   const releaseErrorCodes: string[] = [];
-  let queueIsEmpty = false;
+  const leaseIDs: string[] = [];
+  const leasedJobIDs: string[] = [];
+  let downloads = 0;
+  let sourceChanges = comiket.sourceChangesAtEveryLease
+    ? Number.POSITIVE_INFINITY
+    : comiket.sourceChangedAtFirstLease
+      ? 1
+      : 0;
   const originalFetch = globalThis.fetch;
   const originalSecret = process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET;
   process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET = "s".repeat(32);
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.hostname === "downloads.example") return new Response(archive);
+    if (url.hostname === "downloads.example") {
+      downloads += 1;
+      return new Response(archive);
+    }
     paths.push(url.pathname);
     const command = JSON.parse(
       new TextDecoder().decode(init?.body as ArrayBuffer),
-    ) as { action: string; errorCode?: string };
+    ) as {
+      action: string;
+      leaseID: string;
+      jobID?: string;
+      errorCode?: string;
+    };
     if (command.action === "lease") {
-      return Response.json({ job: queueIsEmpty ? null : job });
+      if (!jobOfLease.has(command.leaseID)) {
+        leaseIDs.push(command.leaseID);
+        if (sourceChanges > 0) {
+          // The service fails the job and then refuses the lease.
+          sourceChanges -= 1;
+          if (!comiket.sourceChangesAtEveryLease) queue.shift();
+          return Response.json(
+            {
+              error: "catalog_refresh_source_changed",
+              message:
+                "The provider catalog changed before download; a new job is required.",
+            },
+            { status: 409 },
+          );
+        }
+        jobOfLease.set(command.leaseID, queue[0] ?? null);
+        if (queue[0]) leasedJobIDs.push(queue[0].id);
+      }
+      const job = jobOfLease.get(command.leaseID);
+      return Response.json(job ? { job } : {});
     }
     if (command.action === "renew") {
       return Response.json({ accepted: true, leaseExpiresAt: 9_999 });
@@ -439,6 +629,12 @@ async function runRefreshWithSourceComiket(comiket: {
       releaseErrorCodes.push(command.errorCode ?? "");
       if (comiket.firstReleaseIsLost && releaseErrorCodes.length === 1) {
         throw new Error("response lost");
+      }
+      if (
+        command.errorCode === "source_comiket_mismatch" &&
+        queue[0]?.id === command.jobID
+      ) {
+        queue.shift();
       }
       return Response.json({ accepted: true });
     }
@@ -452,20 +648,56 @@ async function runRefreshWithSourceComiket(comiket: {
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
         .sort();
-    const error = await runCatalogRefresh(
-      "http://127.0.0.1:8787",
-      workRoot,
-    ).then(
+    const events: CatalogRefreshRunEvent[] = [];
+    const error = await runCatalogRefresh("http://127.0.0.1:8787", workRoot, {
+      downloadOnly: comiket.downloadOnly,
+      report: (event) => events.push(event),
+    }).then(
       () => null,
       (reason: unknown) => reason,
     );
     const jobDirectoriesAfterRun = jobDirectories();
-    queueIsEmpty = true;
-    await runCatalogRefresh("http://127.0.0.1:8787", workRoot);
+    const activeStateExistsAfterRun = readdirSync(workRoot).includes(
+      "active-refresh.json",
+    );
+    const leaseIDsOfFirstRun = [...leaseIDs];
+    const downloadsInFirstRun = downloads;
+    let comiketNoInDownloadedMain: number | null = null;
+    const downloaded = events.find((event) => "downloaded" in event);
+    if (downloaded && "downloaded" in downloaded) {
+      const main = new DatabaseSync(downloaded.mainPath, { readOnly: true });
+      try {
+        comiketNoInDownloadedMain = Number(
+          main.prepare("SELECT comiketNo FROM ComiketInfoWC").get()?.comiketNo,
+        );
+      } finally {
+        main.close();
+      }
+    }
+    if (!comiket.nextRunTakesTheSameJob) queue.length = 0;
+    sourceChanges = 0;
+    const nextRunError = await runCatalogRefresh(
+      "http://127.0.0.1:8787",
+      workRoot,
+      { report: () => undefined },
+    ).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    if (!comiket.nextRunTakesTheSameJob) assert.equal(nextRunError, null);
     return {
       error,
+      nextRunError,
+      events,
       paths,
       releaseErrorCodes,
+      leaseIDs,
+      leaseIDsOfFirstRun,
+      leasedJobIDs,
+      downloadsInFirstRun,
+      downloadsInNextRun: downloads - downloadsInFirstRun,
+      comiketNoInDownloadedMain,
+      activeStateExistsAfterRun,
       jobDirectoriesAfterRun,
       jobDirectoriesAfterNextRun: jobDirectories(),
     };
