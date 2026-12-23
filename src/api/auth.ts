@@ -3,6 +3,8 @@ import { isReviewEmail } from "../lib/server/access-tier";
 import {
   logoutSession,
   parseLogoutRequest,
+  refreshRecoveryPolicy,
+  reportRefreshAuditEvent,
   rotateSession,
 } from "../lib/server/auth-sessions";
 import {
@@ -365,6 +367,11 @@ export const refreshAuthenticationSession = publicProcedure
         context.env.COMINAVI_DB,
         input.refreshToken,
         context.env.COMINAVI_JWT_SECRET,
+        Date.now(),
+        {
+          recovery: refreshRecoveryPolicy(context.env),
+          audit: reportRefreshAuditEvent,
+        },
       ),
     ),
   );
