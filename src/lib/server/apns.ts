@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import type { PushQueueMessage } from "./push-queue";
 import { and, asc, eq, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -67,8 +68,42 @@ interface SharedPlanDeliveryRow {
   recipient_public_id: string;
 }
 
+type APNsEnvironment = "sandbox" | "production";
+type PushKind = "circle-update" | "shared-plan";
+
 let cachedProviderToken:
-  { key: string; token: string; issuedAt: number } | undefined;
+  | {
+      key: string;
+      token: string;
+      issuedAt: number;
+      /** True when this token replaced one that APNs rejected. */
+      replacedRejected: boolean;
+    }
+  | undefined;
+
+/**
+ * APNs answers 429 TooManyProviderTokenUpdates to a new provider token more
+ * than once in 20 minutes, so a token that replaced a rejected one is not
+ * replaced again before that.
+ */
+const minimumProviderTokenReplacementSeconds = 20 * 60;
+/**
+ * The signing of a provider token that is under way. One queue batch runs up
+ * to 20 messages at once in one isolate; without this each of them would
+ * sign a token of its own, and APNs limits how often the token may change.
+ */
+let providerTokenInFlight: { key: string; token: Promise<string> } | undefined;
+let lastProviderAuthReportAt = Number.NEGATIVE_INFINITY;
+
+/** What the consumer does with the deliveries after the APNs exchange. */
+type APNsOutcome =
+  | { action: "delivered"; apnsID: string | null }
+  /** The token is not valid for this app anywhere: disable the device. */
+  | { action: "device_disabled"; apnsID: string | null; reason: string }
+  /** Not the push's fault, or not yet known: try again with backoff. */
+  | { action: "retry"; reason: string }
+  /** APNs refused this notification for good. */
+  | { action: "dead"; reason: string };
 
 export async function processPushQueueMessage(
   message: Message<PushQueueMessage>,
@@ -138,8 +173,6 @@ export async function processPushQueueMessage(
   }
 
   try {
-    const token = await providerToken(bindings, now);
-    const request = makeAPNsRequest(delivery, token);
     await beforeFinalAuthorityCheck?.();
     const stillAuthorized = await db
       .select({ authorized: notificationDeliveries.id })
@@ -169,15 +202,22 @@ export async function processPushQueueMessage(
       message.ack();
       return;
     }
-    const response = await fetcher(request);
-    const apnsID = response.headers.get("apns-id");
-    if (response.ok) {
+    const outcome = await sendToAPNs(
+      (environment, providerJWT) =>
+        makeAPNsRequest(delivery, environment, providerJWT),
+      delivery.apns_environment,
+      bindings,
+      fetcher,
+      now,
+      { kind: "circle-update", deliveryID, deliveries: 1 },
+    );
+    if (outcome.action === "delivered") {
       await db
         .update(notificationDeliveries)
         .set({
           status: "delivered",
           deliveredAt: now,
-          apnsID,
+          apnsID: outcome.apnsID,
           leaseExpiresAt: null,
           lastError: null,
           updatedAt: now,
@@ -193,13 +233,9 @@ export async function processPushQueueMessage(
       return;
     }
 
-    const reason = await apnsReason(response);
-    if (
-      response.status === 410 ||
-      reason === "BadDeviceToken" ||
-      reason === "DeviceTokenNotForTopic" ||
-      reason === "Unregistered"
-    ) {
+    const { reason } = outcome;
+    if (outcome.action === "device_disabled") {
+      const { apnsID } = outcome;
       await runDrizzleBatch(bindings.COMINAVI_DB, [
         sql`
           UPDATE ${pushDevices}
@@ -218,13 +254,14 @@ export async function processPushQueueMessage(
       return;
     }
 
-    if (response.status >= 500 || response.status === 429) {
+    if (outcome.action === "retry") {
       await retryDelivery(message, bindings.COMINAVI_DB, delivery, reason, now);
       return;
     }
     await finishDelivery(bindings.COMINAVI_DB, deliveryID, "dead", now, reason);
     message.ack();
   } catch (error) {
+    logPushAttemptError("circle-update", deliveryID, error);
     await retryDelivery(
       message,
       bindings.COMINAVI_DB,
@@ -294,8 +331,6 @@ async function processSharedPlanPush(
       group.importance,
       ids,
     );
-    const token = await providerToken(bindings, now);
-    const request = makeSharedPlanAPNsRequest(delivery, alert, token);
     await beforeFinalAuthorityCheck?.();
     const authorized = await db
       .select({ authorized: sharedPlanNotificationDeliveries.id })
@@ -351,15 +386,22 @@ async function processSharedPlanPush(
       message.ack();
       return;
     }
-    const response = await fetcher(request);
-    const apnsID = response.headers.get("apns-id");
-    if (response.ok) {
+    const outcome = await sendToAPNs(
+      (environment, providerJWT) =>
+        makeSharedPlanAPNsRequest(delivery, alert, environment, providerJWT),
+      delivery.apns_environment,
+      bindings,
+      fetcher,
+      now,
+      { kind: "shared-plan", deliveryID: leader.id, deliveries: ids.length },
+    );
+    if (outcome.action === "delivered") {
       await db
         .update(sharedPlanNotificationDeliveries)
         .set({
           status: "delivered",
           deliveredAt: now,
-          apnsID,
+          apnsID: outcome.apnsID,
           leaseExpiresAt: null,
           lastError: null,
           updatedAt: now,
@@ -374,13 +416,9 @@ async function processSharedPlanPush(
       message.ack();
       return;
     }
-    const reason = await apnsReason(response);
-    if (
-      response.status === 410 ||
-      reason === "BadDeviceToken" ||
-      reason === "DeviceTokenNotForTopic" ||
-      reason === "Unregistered"
-    ) {
+    const { reason } = outcome;
+    if (outcome.action === "device_disabled") {
+      const { apnsID } = outcome;
       await runDrizzleBatch(database, [
         sql`
           UPDATE ${pushDevices}
@@ -398,7 +436,7 @@ async function processSharedPlanPush(
       message.ack();
       return;
     }
-    if (response.status >= 500 || response.status === 429) {
+    if (outcome.action === "retry") {
       await retrySharedPlanDeliveries(
         message,
         database,
@@ -412,6 +450,7 @@ async function processSharedPlanPush(
     await finishSharedPlanDeliveries(database, ids, "dead", now, reason);
     message.ack();
   } catch (error) {
+    logPushAttemptError("shared-plan", leader.id, error);
     await retrySharedPlanDeliveries(
       message,
       database,
@@ -731,13 +770,11 @@ async function loadSharedPlanPushEvents(
 function makeSharedPlanAPNsRequest(
   delivery: SharedPlanDeliveryRow,
   alert: SharedPlanPushAlert,
+  environment: APNsEnvironment,
   providerJWT: string,
 ): Request {
   const isRoutine = alert.importance === "routine";
-  const host =
-    delivery.apns_environment === "production"
-      ? "https://api.push.apple.com"
-      : "https://api.sandbox.push.apple.com";
+  const host = apnsHost(environment);
   const headers: Record<string, string> = {
     Authorization: `bearer ${providerJWT}`,
     "Content-Type": "application/json",
@@ -854,11 +891,12 @@ async function loadDelivery(
     : null;
 }
 
-function makeAPNsRequest(delivery: DeliveryRow, providerJWT: string): Request {
-  const host =
-    delivery.apns_environment === "production"
-      ? "https://api.push.apple.com"
-      : "https://api.sandbox.push.apple.com";
+function makeAPNsRequest(
+  delivery: DeliveryRow,
+  environment: APNsEnvironment,
+  providerJWT: string,
+): Request {
+  const host = apnsHost(environment);
   const timeSensitive = ["attendance", "inventory", "presence"].includes(
     delivery.state_kind,
   );
@@ -902,45 +940,295 @@ function makeAPNsRequest(delivery: DeliveryRow, providerJWT: string): Request {
   });
 }
 
+function apnsHost(environment: APNsEnvironment): string {
+  return environment === "production"
+    ? "https://api.push.apple.com"
+    : "https://api.sandbox.push.apple.com";
+}
+
+/**
+ * Makes one APNs request and decides what happens to its deliveries.
+ *
+ * Two answers get one more request before the decision:
+ * - 403 ExpiredProviderToken or InvalidProviderToken: the cached provider
+ *   token is replaced and the request repeated. Any 403 that remains leaves
+ *   the deliveries to retry, because the provider's credentials are not the
+ *   notification's fault and marking them dead would lose every push while
+ *   the credentials are wrong.
+ * - 400 BadDeviceToken: Apple gives this answer to a token of the other
+ *   environment too, and a device can register with the wrong one (the app
+ *   derives it from a compile flag). The other host is asked once. The
+ *   device is disabled only when that host also says the token is not valid.
+ *
+ * The plan and membership checks that the caller makes immediately before
+ * this call are not repeated for the second request.
+ *
+ * Every answer that is not a success is logged with its status and reason.
+ * A fetch that throws propagates to the caller, which retries the message.
+ */
+async function sendToAPNs(
+  makeRequest: (environment: APNsEnvironment, providerJWT: string) => Request,
+  environment: APNsEnvironment,
+  bindings: APNsBindings,
+  fetcher: typeof fetch,
+  now: number,
+  subject: { kind: PushKind; deliveryID: number; deliveries: number },
+): Promise<APNsOutcome> {
+  const log = (
+    answer: { status: number; reason: string; environment: APNsEnvironment },
+    action: string,
+  ) => logAPNsRejection({ ...subject, ...answer, action });
+
+  let providerJWT = await providerToken(bindings, now);
+  let response = await fetcher(makeRequest(environment, providerJWT));
+  if (response.ok)
+    return { action: "delivered", apnsID: response.headers.get("apns-id") };
+  let reason = await apnsReason(response);
+
+  if (
+    response.status === 403 &&
+    (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken")
+  ) {
+    const replacement = await replaceRejectedProviderToken(
+      bindings,
+      now,
+      providerJWT,
+    );
+    if (replacement !== null) {
+      log({ status: 403, reason, environment }, "provider_token_replaced");
+      providerJWT = replacement;
+      response = await fetcher(makeRequest(environment, providerJWT));
+      if (response.ok)
+        return { action: "delivered", apnsID: response.headers.get("apns-id") };
+      reason = await apnsReason(response);
+    }
+  }
+  const { status } = response;
+  const apnsID = response.headers.get("apns-id");
+
+  if (status === 403) {
+    log({ status, reason, environment }, "retry");
+    reportProviderAuthFailure(reason, now);
+    return { action: "retry", reason };
+  }
+
+  if (reason === "BadDeviceToken") {
+    const other: APNsEnvironment =
+      environment === "production" ? "sandbox" : "production";
+    const second = await fetcher(makeRequest(other, providerJWT));
+    if (second.ok) {
+      log({ status, reason, environment }, "other_environment_accepted");
+      return { action: "delivered", apnsID: second.headers.get("apns-id") };
+    }
+    const secondReason = await apnsReason(second);
+    if (!isInvalidDeviceAnswer(second.status, secondReason)) {
+      // No verdict on the token (429, 5xx, a provider error).
+      log({ status, reason, environment }, "retry");
+      log(
+        { status: second.status, reason: secondReason, environment: other },
+        "retry",
+      );
+      return { action: "retry", reason };
+    }
+    log(
+      { status: second.status, reason: secondReason, environment: other },
+      "device_disabled",
+    );
+  }
+
+  if (isInvalidDeviceAnswer(status, reason)) {
+    log({ status, reason, environment }, "device_disabled");
+    return { action: "device_disabled", apnsID, reason };
+  }
+  if (status >= 500 || status === 429) {
+    log({ status, reason, environment }, "retry");
+    return { action: "retry", reason };
+  }
+  log({ status, reason, environment }, "dead");
+  return { action: "dead", reason };
+}
+
+/** 410, or a 400 that says the token does not belong to this app. */
+function isInvalidDeviceAnswer(status: number, reason: string): boolean {
+  return (
+    status === 410 ||
+    reason === "BadDeviceToken" ||
+    reason === "DeviceTokenNotForTopic" ||
+    reason === "Unregistered"
+  );
+}
+
+/**
+ * Returns a provider token to use in place of one that APNs rejected, or
+ * null when the rejected token must stay.
+ *
+ * Messages of one batch get the same 403 at the same time. The first one
+ * signs the replacement; the others wait for it or find it in the cache.
+ * Everything up to the signing is synchronous, so only one of them signs.
+ */
+async function replaceRejectedProviderToken(
+  bindings: APNsBindings,
+  nowSeconds: number,
+  rejected: string,
+): Promise<string | null> {
+  const cacheKey = providerTokenCacheKey(bindings);
+  if (providerTokenInFlight?.key === cacheKey)
+    return providerTokenInFlight.token;
+  if (cachedProviderToken?.key === cacheKey) {
+    if (cachedProviderToken.token !== rejected)
+      return cachedProviderToken.token;
+    if (
+      cachedProviderToken.replacedRejected &&
+      nowSeconds - cachedProviderToken.issuedAt <
+        minimumProviderTokenReplacementSeconds
+    ) {
+      return null;
+    }
+  }
+  return signProviderToken(bindings, nowSeconds, true);
+}
+
+/**
+ * One line for each APNs answer that is not a success. It never contains the
+ * device token or the provider token. A token that Apple no longer knows is
+ * ordinary device turnover, so that line is a warning.
+ */
+function logAPNsRejection(fields: {
+  kind: PushKind;
+  deliveryID: number;
+  deliveries: number;
+  status: number;
+  reason: string;
+  environment: APNsEnvironment;
+  action: string;
+}): void {
+  const line = { event: "apns_response", ...fields };
+  if (
+    fields.action === "device_disabled" ||
+    fields.action === "other_environment_accepted"
+  ) {
+    console.warn(line);
+  } else {
+    console.error(line);
+  }
+}
+
+/**
+ * An attempt that threw: the APNs request failed in transport, the provider
+ * token could not be signed, or a D1 statement failed. The caller leaves the
+ * deliveries to retry.
+ */
+function logPushAttemptError(
+  kind: PushKind,
+  deliveryID: number,
+  error: unknown,
+): void {
+  console.error({
+    event: "push_attempt_error",
+    kind,
+    deliveryID,
+    errorType: error instanceof Error ? error.name : typeof error,
+    message: (error instanceof Error ? error.message : String(error)).slice(
+      0,
+      200,
+    ),
+  });
+}
+
+/**
+ * A 403 means that no push of any user gets through. Sentry hears of it at
+ * most once in 5 minutes for each isolate; the log has every occurrence.
+ * Without a Sentry client (tests, local runs) the call does nothing.
+ */
+function reportProviderAuthFailure(reason: string, nowSeconds: number): void {
+  if (nowSeconds - lastProviderAuthReportAt < 5 * 60) return;
+  lastProviderAuthReportAt = nowSeconds;
+  Sentry.withScope((scope) => {
+    scope.setTag("apns_reason", reason);
+    scope.setFingerprint(["apns-provider-auth", reason]);
+    Sentry.captureMessage(
+      `APNs rejected the provider credentials: ${reason}`,
+      "error",
+    );
+  });
+}
+
+function providerTokenCacheKey(bindings: APNsBindings): string {
+  return `${bindings.COMINAVI_APNS_TEAM_ID}:${bindings.COMINAVI_APNS_KEY_ID}`;
+}
+
 async function providerToken(
   bindings: APNsBindings,
   nowSeconds: number,
 ): Promise<string> {
-  const cacheKey = `${bindings.COMINAVI_APNS_TEAM_ID}:${bindings.COMINAVI_APNS_KEY_ID}`;
+  const cacheKey = providerTokenCacheKey(bindings);
   if (
     cachedProviderToken?.key === cacheKey &&
     nowSeconds - cachedProviderToken.issuedAt < 50 * 60
   ) {
     return cachedProviderToken.token;
   }
-  const header = base64URL(
-    new TextEncoder().encode(
-      JSON.stringify({ alg: "ES256", kid: bindings.COMINAVI_APNS_KEY_ID }),
-    ),
-  );
-  const payload = base64URL(
-    new TextEncoder().encode(
-      JSON.stringify({ iss: bindings.COMINAVI_APNS_TEAM_ID, iat: nowSeconds }),
-    ),
-  );
-  const signingInput = `${header}.${payload}`;
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    pemBytes(bindings.COMINAVI_APNS_PRIVATE_KEY),
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
-  const signature = new Uint8Array(
-    await crypto.subtle.sign(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      new TextEncoder().encode(signingInput),
-    ),
-  );
-  const token = `${signingInput}.${base64URL(signature)}`;
-  cachedProviderToken = { key: cacheKey, token, issuedAt: nowSeconds };
-  return token;
+  if (providerTokenInFlight?.key === cacheKey)
+    return providerTokenInFlight.token;
+  return signProviderToken(bindings, nowSeconds, false);
+}
+
+/**
+ * Signs a new provider token and caches it. Callers check the cache and the
+ * signing under way first; this function has no `await` before it records
+ * itself as under way.
+ */
+function signProviderToken(
+  bindings: APNsBindings,
+  nowSeconds: number,
+  replacedRejected: boolean,
+): Promise<string> {
+  const cacheKey = providerTokenCacheKey(bindings);
+  const signing = (async () => {
+    const header = base64URL(
+      new TextEncoder().encode(
+        JSON.stringify({ alg: "ES256", kid: bindings.COMINAVI_APNS_KEY_ID }),
+      ),
+    );
+    const payload = base64URL(
+      new TextEncoder().encode(
+        JSON.stringify({
+          iss: bindings.COMINAVI_APNS_TEAM_ID,
+          iat: nowSeconds,
+        }),
+      ),
+    );
+    const signingInput = `${header}.${payload}`;
+    const key = await crypto.subtle.importKey(
+      "pkcs8",
+      pemBytes(bindings.COMINAVI_APNS_PRIVATE_KEY),
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+    const signature = new Uint8Array(
+      await crypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" },
+        key,
+        new TextEncoder().encode(signingInput),
+      ),
+    );
+    const token = `${signingInput}.${base64URL(signature)}`;
+    cachedProviderToken = {
+      key: cacheKey,
+      token,
+      issuedAt: nowSeconds,
+      replacedRejected,
+    };
+    return token;
+  })();
+  const inFlight = { key: cacheKey, token: signing };
+  providerTokenInFlight = inFlight;
+  const clear = () => {
+    if (providerTokenInFlight === inFlight) providerTokenInFlight = undefined;
+  };
+  signing.then(clear, clear);
+  return signing;
 }
 
 function pemBytes(pem: string): ArrayBuffer {
