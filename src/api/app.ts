@@ -22,6 +22,7 @@ import { apiErrorResponse } from "../lib/server/api-response";
 import { reportUnhandledAPIError } from "../lib/server/api-error-report";
 import { scrubBoundValuesFromSentryEvent } from "../lib/server/error-description";
 import { serveHealth } from "../lib/server/health";
+import { ServiceError } from "../lib/server/service-error";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
 import {
@@ -47,6 +48,12 @@ import {
   eventLayerPreflightResponse,
   serveEventLayer,
 } from "../lib/event-layer/http";
+import {
+  ifNoneMatchMatches,
+  realtimeUpdatesBrowserCacheControl,
+  realtimeUpdatesCDNCacheControl,
+  serveRealtimeReset,
+} from "./realtime-reset";
 import type {
   AuthenticatedCatalogPublisherRequest,
   AuthenticatedCrawlerRawRequest,
@@ -68,10 +75,6 @@ const openAPIHandler = new OpenAPIHandler(apiRouter, {
 
 const realtimeUpdatesPathPattern =
   /^\/api\/v2\/events\/(?:[1-9]\d{0,3}|10000)\/updates$/;
-const realtimeUpdatesBrowserCacheControl =
-  "public, max-age=60, stale-while-revalidate=60, stale-if-error=86400";
-const realtimeUpdatesCDNCacheControl =
-  "public, max-age=60, stale-while-revalidate=300, stale-if-error=86400";
 
 // An analysis changes only when an import replaces the event's head, so it
 // may stay in a cache longer than realtime updates. The stale window is kept
@@ -248,7 +251,18 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
   };
 }
 
-export function createHomepageApp(astroFetch: AstroFetch) {
+export interface HomepageAppOptions {
+  /**
+   * Serve complete-snapshot realtime responses from the rendered R2 object.
+   * Tests turn it off to compare against the oRPC handler's own response.
+   */
+  streamRealtimeReset?: boolean;
+}
+
+export function createHomepageApp(
+  astroFetch: AstroFetch,
+  options: HomepageAppOptions = {},
+) {
   const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
   app.use(Sentry.sentry(app, createHomepageSentryOptions()));
@@ -469,7 +483,7 @@ export function createHomepageApp(astroFetch: AstroFetch) {
     }
   });
 
-  app.get("/api/v2/events/:eventNumber/updates", (context) => {
+  app.get("/api/v2/events/:eventNumber/updates", async (context) => {
     if (!isCacheableRealtimeUpdatesURL(new URL(context.req.url))) {
       const mentionsTagRevision = /(?:^\?|&)tagRevision(?:=|&|$)/.test(
         new URL(context.req.url).search,
@@ -489,6 +503,30 @@ export function createHomepageApp(astroFetch: AstroFetch) {
           "X-Content-Type-Options": "nosniff",
         },
       );
+    }
+    if (
+      options.streamRealtimeReset !== false &&
+      realtimeUpdatesPathPattern.test(new URL(context.req.url).pathname)
+    ) {
+      // Any failure falls back to the general handler, which builds the same
+      // response from the snapshot object itself.
+      try {
+        const response = await serveRealtimeReset(
+          context.req.raw,
+          context.env,
+          (promise) => {
+            try {
+              context.executionCtx.waitUntil(promise);
+            } catch {
+              // No execution context (plain Node tests): the response body
+              // itself keeps the work alive.
+            }
+          },
+        );
+        if (response) return response;
+      } catch (error) {
+        if (!(error instanceof ServiceError)) Sentry.captureException(error);
+      }
     }
     return handleOpenAPIRequest(context);
   });
@@ -729,17 +767,4 @@ async function responseETag(body: ArrayBuffer): Promise<string> {
     byte.toString(16).padStart(2, "0"),
   ).join("");
   return `"sha256-${hex}"`;
-}
-
-function ifNoneMatchMatches(value: string | null, etag: string): boolean {
-  const expected = etag.startsWith("W/") ? etag.slice(2) : etag;
-  return (
-    value?.split(",").some((candidate) => {
-      const trimmed = candidate.trim();
-      return (
-        trimmed === "*" ||
-        (trimmed.startsWith("W/") ? trimmed.slice(2) : trimmed) === expected
-      );
-    }) ?? false
-  );
 }

@@ -191,6 +191,17 @@ export const listRealtimeUpdates = publicProcedure
     };
   });
 
+/**
+ * The exact JSON object this route emits for one update: the same
+ * normalization and output schema the handler applies to its whole response.
+ * The streamed reset feed uses it so that its bytes equal this route's.
+ */
+export function serializeRealtimeUpdate(update: unknown): string {
+  return JSON.stringify(
+    realtimeUpdateSchema.parse(normalizeUpdate(update as RawRealtimeUpdate)),
+  );
+}
+
 export const realtimeUpdatesRouter = {
   list: listRealtimeUpdates,
 };

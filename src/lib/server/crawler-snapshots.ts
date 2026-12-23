@@ -86,7 +86,8 @@ export interface ProposedCrawlerSnapshotPublication {
   generation: number;
 }
 
-interface SnapshotVersionRow {
+/** The D1 row that binds the active snapshot to its immutable R2 object. */
+export interface SnapshotVersionRow {
   revision: string;
   generation: number;
   publicationCursor: number;
@@ -249,7 +250,8 @@ export async function parseCrawlerSnapshotPublication(
   return { baseRevision: String(value.baseRevision), snapshot };
 }
 
-function parseCrawlerSnapshotEvent(value: unknown): CrawlerEvent {
+/** Validates one snapshot event; a stored event parses to itself. */
+export function parseCrawlerSnapshotEvent(value: unknown): CrawlerEvent {
   const event = parseCrawlerEvent(value);
   if (
     !isRecord(value) ||
@@ -273,6 +275,19 @@ function parseCrawlerSnapshotEvent(value: unknown): CrawlerEvent {
   };
 }
 
+/**
+ * Derives per-publication data (the rendered reset feed) from a snapshot that
+ * is about to activate. `publicationCursor` is the cursor activation will
+ * assign unless an append event commits first.
+ */
+export type CrawlerSnapshotPrerender = (input: {
+  eventNumber: number;
+  revision: string;
+  publicationCursor: number;
+  byteCount: number;
+  events: CrawlerEvent[];
+}) => Promise<void>;
+
 export async function publishCrawlerSnapshot(
   database: D1Database,
   bucket: R2Bucket,
@@ -282,6 +297,7 @@ export async function publishCrawlerSnapshot(
     rawBody: Uint8Array;
   },
   nowMilliseconds = Date.now(),
+  prerender?: CrawlerSnapshotPrerender,
 ): Promise<CrawlerSnapshotPublicationResult> {
   const publication = await parseCrawlerSnapshotPublication(
     authenticated.rawBody,
@@ -355,6 +371,21 @@ export async function publishCrawlerSnapshot(
     bytes: normalizedBytes,
     snapshot: publication.snapshot,
   });
+  if (prerender) {
+    // Readers rebuild a missing rendered feed, so a failure here must not
+    // reject an otherwise valid publication.
+    try {
+      await prerender({
+        eventNumber: publication.snapshot.eventNumber,
+        revision: publication.snapshot.revision,
+        publicationCursor: await currentAppendCursor(database),
+        byteCount: normalizedBytes.byteLength,
+        events: publication.snapshot.events,
+      });
+    } catch (error) {
+      console.error("Realtime reset feed prerender failed.", error);
+    }
+  }
 
   const now = Math.floor(nowMilliseconds / 1_000);
   const publishedAt = new Date(now * 1_000).toISOString();
@@ -557,7 +588,7 @@ export async function activeCrawlerSnapshotStillCurrent(
   );
 }
 
-async function loadActiveSnapshotVersionRow(
+export async function loadActiveSnapshotVersionRow(
   database: D1Database,
   eventNumber: number,
 ): Promise<SnapshotVersionRow | null> {
@@ -601,11 +632,11 @@ async function loadActiveSnapshotVersionRow(
   }
 }
 
-async function loadSnapshotObjectEvents(
+/** Reads the immutable snapshot object and checks it against its D1 row. */
+export async function loadSnapshotObjectBytes(
   bucket: R2Bucket,
-  eventNumber: number,
-  row: SnapshotVersionRow,
-): Promise<CrawlerEvent[]> {
+  row: Pick<SnapshotVersionRow, "objectKey" | "objectSHA256" | "byteCount">,
+): Promise<Uint8Array> {
   let object: R2ObjectBody | null;
   try {
     object = await bucket.get(row.objectKey);
@@ -628,6 +659,15 @@ async function loadSnapshotObjectEvents(
       "The active snapshot object failed integrity checks.",
     );
   }
+  return bytes;
+}
+
+async function loadSnapshotObjectEvents(
+  bucket: R2Bucket,
+  eventNumber: number,
+  row: SnapshotVersionRow,
+): Promise<CrawlerEvent[]> {
+  const bytes = await loadSnapshotObjectBytes(bucket, row);
   let snapshotValue: unknown;
   try {
     snapshotValue = JSON.parse(decoder.decode(bytes));
@@ -1310,6 +1350,20 @@ export async function processPendingCrawlerSnapshotCleanup(
     }
   }
   return removed;
+}
+
+/** The same expression activation stores as `publication_cursor`. */
+async function currentAppendCursor(database: D1Database): Promise<number> {
+  const row = await createDatabase(database).get<{ cursor: number }>(
+    sql`SELECT MAX(
+      COALESCE((SELECT MAX(${circleUpdateEvents.id}) FROM ${circleUpdateEvents}), 0),
+      COALESCE((
+        SELECT seq FROM sqlite_sequence
+        WHERE name = 'circle_update_events'
+      ), 0)
+    ) AS cursor`,
+  );
+  return Number(row?.cursor ?? 0);
 }
 
 function snapshotObjectKey(eventNumber: number, revision: string): string {
