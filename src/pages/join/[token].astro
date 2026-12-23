@@ -8,6 +8,10 @@ import {
   negotiateSiteLocale,
 } from "../../components/pages/site-locale";
 import Layout from "../../layouts/Layout.astro";
+import {
+  allowedByRateLimiter,
+  clientRateLimitKey,
+} from "../../lib/server/rate-limit";
 import { ServiceError } from "../../lib/server/service-error";
 import { previewInvitation } from "../../lib/server/shared-plans";
 
@@ -35,8 +39,13 @@ const token = Astro.params.token ?? "";
 // no, or the lookup failed) the link may be good, and the page says so.
 let isChecked = false;
 let invitation: Awaited<ReturnType<typeof previewInvitation>> | null = null;
-const key = Astro.request.headers.get("CF-Connecting-IP") ?? "local";
-if ((await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
+if (
+  await allowedByRateLimiter(
+    env.COMINAVI_INVITE_RATE_LIMITER,
+    clientRateLimitKey(Astro.request),
+    "invitation_page",
+  )
+) {
   try {
     invitation = await previewInvitation(
       env.COMINAVI_DB,

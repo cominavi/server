@@ -32,6 +32,10 @@ import {
   issueGoogleEntryGrant,
   validateGoogleNonce,
 } from "../lib/server/google-entry-grants";
+import {
+  allowedByRateLimiter,
+  clientRateLimitKey,
+} from "../lib/server/rate-limit";
 import { parseCanonicalRequestID } from "../lib/server/request-id";
 import { ServiceError } from "../lib/server/service-error";
 import { isValidInvitationToken } from "../lib/server/shared-plans";
@@ -436,8 +440,13 @@ async function enforcePublicRateLimit(
   env: Cloudflare.Env,
   message: string,
 ): Promise<void> {
-  const key = request.headers.get("CF-Connecting-IP") ?? "local";
-  if (!(await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
+  if (
+    !(await allowedByRateLimiter(
+      env.COMINAVI_INVITE_RATE_LIMITER,
+      clientRateLimitKey(request),
+      "sign_in",
+    ))
+  ) {
     throw new ServiceError("rate_limited", 429, message);
   }
 }
