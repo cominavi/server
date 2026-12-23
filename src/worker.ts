@@ -1,5 +1,6 @@
 import astro from "@astrojs/cloudflare/entrypoints/server";
 import { processPushQueueMessage } from "./lib/server/apns";
+import { processPushQueueBatch } from "./lib/server/push-queue-batch";
 import {
   enqueuePendingPushDeliveries,
   type PushQueueMessage,
@@ -64,10 +65,8 @@ const background = Sentry.withSentry<
       batch: MessageBatch<PushQueueMessage>,
       env: Cloudflare.Env,
     ): Promise<void> {
-      await Promise.all(
-        batch.messages.map(async (message) => {
-          await processPushQueueMessage(message, env);
-        }),
+      await processPushQueueBatch(batch.messages, (message) =>
+        processPushQueueMessage(message, env),
       );
     },
 
