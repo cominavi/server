@@ -112,8 +112,38 @@ test("a limiter that throws or rejects admits the request and logs once", async 
   assert.equal(line.event, "rate_limiter_unavailable");
   assert.equal(line.scope, "invitation_preview");
   assert.equal(line.message, "limiter backend unavailable");
-  // The key is an IP address or a user ID. It does not belong in a log line.
-  assert.doesNotMatch(JSON.stringify(logged.mock.calls), /203\.0\.113\.7/);
+});
+
+test("the fail-open log line never contains the key, also when the error quotes it", async (t) => {
+  const logged = t.mock.method(console, "error", () => undefined);
+  for (const key of [sharedAddress, userRateLimitKey(42)]) {
+    assert.equal(
+      await allowedByRateLimiter(
+        {
+          limit: async (options) => {
+            throw new Error(`bad input {"key":"${options.key}"} for ${key}`);
+          },
+        },
+        key,
+        "invitation_accept",
+      ),
+      true,
+    );
+  }
+  assert.equal(logged.mock.callCount(), 2);
+  const lines = JSON.stringify(logged.mock.calls.map((call) => call.arguments));
+  assert.doesNotMatch(lines, /203\.0\.113\.7/);
+  assert.doesNotMatch(lines, /u:42/);
+  assert.match(lines, /bad input \{\\"key\\":\\"\[key\]\\"\} for \[key\]/);
+});
+
+test("an absent limiter binding admits the request", async (t) => {
+  const logged = t.mock.method(console, "error", () => undefined);
+  assert.equal(
+    await allowedByRateLimiter(undefined as never, sharedAddress, "test"),
+    true,
+  );
+  assert.equal(logged.mock.callCount(), 1);
 });
 
 test("limiter keys separate anonymous clients from signed-in users", () => {
@@ -136,18 +166,24 @@ test("limiter keys separate anonymous clients from signed-in users", () => {
 
 test("invitation acceptance is limited per user, so friends on one shared address do not block each other", async () => {
   const database = migratedDatabase();
-  const keys: string[] = [];
-  // The shared address has used up its anonymous budget. Only user 1 has
-  // used up their own.
-  const exhausted = new Set([sharedAddress, "u:1"]);
+  const addressKeys: string[] = [];
+  const accountKeys: string[] = [];
   const env = {
     COMINAVI_DB: database.binding,
     COMINAVI_JWT_SECRET: jwtSecret,
     COMINAVI_INVITE_TOKEN_SECRET: inviteSecret,
+    // The shared address has used up its anonymous budget.
     COMINAVI_INVITE_RATE_LIMITER: {
       limit: async ({ key }: { key: string }) => {
-        keys.push(key);
-        return { success: !exhausted.has(key) };
+        addressKeys.push(key);
+        return { success: false };
+      },
+    },
+    // Only user 1 has used up their own budget.
+    COMINAVI_ACCOUNT_RATE_LIMITER: {
+      limit: async ({ key }: { key: string }) => {
+        accountKeys.push(key);
+        return { success: key !== "u:1" };
       },
     },
   } as unknown as Cloudflare.Env;
@@ -176,7 +212,9 @@ test("invitation acceptance is limited per user, so friends on one shared addres
     message: "This invitation is invalid or no longer available.",
   });
 
-  assert.deepEqual(keys, ["u:1", "u:2"]);
+  assert.deepEqual(accountKeys, ["u:1", "u:2"]);
+  // Acceptance never spends the address budget.
+  assert.deepEqual(addressKeys, []);
 });
 
 test("a limiter failure never becomes a 500 on the invitation endpoints", async (t) => {
@@ -187,6 +225,11 @@ test("a limiter failure never becomes a 500 on the invitation endpoints", async 
     COMINAVI_JWT_SECRET: jwtSecret,
     COMINAVI_INVITE_TOKEN_SECRET: inviteSecret,
     COMINAVI_INVITE_RATE_LIMITER: {
+      limit: async () => {
+        throw new Error("limiter backend unavailable");
+      },
+    },
+    COMINAVI_ACCOUNT_RATE_LIMITER: {
       limit: async () => {
         throw new Error("limiter backend unavailable");
       },
@@ -239,7 +282,7 @@ test("a limiter failure never blocks the sign-in entry page", async (t) => {
   assert.equal(response.status, 200);
 });
 
-test("the anonymous limit admits a group that joins from one address", () => {
+test("the address limit admits a group, and the account limit fits one person", () => {
   const config = JSON.parse(
     readFileSync("wrangler.jsonc", "utf8")
       .replace(/^\s*\/\/.*$/gm, "")
@@ -247,17 +290,28 @@ test("the anonymous limit admits a group that joins from one address", () => {
   ) as {
     ratelimits: Array<{
       name: string;
+      namespace_id: string;
       simple: { limit: number; period: number };
     }>;
   };
-  const limiter = config.ratelimits.find(
-    (entry) => entry.name === "COMINAVI_INVITE_RATE_LIMITER",
-  );
-  assert.ok(limiter);
-  // The binding accepts a period of 10 or 60 seconds only.
-  assert.equal(limiter.simple.period, 60);
+  const limiter = (name: string) => {
+    const entry = config.ratelimits.find(
+      (candidate) => candidate.name === name,
+    );
+    assert.ok(entry, name);
+    // The binding accepts a period of 10 or 60 seconds only.
+    assert.equal(entry.simple.period, 60);
+    return entry;
+  };
+  const address = limiter("COMINAVI_INVITE_RATE_LIMITER");
+  const account = limiter("COMINAVI_ACCOUNT_RATE_LIMITER");
+  // Two bindings with one namespace would share their counters.
+  assert.notEqual(address.namespace_id, account.namespace_id);
   // One new member spends up to 6 anonymous units (page, avatar, preview,
   // entry page GET and POST, entry grant or sign-in start). 50 members is
   // the plan cap.
-  assert.ok(limiter.simple.limit >= 6 * 50);
+  assert.ok(address.simple.limit >= 6 * 50);
+  // One person accepts one invitation and may retry it a few times.
+  assert.ok(account.simple.limit >= 10);
+  assert.ok(account.simple.limit <= 60);
 });

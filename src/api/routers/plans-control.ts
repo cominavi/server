@@ -16,6 +16,7 @@ import {
   allowedByRateLimiter,
   clientRateLimitKey,
   userRateLimitKey,
+  type RateLimiterBinding,
 } from "../../lib/server/rate-limit";
 import { ServiceError } from "../../lib/server/service-error";
 import { authenticatedProcedure, publicProcedure } from "../core";
@@ -96,7 +97,7 @@ export const previewSharedPlanInvitation = publicProcedure
   .output(invitationPreviewSchema)
   .handler(async ({ context, input }) => {
     await enforceInvitationRateLimit(
-      context.env,
+      context.env.COMINAVI_INVITE_RATE_LIMITER,
       clientRateLimitKey(context.request),
       "invitation_preview",
     );
@@ -126,11 +127,11 @@ export const acceptSharedPlanInvitation = authenticatedProcedure
   )
   .output(planMutationResultSchema)
   .handler(async ({ context, input }) => {
-    // The caller is signed in, so the limit is per user. An address limit
-    // here would let one shared IPv4 address (carrier NAT, a hotspot) lock a
-    // whole group out of joining.
+    // The caller is signed in, so the limit is per user and has its own
+    // binding. An address limit here would let one shared IPv4 address
+    // (carrier NAT, a hotspot) lock a whole group out of joining.
     await enforceInvitationRateLimit(
-      context.env,
+      context.env.COMINAVI_ACCOUNT_RATE_LIMITER,
       userRateLimitKey(context.identity.userID),
       "invitation_accept",
     );
@@ -363,13 +364,11 @@ export const plansRouter = {
 };
 
 async function enforceInvitationRateLimit(
-  env: Cloudflare.Env,
+  limiter: RateLimiterBinding,
   key: string,
   scope: string,
 ): Promise<void> {
-  if (
-    !(await allowedByRateLimiter(env.COMINAVI_INVITE_RATE_LIMITER, key, scope))
-  ) {
+  if (!(await allowedByRateLimiter(limiter, key, scope))) {
     throw new ServiceError(
       "rate_limited",
       429,

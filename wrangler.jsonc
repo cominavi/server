@@ -122,6 +122,13 @@
       // be 10 or 60.
       "simple": { "limit": 300, "period": 60 },
     },
+    {
+      // Signed-in entry points (invitation accept). The key is the user, so
+      // the limit fits one person and is independent of the address limit.
+      "name": "COMINAVI_ACCOUNT_RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 30, "period": 60 },
+    },
   ],
   "queues": {
     "producers": [

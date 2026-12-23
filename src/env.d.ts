@@ -38,7 +38,10 @@ interface CominaviWorkerEnv {
   COMINAVI_CATALOGS: R2Bucket;
   COMINAVI_CATALOG_DOWNLOADS: R2Bucket;
   COMINAVI_PLAN_SYNC: DurableObjectNamespace;
+  /** Anonymous entry points, keyed by client address. */
   COMINAVI_INVITE_RATE_LIMITER: RateLimit;
+  /** Signed-in entry points, keyed by user. */
+  COMINAVI_ACCOUNT_RATE_LIMITER: RateLimit;
   COMINAVI_PUSH_QUEUE: Queue<
     import("./lib/server/push-queue").PushQueueMessage
   >;

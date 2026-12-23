@@ -11,8 +11,11 @@ export interface RateLimiterBinding {
  * must therefore not stop people from signing in or joining a plan: when
  * `limit()` throws, the request is admitted and one log line records it.
  *
+ * A binding that is absent (`undefined`) is treated the same way.
+ *
  * @param scope Names the entry point in the log line. The key (an IP address
- *   or a user ID) is deliberately not logged.
+ *   or a user ID) is never logged: it is also removed from the error text,
+ *   because an error can quote its input.
  */
 export async function allowedByRateLimiter(
   limiter: RateLimiterBinding,
@@ -26,7 +29,9 @@ export async function allowedByRateLimiter(
       event: "rate_limiter_unavailable",
       scope,
       errorType: error instanceof Error ? error.name : typeof error,
-      message: error instanceof Error ? error.message : String(error),
+      message: (error instanceof Error ? error.message : String(error))
+        .replaceAll(key, "[key]")
+        .slice(0, 200),
     });
     return true;
   }
