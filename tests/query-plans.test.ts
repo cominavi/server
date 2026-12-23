@@ -42,11 +42,7 @@ test("archiving a plan reads no growing table from end to end", async () => {
     "this-plan": ["suppressed", "suppressed", "delivered"],
     "other-plan": ["pending"],
   });
-  assert.ok(
-    statements.some((statement) =>
-      /UPDATE\s+"?shared_plan_notification_deliveries/.test(statement),
-    ),
-  );
+  assertEventPrimaryKeySearch(database, statements);
   assertNoFullScan(database, statements);
 });
 
@@ -70,12 +66,33 @@ test("removing a member reads no growing table from end to end", async () => {
     "this-plan": ["pending", "suppressed", "delivered"],
     "other-plan": ["pending"],
   });
-  assert.ok(
-    statements.some((statement) =>
-      /UPDATE\s+"?shared_plan_notification_deliveries/.test(statement),
-    ),
-  );
+  assertEventPrimaryKeySearch(database, statements);
   assertNoFullScan(database, statements);
+});
+
+test("the gate rejects the old event-list subquery, also under a table alias", () => {
+  const { database } = recordingDatabase();
+  const guard = `status IN ('pending', 'processing', 'retry')`;
+  const scans = fullScans(database, [
+    `UPDATE shared_plan_notification_deliveries SET status = 'suppressed'
+     WHERE event_id IN (
+       SELECT id FROM shared_plan_events WHERE plan_id = ?
+     ) AND ${guard}`,
+    `UPDATE shared_plan_notification_deliveries SET status = 'suppressed'
+     WHERE event_id IN (
+       SELECT event.id FROM shared_plan_events AS event
+       WHERE event.plan_id = ?
+     ) AND ${guard}`,
+    `UPDATE "shared_plan_notification_deliveries" SET status = 'suppressed'
+     WHERE event_id IN (
+       SELECT "event".id FROM "shared_plan_events" AS "event"
+       WHERE "event".plan_id = ?
+     ) AND ${guard}`,
+  ]);
+  assert.equal(scans.length, 3, scans.join("\n"));
+  assert.match(scans[0]!, /^SCAN shared_plan_events \[shared_plan_events\]/);
+  assert.match(scans[1]!, /^SCAN event \[shared_plan_events\]/);
+  assert.match(scans[2]!, /^SCAN event \[shared_plan_events\]/);
 });
 
 test("registering a push device reads no growing table from end to end", async () => {
@@ -176,30 +193,73 @@ function recordingDatabase(): {
 }
 
 /**
- * Fails when the plan of a recorded statement reads a growing table without
- * an index search. `SCAN <table>` is SQLite's wording for a full read; a
- * read through an index is `SEARCH <table> USING ...`.
+ * Returns each step of a statement's plan that reads a growing table from end
+ * to end. `SCAN <name>` is SQLite's wording for a full read; a read through
+ * an index is `SEARCH <name> USING ...`. SQLite prints the alias when the
+ * statement gives the table one, so aliases are resolved to their tables.
  */
-function assertNoFullScan(
+function fullScans(
   database: SQLiteD1Database,
   statements: readonly string[],
-): void {
-  assert.ok(statements.length > 0);
+): string[] {
   const scans: string[] = [];
   for (const statement of statements) {
+    const tableOf = new Map(growingTables.map((table) => [table, table]));
+    for (const [, table, alias] of statement.matchAll(
+      /"?(\w+)"?\s+AS\s+"?(\w+)"?/gi,
+    )) {
+      if (growingTables.includes(table!)) tableOf.set(alias!, table!);
+    }
     const plan = database.native
       .prepare(`EXPLAIN QUERY PLAN ${statement}`)
       .all() as Array<{ detail: string }>;
     for (const step of plan) {
       const scanned = /^SCAN (\S+)/.exec(step.detail)?.[1];
-      if (scanned && growingTables.includes(scanned)) {
+      if (scanned && tableOf.has(scanned)) {
         scans.push(
-          `${step.detail} <- ${statement.replace(/\s+/g, " ").slice(0, 120)}`,
+          `${step.detail} [${tableOf.get(scanned)}] <- ${statement
+            .replace(/\s+/g, " ")
+            .slice(0, 120)}`,
         );
       }
     }
   }
-  assert.deepEqual(scans, []);
+  return scans;
+}
+
+function assertNoFullScan(
+  database: SQLiteD1Database,
+  statements: readonly string[],
+): void {
+  assert.ok(statements.length > 0);
+  assert.deepEqual(fullScans(database, statements), []);
+}
+
+/**
+ * The statement that suppresses a plan's open deliveries must reach the
+ * events table through its primary key, one lookup for each open delivery.
+ */
+function assertEventPrimaryKeySearch(
+  database: SQLiteD1Database,
+  statements: readonly string[],
+): void {
+  const suppression = statements.filter((statement) =>
+    /UPDATE\s+"?shared_plan_notification_deliveries/.test(statement),
+  );
+  assert.equal(suppression.length, 1);
+  const plan = (
+    database.native
+      .prepare(`EXPLAIN QUERY PLAN ${suppression[0]}`)
+      .all() as Array<{ detail: string }>
+  ).map((step) => step.detail);
+  assert.ok(
+    plan.some((detail) =>
+      /^SEARCH (event|shared_plan_events) USING PRIMARY KEY \(id=\?\)/.test(
+        detail,
+      ),
+    ),
+    plan.join(" | "),
+  );
 }
 
 function identity(userID: number): CominaviIdentity {
