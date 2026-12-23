@@ -53,8 +53,8 @@ test("health reports ok with a downloadable newest catalog and names no identifi
     oldestQueuedAt: null,
   });
   assert.deepEqual(report.push, {
-    circleUpdates: { due: 0, oldestDueAt: null },
-    sharedPlans: { due: 0, oldestDueAt: null },
+    circleUpdates: { due: 0, oldestDueAt: null, scanned: 0 },
+    sharedPlans: { due: 0, oldestDueAt: null, scanned: 0 },
   });
   assert.deepEqual(bucket.heads, [objectKey]);
   const serialized = JSON.stringify(report);
@@ -101,6 +101,13 @@ test("health reports crawler publication, queued catalog refresh and due pushes"
       1, 1, 'installation-1', 'token-1', '${"1".repeat(64)}', 'production',
       'llc.mikunet.cominavi', 1, 1, 1
     );
+    INSERT INTO push_devices (
+      id, user_id, installation_id, token, token_sha256, apns_environment,
+      bundle_id, enabled, created_at, updated_at, last_registered_at
+    ) VALUES (
+      2, 1, 'installation-2', 'token-2', '${"2".repeat(64)}', 'production',
+      'llc.mikunet.cominavi', 0, 1, 1, 1
+    );
     INSERT INTO shared_plans (
       id, comiket_no, name, owner_user_id, created_at, updated_at
     ) VALUES ('plan-0000000000000000001', 109, 'Plan', 1, 1, 1);
@@ -115,6 +122,7 @@ test("health reports crawler publication, queued catalog refresh and due pushes"
       event_id, user_id, device_id, urgency, status, available_at,
       created_at, updated_at
     ) VALUES
+      ('event-1', 1, 2, 'routine', 'retry', ${nowSeconds - 9000}, 1, 1),
       ('event-1', 1, 1, 'routine', 'retry', ${nowSeconds - 60}, 1, 1),
       ('event-2', 1, 1, 'routine', 'pending', ${nowSeconds - 300}, 1, 1),
       ('event-3', 1, 1, 'routine', 'pending', ${nowSeconds + 600}, 1, 1);
@@ -141,13 +149,19 @@ test("health reports crawler publication, queued catalog refresh and due pushes"
     leased: 0,
     oldestQueuedAt: new Date(now - 7_200_000).toISOString(),
   });
-  // The delivery that is not yet due does not count. The oldest due one is
-  // found although the index order lists `pending` before `retry`.
+  // The delivery that is not yet due does not count. Neither does the old
+  // one of the disabled device: the cron never hands it to the queue, so it
+  // is no backlog. It is still visible as a scanned row.
   assert.deepEqual(report.push.sharedPlans, {
     due: 2,
     oldestDueAt: new Date(now - 300_000).toISOString(),
+    scanned: 3,
   });
-  assert.deepEqual(report.push.circleUpdates, { due: 0, oldestDueAt: null });
+  assert.deepEqual(report.push.circleUpdates, {
+    due: 0,
+    oldestDueAt: null,
+    scanned: 0,
+  });
   assert.ok(duePushScanLimit >= 2);
 });
 

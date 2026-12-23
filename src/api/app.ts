@@ -15,6 +15,7 @@ import { apiRouter } from "./router";
 import { canonicalErrorResponseBody } from "./core";
 import { apiErrorResponse } from "../lib/server/api-response";
 import { reportUnhandledAPIError } from "../lib/server/api-error-report";
+import { scrubBoundValuesFromSentryEvent } from "../lib/server/error-description";
 import { serveHealth } from "../lib/server/health";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
@@ -57,7 +58,7 @@ const openAPIHandler = new OpenAPIHandler(apiRouter, {
   customErrorResponseBodyEncoder: canonicalErrorResponseBody,
   // oRPC turns every thrown error into a response. Without this, a defect in
   // a procedure is a bare 500 that no log and no Sentry issue explains.
-  interceptors: [onError(reportUnhandledAPIError)],
+  clientInterceptors: [onError(reportUnhandledAPIError)],
 });
 
 const realtimeUpdatesPathPattern =
@@ -149,6 +150,17 @@ export function ignoresSentryRequestBody(url: string): boolean {
   );
 }
 
+export function isHealthyProbeTransaction(event: {
+  transaction?: string;
+  contexts?: { trace?: { data?: Record<string, unknown> } };
+}): boolean {
+  return (
+    (event.transaction === "GET /api/v2/health" ||
+      event.transaction === "HEAD /api/v2/health") &&
+    event.contexts?.trace?.data?.["http.response.status_code"] === 200
+  );
+}
+
 export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
   return {
     dsn: serverSentryDSN,
@@ -173,11 +185,16 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
       event.logger === "shared_plan_sync" ||
       isSyncRequest(event.request, event.transaction)
         ? scrubPlanSyncEvent(event)
-        : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
+        : scrubSensitiveCrawlerHeadersFromSentryEvent(
+            scrubBoundValuesFromSentryEvent(event),
+          ),
     // The general HTTP collector includes headers and response bodies.
     // A bootstrap response can contain the entire Automerge save.
+    // A healthy probe of the health route is dropped too: a monitor sends one
+    // each minute, and its trace says nothing.
     beforeSendTransaction: (event) =>
-      isSyncRequest(event.request, event.transaction)
+      isSyncRequest(event.request, event.transaction) ||
+      isHealthyProbeTransaction(event)
         ? null
         : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
     beforeSendSpan: (span) => {

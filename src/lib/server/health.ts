@@ -6,9 +6,12 @@ import {
   crawlerSnapshotHeads,
   crawlerSnapshotVersions,
   notificationDeliveries,
+  pushDevices,
   sharedPlanNotificationDeliveries,
+  users,
 } from "../db/schema";
 import { listPublishedCatalogs, loadPublishedArtifact } from "./catalogs";
+import { describeError } from "./error-description";
 
 /**
  * What an unauthenticated monitor may learn about production.
@@ -48,7 +51,10 @@ export interface HealthReport {
     leased: number;
     oldestQueuedAt: string | null;
   };
-  /** Push deliveries that are due now and not yet handed to the queue. */
+  /**
+   * Push deliveries that the cron hands to the queue on each run and that the
+   * queue has not completed. An old `oldestDueAt` means cron or queue is stuck.
+   */
   push: {
     circleUpdates: DuePushDeliveries;
     sharedPlans: DuePushDeliveries;
@@ -56,12 +62,21 @@ export interface HealthReport {
 }
 
 export interface DuePushDeliveries {
-  /** Counted up to `duePushScanLimit`; that value means "at least". */
+  /**
+   * Due rows that the cron would enqueue: the device is enabled and the
+   * account is not being deleted. Counted among the scanned rows only.
+   */
   due: number;
   oldestDueAt: string | null;
+  /**
+   * Due rows read, at most `duePushScanLimit` for each of the two statuses.
+   * At the maximum with `due` 0, rows of disabled devices fill the scan and
+   * the count says nothing.
+   */
+  scanned: number;
 }
 
-export const duePushScanLimit = 1_000;
+export const duePushScanLimit = 300;
 const realtimeEventLimit = 3;
 const memoMilliseconds = 10_000;
 
@@ -116,40 +131,8 @@ export async function loadHealthReport(
           .from(catalogRefreshJobs)
           .where(inArray(catalogRefreshJobs.state, ["queued", "leased"]))
           .groupBy(catalogRefreshJobs.state),
-        // Both delivery tables have the index (status, available_at, id).
-        // Reading in index order lets the limit bound the rows that one
-        // probe reads during a backlog.
-        db
-          .select({ availableAt: notificationDeliveries.availableAt })
-          .from(notificationDeliveries)
-          .where(
-            and(
-              inArray(notificationDeliveries.status, ["pending", "retry"]),
-              lte(notificationDeliveries.availableAt, now),
-            ),
-          )
-          .orderBy(
-            asc(notificationDeliveries.status),
-            asc(notificationDeliveries.availableAt),
-          )
-          .limit(duePushScanLimit),
-        db
-          .select({ availableAt: sharedPlanNotificationDeliveries.availableAt })
-          .from(sharedPlanNotificationDeliveries)
-          .where(
-            and(
-              inArray(sharedPlanNotificationDeliveries.status, [
-                "pending",
-                "retry",
-              ]),
-              lte(sharedPlanNotificationDeliveries.availableAt, now),
-            ),
-          )
-          .orderBy(
-            asc(sharedPlanNotificationDeliveries.status),
-            asc(sharedPlanNotificationDeliveries.availableAt),
-          )
-          .limit(duePushScanLimit),
+        dueDeliveries(db, notificationDeliveries, now),
+        dueDeliveries(db, sharedPlanNotificationDeliveries, now),
       ]);
     const database = { ok: true, elapsedMs: Date.now() - started };
 
@@ -192,18 +175,11 @@ export async function loadHealthReport(
             ? null
             : isoSeconds(queued.oldestCreatedAt),
       },
-      push: {
-        circleUpdates: duePushDeliveries(circleUpdates),
-        sharedPlans: duePushDeliveries(sharedPlans),
-      },
+      push: { circleUpdates, sharedPlans },
     };
   } catch (error) {
     // The body names no cause. The log line is for Workers Logs.
-    console.error({
-      event: "health_check_failed",
-      errorType: error instanceof Error ? error.name : typeof error,
-      message: error instanceof Error ? error.message : String(error),
-    });
+    console.error({ event: "health_check_failed", ...describeError(error) });
     return {
       status: "down",
       checkedAt,
@@ -212,8 +188,8 @@ export async function loadHealthReport(
       realtime: [],
       catalogRefresh: { queued: 0, leased: 0, oldestQueuedAt: null },
       push: {
-        circleUpdates: { due: 0, oldestDueAt: null },
-        sharedPlans: { due: 0, oldestDueAt: null },
+        circleUpdates: { due: 0, oldestDueAt: null, scanned: 0 },
+        sharedPlans: { due: 0, oldestDueAt: null, scanned: 0 },
       },
     };
   }
@@ -239,22 +215,67 @@ async function latestArtifactState(
   } catch (error) {
     console.error({
       event: "health_catalog_artifact_failed",
-      errorType: error instanceof Error ? error.name : typeof error,
-      message: error instanceof Error ? error.message : String(error),
+      ...describeError(error),
     });
     return "missing";
   }
 }
 
-function duePushDeliveries(
-  rows: ReadonlyArray<{ availableAt: number }>,
-): DuePushDeliveries {
+type HealthDatabase = ReturnType<typeof createDatabase>;
+type DeliveryTable =
+  typeof notificationDeliveries | typeof sharedPlanNotificationDeliveries;
+
+/**
+ * Both delivery tables have the index (status, available_at, id). One scan
+ * per status reads the oldest due rows in index order, so the limit bounds
+ * the rows that one probe reads during a backlog, and `pending` rows cannot
+ * hide `retry` rows. The joins repeat the conditions of the cron query in
+ * push-queue.ts and are primary-key lookups.
+ */
+async function dueDeliveries(
+  db: HealthDatabase,
+  table: DeliveryTable,
+  now: number,
+): Promise<DuePushDeliveries> {
+  const scans = await Promise.all(
+    (["pending", "retry"] as const).map((status) => {
+      const oldest = db
+        .select({
+          availableAt: table.availableAt,
+          userID: table.userID,
+          deviceID: table.deviceID,
+        })
+        .from(table)
+        .where(and(eq(table.status, status), lte(table.availableAt, now)))
+        .orderBy(asc(table.availableAt))
+        .limit(duePushScanLimit)
+        .as("oldest_due");
+      return db
+        .select({
+          availableAt: oldest.availableAt,
+          enabled: pushDevices.enabled,
+          deletionPendingAt: users.deletionPendingAt,
+          userID: users.id,
+        })
+        .from(oldest)
+        .leftJoin(users, eq(users.id, oldest.userID))
+        .leftJoin(pushDevices, eq(pushDevices.id, oldest.deviceID));
+    }),
+  );
+  const rows = scans.flat();
+  const due = rows.filter(
+    (row) =>
+      row.userID !== null &&
+      row.deletionPendingAt === null &&
+      row.enabled === 1,
+  );
   return {
-    due: rows.length,
+    due: due.length,
     oldestDueAt:
-      rows.length > 0
-        ? isoSeconds(Math.min(...rows.map((row) => row.availableAt)))
+      due.length > 0
+        ? isoSeconds(Math.min(...due.map((row) => row.availableAt)))
         : null,
+    scanned: rows.length,
   };
 }
 
@@ -263,8 +284,10 @@ function isoSeconds(seconds: number): string {
 }
 
 // One probe result per isolate for a short time. The route is public, so this
-// bounds what repeated requests can cost in D1 rows and R2 operations.
-let memo: { at: number; report: Promise<HealthReport> } | undefined;
+// bounds what repeated requests can cost in D1 rows and R2 operations. Only a
+// settled report is kept: a request must not wait for a promise that another
+// request owns, because the runtime can cancel that request and its I/O.
+let memo: { at: number; report: HealthReport } | undefined;
 
 export function resetHealthMemoForTests(): void {
   memo = undefined;
@@ -275,13 +298,13 @@ export async function serveHealth(
   env: HealthBindings,
   nowMilliseconds = Date.now(),
 ): Promise<Response> {
-  if (!memo || nowMilliseconds - memo.at >= memoMilliseconds) {
-    memo = {
-      at: nowMilliseconds,
-      report: loadHealthReport(env, nowMilliseconds),
-    };
+  let report: HealthReport;
+  if (memo && nowMilliseconds - memo.at < memoMilliseconds) {
+    report = memo.report;
+  } else {
+    report = await loadHealthReport(env, nowMilliseconds);
+    memo = { at: nowMilliseconds, report };
   }
-  const report = await memo.report;
   const status = report.status === "ok" ? 200 : 503;
   const headers = {
     "Cache-Control": "no-store",

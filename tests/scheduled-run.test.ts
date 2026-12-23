@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  describeError,
+  scrubBoundValuesFromSentryEvent,
+} from "../src/lib/server/error-description";
+import {
   reportScheduledRun,
+  resetScheduledReportThrottleForTests,
   runScheduledTasks,
+  scheduledMonitorConfig,
+  shouldSendTaskFailure,
   type ScheduledRunOutcome,
 } from "../src/lib/server/scheduled-run";
 
@@ -119,4 +126,64 @@ test("the default report writes one structured line per run and one per failed t
       },
     },
   ]);
+});
+
+test("a failed query is described without its bound values, in the log and in Sentry", () => {
+  // Drizzle's message format. The values can be tokens or names.
+  const failed = new Error(
+    'Failed query: update "push_devices" set "token" = ? where "id" = ?\nparams: apns-device-token,7',
+    { cause: new Error("D1_ERROR: database is locked") },
+  );
+  assert.deepEqual(describeError(failed), {
+    errorType: "Error",
+    message:
+      'Failed query: update "push_devices" set "token" = ? where "id" = ?; cause: D1_ERROR: database is locked',
+  });
+  assert.deepEqual(describeError("a thrown string with a secret"), {
+    errorType: "string",
+    message: "non-error value",
+  });
+
+  const event = scrubBoundValuesFromSentryEvent({
+    message: failed.message,
+    exception: {
+      values: [{ value: failed.message }, { value: "D1_ERROR: locked" }, {}],
+    },
+  });
+  assert.doesNotMatch(JSON.stringify(event), /apns-device-token/);
+  assert.equal(event.exception.values[1]!.value, "D1_ERROR: locked");
+});
+
+test("a task that keeps failing sends one Sentry event per half hour, per task", () => {
+  resetScheduledReportThrottleForTests();
+  const start = 1_800_000_000_000;
+  assert.equal(shouldSendTaskFailure("push_enqueue", start), true);
+  assert.equal(shouldSendTaskFailure("push_enqueue", start + 120_000), false);
+  assert.equal(
+    shouldSendTaskFailure("account_deletion", start + 120_000),
+    true,
+  );
+  assert.equal(
+    shouldSendTaskFailure("push_enqueue", start + 30 * 60_000 - 1),
+    false,
+  );
+  assert.equal(
+    shouldSendTaskFailure("push_enqueue", start + 30 * 60_000),
+    true,
+  );
+  resetScheduledReportThrottleForTests();
+});
+
+test("the cron monitor config matches the cron trigger of the Worker", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const wrangler = await readFile(
+    new URL("../wrangler.jsonc", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    wrangler,
+    new RegExp(
+      `"crons":\\s*\\[\\s*"${scheduledMonitorConfig.schedule.value.replaceAll("*", "\\*")}"\\s*\\]`,
+    ),
+  );
 });

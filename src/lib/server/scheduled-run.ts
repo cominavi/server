@@ -1,7 +1,44 @@
 import * as Sentry from "@sentry/cloudflare";
+import { describeError } from "./error-description";
 
 /** The Sentry cron monitor that the scheduled handler checks in to. */
 export const scheduledMonitorSlug = "server-scheduled";
+
+/**
+ * Sent with every check-in, so Sentry creates the monitor when it is missing
+ * and keeps it equal to this file. The schedule is `triggers.crons` in
+ * wrangler.jsonc.
+ */
+export const scheduledMonitorConfig = {
+  schedule: { type: "crontab", value: "*/2 * * * *" },
+  timezone: "UTC",
+  checkinMargin: 3,
+  maxRuntime: 5,
+  failureIssueThreshold: 3,
+  recoveryThreshold: 2,
+} as const;
+
+// A task that fails on every run would send 720 error events a day. One event
+// per task per half hour in each isolate keeps the issue alive and the quota
+// intact. The log line and the check-in are written for every run.
+const sentryRepeatMilliseconds = 30 * 60_000;
+const lastSentToSentry = new Map<string, number>();
+
+export function shouldSendTaskFailure(
+  task: string,
+  nowMilliseconds: number,
+): boolean {
+  const last = lastSentToSentry.get(task);
+  if (last !== undefined && nowMilliseconds - last < sentryRepeatMilliseconds) {
+    return false;
+  }
+  lastSentToSentry.set(task, nowMilliseconds);
+  return true;
+}
+
+export function resetScheduledReportThrottleForTests(): void {
+  lastSentToSentry.clear();
+}
 
 export interface ScheduledRunOutcome {
   cron: string;
@@ -58,7 +95,10 @@ export async function runScheduledTasks(
  * one check-in for the Sentry cron monitor. Outside the Sentry scheduled
  * wrapper (tests, local runs) the Sentry calls have no client and do nothing.
  */
-export function reportScheduledRun(outcome: ScheduledRunOutcome): void {
+export function reportScheduledRun(
+  outcome: ScheduledRunOutcome,
+  nowMilliseconds = Date.now(),
+): void {
   const failed = outcome.failures.map((failure) => failure.task);
   console.log({
     event: "scheduled_run",
@@ -72,15 +112,9 @@ export function reportScheduledRun(outcome: ScheduledRunOutcome): void {
     console.error({
       event: "scheduled_task_failed",
       task: failure.task,
-      errorType:
-        failure.error instanceof Error
-          ? failure.error.name
-          : typeof failure.error,
-      message:
-        failure.error instanceof Error
-          ? failure.error.message
-          : String(failure.error),
+      ...describeError(failure.error),
     });
+    if (!shouldSendTaskFailure(failure.task, nowMilliseconds)) continue;
     Sentry.withScope((scope) => {
       scope.setTag("scheduled_task", failure.task);
       Sentry.captureException(failure.error, {
@@ -88,9 +122,12 @@ export function reportScheduledRun(outcome: ScheduledRunOutcome): void {
       });
     });
   }
-  Sentry.captureCheckIn({
-    monitorSlug: scheduledMonitorSlug,
-    status: failed.length === 0 ? "ok" : "error",
-    duration: outcome.durationMs / 1_000,
-  });
+  Sentry.captureCheckIn(
+    {
+      monitorSlug: scheduledMonitorSlug,
+      status: failed.length === 0 ? "ok" : "error",
+      duration: outcome.durationMs / 1_000,
+    },
+    scheduledMonitorConfig,
+  );
 }

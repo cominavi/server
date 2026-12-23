@@ -44,78 +44,89 @@ type BackgroundHandler = Required<
 // The Hono middleware gives only `fetch` a Sentry client. Cron and queue
 // invocations get theirs here, so a failure in either reaches Sentry. They
 // are not traced: 720 cron runs a day would spend the span quota on nothing.
+// The client must also leave their work as it was: no trace headers on the
+// requests to APNs, Apple and Circle.ms, and no breadcrumbs, which would
+// record APNs URLs (they contain the device token) and query text.
 const background = Sentry.withSentry<
   Cloudflare.Env,
   PushQueueMessage,
   unknown,
   BackgroundHandler
->(() => ({ ...createHomepageSentryOptions(), tracesSampleRate: 0 }), {
-  async queue(
-    batch: MessageBatch<PushQueueMessage>,
-    env: Cloudflare.Env,
-  ): Promise<void> {
-    await Promise.all(
-      batch.messages.map(async (message) => {
-        await processPushQueueMessage(message, env);
-      }),
-    );
-  },
+>(
+  () => ({
+    ...createHomepageSentryOptions(),
+    tracesSampleRate: 0,
+    tracePropagationTargets: [],
+    maxBreadcrumbs: 0,
+  }),
+  {
+    async queue(
+      batch: MessageBatch<PushQueueMessage>,
+      env: Cloudflare.Env,
+    ): Promise<void> {
+      await Promise.all(
+        batch.messages.map(async (message) => {
+          await processPushQueueMessage(message, env);
+        }),
+      );
+    },
 
-  async scheduled(
-    controller: ScheduledController,
-    env: Cloudflare.Env,
-    context: ExecutionContext,
-  ): Promise<void> {
-    context.waitUntil(
-      runScheduledTasks(controller.cron, {
-        push_enqueue: () =>
-          enqueuePendingPushDeliveries(
-            env.COMINAVI_DB,
-            env.COMINAVI_PUSH_QUEUE,
-          ),
-        avatar_cleanup: () =>
-          processPendingAvatarCleanup(env.COMINAVI_DB, env.COMINAVI_AVATARS),
-        provider_avatar_import: () =>
-          processProviderAvatarImports(env.COMINAVI_DB, env.COMINAVI_AVATARS),
-        apple_revocation: () =>
-          processAppleRevocations(
-            env.COMINAVI_DB,
-            env,
-            env.COMINAVI_PROVIDER_CREDENTIAL_KEY_V1,
-          ),
-        following_snapshot_cleanup: () =>
-          processFollowingSnapshotCleanup(
-            env.COMINAVI_DB,
-            env.COMINAVI_FOLLOWING_SNAPSHOTS,
-          ),
-        circlems_oauth_expiry: () =>
-          processExpiredCirclemsOAuth(env.COMINAVI_DB),
-        tag_overlay_cleanup: () =>
-          processPendingCircleTagOverlayCleanup(
-            env.COMINAVI_DB,
-            env.COMINAVI_CATALOGS,
-          ),
-        crawler_snapshot_cleanup: () =>
-          processPendingCrawlerSnapshotCleanup(
-            env.COMINAVI_DB,
-            env.COMINAVI_CATALOGS,
-          ),
-        account_deletion: () =>
-          processAccountDeletionJobs(
-            env.COMINAVI_DB,
-            env.COMINAVI_PLAN_SYNC,
-            env.COMINAVI_FOLLOWING_SNAPSHOTS,
-            env.COMINAVI_AVATARS,
-            env,
-            env.COMINAVI_PROVIDER_CREDENTIAL_KEY_V1,
-          ),
-        catalog_refresh_discovery: () => discoverCatalogRefreshJobs(env),
-        catalog_identity_backfill: () =>
-          processCatalogIdentityBackfill(env.COMINAVI_DB),
-      }),
-    );
+    async scheduled(
+      controller: ScheduledController,
+      env: Cloudflare.Env,
+      context: ExecutionContext,
+    ): Promise<void> {
+      context.waitUntil(
+        runScheduledTasks(controller.cron, {
+          push_enqueue: () =>
+            enqueuePendingPushDeliveries(
+              env.COMINAVI_DB,
+              env.COMINAVI_PUSH_QUEUE,
+            ),
+          avatar_cleanup: () =>
+            processPendingAvatarCleanup(env.COMINAVI_DB, env.COMINAVI_AVATARS),
+          provider_avatar_import: () =>
+            processProviderAvatarImports(env.COMINAVI_DB, env.COMINAVI_AVATARS),
+          apple_revocation: () =>
+            processAppleRevocations(
+              env.COMINAVI_DB,
+              env,
+              env.COMINAVI_PROVIDER_CREDENTIAL_KEY_V1,
+            ),
+          following_snapshot_cleanup: () =>
+            processFollowingSnapshotCleanup(
+              env.COMINAVI_DB,
+              env.COMINAVI_FOLLOWING_SNAPSHOTS,
+            ),
+          circlems_oauth_expiry: () =>
+            processExpiredCirclemsOAuth(env.COMINAVI_DB),
+          tag_overlay_cleanup: () =>
+            processPendingCircleTagOverlayCleanup(
+              env.COMINAVI_DB,
+              env.COMINAVI_CATALOGS,
+            ),
+          crawler_snapshot_cleanup: () =>
+            processPendingCrawlerSnapshotCleanup(
+              env.COMINAVI_DB,
+              env.COMINAVI_CATALOGS,
+            ),
+          account_deletion: () =>
+            processAccountDeletionJobs(
+              env.COMINAVI_DB,
+              env.COMINAVI_PLAN_SYNC,
+              env.COMINAVI_FOLLOWING_SNAPSHOTS,
+              env.COMINAVI_AVATARS,
+              env,
+              env.COMINAVI_PROVIDER_CREDENTIAL_KEY_V1,
+            ),
+          catalog_refresh_discovery: () => discoverCatalogRefreshJobs(env),
+          catalog_identity_backfill: () =>
+            processCatalogIdentityBackfill(env.COMINAVI_DB),
+        }),
+      );
+    },
   },
-});
+);
 
 export default {
   fetch: app.fetch,
