@@ -870,6 +870,230 @@ test("invitation revoke is marker-causal and removed members cannot replay accep
   );
 });
 
+test("removing a member revokes the invitations that member created, and only those", async () => {
+  const secret = "secret-value-with-at-least-thirty-two-bytes";
+  const database = setup();
+  database.native.exec(
+    `INSERT INTO users (id, public_id, display_name)
+     VALUES (4, '00000000000000000000000000000004', 'Outsider')`,
+  );
+  const owner = identity(1);
+  const editor = identity(2);
+  const invite = async (
+    creator: CominaviIdentity,
+    planID: string,
+    requestID: string,
+    baseRevision: number,
+    nowMilliseconds: number,
+  ) =>
+    (await createInvitation(
+      database.binding,
+      creator,
+      planID,
+      { requestID, baseRevision, expiresAt: 2_000 },
+      secret,
+      nowMilliseconds,
+    )) as { invitationID: string; token: string };
+  const accept = (
+    user: CominaviIdentity,
+    token: string,
+    requestID: string,
+    nowMilliseconds: number,
+  ) =>
+    acceptInvitation(
+      database.binding,
+      user,
+      token,
+      requestID,
+      secret,
+      nowMilliseconds,
+    );
+  const revokedAt = () =>
+    Object.fromEntries(
+      database
+        .rows("SELECT id, revoked_at FROM shared_plan_invitations")
+        .map((row) => [row.id, row.revoked_at]),
+    );
+
+  const created = await createSharedPlan(
+    database.binding,
+    owner,
+    {
+      requestID: "member-invites-plan",
+      name: "Member invites",
+      comiketNo: 108,
+    },
+    1_000_000,
+  );
+  const planID = created.plan.id;
+  const ownerInvitation = await invite(
+    owner,
+    planID,
+    "owner-invite-000",
+    1,
+    1_001_000,
+  );
+  await accept(
+    editor,
+    ownerInvitation.token,
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab1",
+    1_002_000,
+  );
+  const editorInvitation = await invite(
+    editor,
+    planID,
+    "editor-invite-00",
+    2,
+    1_003_000,
+  );
+  const editorEarlierRevoked = await invite(
+    editor,
+    planID,
+    "editor-invite-01",
+    3,
+    1_004_000,
+  );
+  await revokeInvitation(
+    database.binding,
+    editor,
+    planID,
+    editorEarlierRevoked.invitationID,
+    { requestID: "editor-revoke-01", baseRevision: 4 },
+    1_005_000,
+  );
+  // The same person owns another plan. Its invitation must stay usable.
+  const otherPlan = await createSharedPlan(
+    database.binding,
+    editor,
+    { requestID: "member-invites-other", name: "Other", comiketNo: 108 },
+    1_006_000,
+  );
+  const otherPlanInvitation = await invite(
+    editor,
+    otherPlan.plan.id,
+    "other-invite-000",
+    1,
+    1_007_000,
+  );
+
+  // A removal that loses the revision race changes nothing.
+  await assert.rejects(
+    () =>
+      setPlanMemberRevoked(
+        database.binding,
+        owner,
+        planID,
+        editor.subject,
+        { requestID: "member-remove-stale", baseRevision: 4 },
+        true,
+        1_008_000,
+      ),
+    (error: unknown) => hasCode(error, "plan_revision_conflict"),
+  );
+  assert.deepEqual(revokedAt(), {
+    [ownerInvitation.invitationID]: null,
+    [editorInvitation.invitationID]: null,
+    [editorEarlierRevoked.invitationID]: 1_005,
+    [otherPlanInvitation.invitationID]: null,
+  });
+
+  const removed = await setPlanMemberRevoked(
+    database.binding,
+    owner,
+    planID,
+    editor.subject,
+    { requestID: "member-remove-0000", baseRevision: 5 },
+    true,
+    1_009_000,
+  );
+  assert.equal(removed.plan.revision, 6);
+  assert.deepEqual(revokedAt(), {
+    [ownerInvitation.invitationID]: null,
+    [editorInvitation.invitationID]: 1_009,
+    // An earlier revocation keeps its own time.
+    [editorEarlierRevoked.invitationID]: 1_005,
+    [otherPlanInvitation.invitationID]: null,
+  });
+
+  // A different account can no longer join with the removed member's link.
+  await assert.rejects(
+    () =>
+      accept(
+        identity(3),
+        editorInvitation.token,
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab2",
+        1_010_000,
+      ),
+    (error: unknown) => hasCode(error, "invitation_unavailable"),
+  );
+  await assert.rejects(
+    () =>
+      previewInvitation(
+        database.binding,
+        editorInvitation.token,
+        secret,
+        1_010_000,
+      ),
+    (error: unknown) => hasCode(error, "invitation_unavailable"),
+  );
+  assert.equal(
+    database.rows(
+      "SELECT count(*) AS count FROM shared_plan_members WHERE user_id = 3",
+    )[0]?.count,
+    0,
+  );
+  // The owner's link and the other plan's link still work.
+  await accept(
+    identity(3),
+    ownerInvitation.token,
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab3",
+    1_011_000,
+  );
+  await accept(
+    identity(4),
+    otherPlanInvitation.token,
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab4",
+    1_011_000,
+  );
+
+  // A replay of the removal returns its receipt and changes nothing.
+  const replayed = await setPlanMemberRevoked(
+    database.binding,
+    owner,
+    planID,
+    editor.subject,
+    { requestID: "member-remove-0000", baseRevision: 5 },
+    true,
+    1_012_000,
+  );
+  assert.equal(replayed.receipt.replayed, true);
+
+  // Reinstatement does not bring the links back, the same as a reopened plan.
+  const current = database.rows(
+    `SELECT revision FROM shared_plans WHERE id = '${planID}'`,
+  )[0]?.revision as number;
+  await setPlanMemberRevoked(
+    database.binding,
+    owner,
+    planID,
+    editor.subject,
+    { requestID: "member-reinstate-00", baseRevision: current },
+    false,
+    1_013_000,
+  );
+  assert.equal(revokedAt()[editorInvitation.invitationID], 1_009);
+  await assert.rejects(
+    () =>
+      accept(
+        identity(4),
+        editorInvitation.token,
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab5",
+        1_014_000,
+      ),
+    (error: unknown) => hasCode(error, "invitation_unavailable"),
+  );
+});
+
 test("invitation preview includes expiration and inviter identity", async () => {
   const database = setup();
   database.native

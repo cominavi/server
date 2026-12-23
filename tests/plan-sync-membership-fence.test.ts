@@ -837,6 +837,15 @@ const d1Schema = `
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, scope, request_id)
   );
+  CREATE TABLE shared_plan_invitations (
+    id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL REFERENCES shared_plans(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_by_user_id INTEGER NOT NULL REFERENCES users(id),
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
   CREATE TABLE shared_plan_events (
     id TEXT PRIMARY KEY,
     plan_id TEXT NOT NULL REFERENCES shared_plans(id) ON DELETE CASCADE
