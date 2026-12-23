@@ -299,7 +299,9 @@ downloads and verifies the files of the next job, sends no publication or
 upload request, and releases the job with the code `download_only`, which
 puts it back in the queue. It prints the paths of the two SQLite files. A
 later run without the flag takes the same job and does not download the files
-again. Each run counts as one of the five attempts of a job.
+again; it decompresses the verified archives again, so a change to the two
+SQLite files is not published. Each run counts as one of the five attempts of
+a job. If the job ends another way, the next run removes its files.
 
 Never point either tool at a non-loopback HTTP
 origin, and never place raw provider databases in a public R2 prefix.

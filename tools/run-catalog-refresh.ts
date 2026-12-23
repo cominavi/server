@@ -55,6 +55,9 @@ interface DownloadState {
 /** The release code of a download-only run. The service puts the job back. */
 export const catalogRefreshDownloadOnly = "download_only";
 
+// Names the job whose files a download-only run left in the work root.
+const downloadOnlyMarker = "download-only-job.json";
+
 // One command retires the jobs that can never succeed and then takes the
 // next one. The bound stops a run if the service keeps offering dead jobs.
 const maximumJobsPerRun = 5;
@@ -211,6 +214,7 @@ async function runCatalogRefreshLocked(
     throw error;
   }
   if (!leased.job) {
+    forgetDownloadOnlyJob(workRoot);
     rmSync(activePath, { force: true });
     report({ processed: false });
     return "finished";
@@ -220,6 +224,7 @@ async function runCatalogRefreshLocked(
   if (active.jobID && active.jobID !== job.id) {
     throw new Error("Refresh lease replay returned a different job.");
   }
+  forgetDownloadOnlyJob(workRoot, job.id);
   active = { ...active, phase: "working", jobID: job.id };
   saveJSON(activePath, active);
   const directory = join(workRoot, job.id);
@@ -258,6 +263,11 @@ async function runCatalogRefreshLocked(
     );
     await verifyArchiveMD5Pair(mainArchive, imageArchive, job.sourceMD5Hint);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
+    // A download-only run hands these two files to a person, and a tool that
+    // opens a database can change it. The files that a run publishes always
+    // come from the archives whose MD5 pair this run has just checked.
+    rmSync(mainPath, { force: true });
+    rmSync(imagePath, { force: true });
     await decompressGzipArchive(mainArchive, mainPath);
     assertSourceComiket(mainPath, job.comiketNo);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
@@ -327,6 +337,7 @@ async function runCatalogRefreshLocked(
 
   // Download only. A release that the service does not acknowledge leaves
   // the "releasing" state, and the next run repeats it before it takes a job.
+  saveJSON(join(workRoot, downloadOnlyMarker), { jobID: job.id });
   active = {
     ...active,
     phase: "releasing",
@@ -348,6 +359,29 @@ async function runCatalogRefreshLocked(
     imagePath,
   });
   return "finished";
+}
+
+// The files of a download-only run are of use only to a later run of the
+// same job. The service does not say when that job ends another way (its
+// fifth attempt, or provider files that changed), so the next answer to a
+// lease decides: any other job, or no job, means that the files can go.
+// They are a copy of provider files; a wrong guess costs one download.
+function forgetDownloadOnlyJob(workRoot: string, leasedJobID?: string): void {
+  const path = join(workRoot, downloadOnlyMarker);
+  if (!existsSync(path)) return;
+  let jobID: unknown;
+  try {
+    jobID = (JSON.parse(readFileSync(path, "utf8")) as { jobID?: unknown })
+      .jobID;
+  } catch {
+    // An unreadable marker names no directory. Only the marker goes.
+  }
+  // The job ID names the directory to remove.
+  if (typeof jobID === "string" && canonicalUUID.test(jobID)) {
+    if (jobID === leasedJobID) return;
+    rmSync(join(workRoot, jobID), { recursive: true, force: true });
+  }
+  rmSync(path, { force: true });
 }
 
 class SourceComiketMismatchError extends Error {}

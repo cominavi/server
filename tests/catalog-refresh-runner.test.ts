@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   mkdtempSync,
@@ -413,6 +414,36 @@ test("a download-only run publishes nothing and puts the job back", async () => 
   // The files stay for the run that publishes; the lease state does not.
   assert.deepEqual(run.jobDirectoriesAfterRun, [mismatchJobID, otherJobID]);
   assert.equal(run.activeStateExistsAfterRun, false);
+  // The job left the queue another way, so the next run found no job. The
+  // files of the download-only run go; the directory of another job stays.
+  assert.deepEqual(run.jobDirectoriesAfterNextRun, [otherJobID]);
+});
+
+test("the files of a download-only run go when the next run takes another job", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    downloadOnly: true,
+    nextRunTakesAnotherJob: true,
+  });
+  assert.equal(run.error, null);
+  assert.deepEqual(run.jobDirectoriesAfterRun, [mismatchJobID, otherJobID]);
+  // The other job fails in the importer and keeps its own files for a retry.
+  assert.match(String(run.nextRunError), /main catalog/);
+  assert.deepEqual(run.jobDirectoriesAfterNextRun, [nextJobID, otherJobID]);
+});
+
+test("a run publishes the verified archives, not files that changed after a download-only run", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    downloadOnly: true,
+    nextRunTakesTheSameJob: true,
+    changeDownloadedMainBeforeNextRun: true,
+  });
+  assert.match(String(run.nextRunError), /main catalog/);
+  assert.equal(run.downloadsInNextRun, 0);
+  assert.equal(run.mainAfterNextRunIsTheArchive, true);
 });
 
 test("the run after a download-only run does not download the files again", async () => {
@@ -531,6 +562,9 @@ async function runRefreshWithSourceComiket(comiket: {
   sourceChangesAtEveryLease?: boolean;
   downloadOnly?: boolean;
   nextRunTakesTheSameJob?: boolean;
+  /** The first job leaves the queue and a second one waits. */
+  nextRunTakesAnotherJob?: boolean;
+  changeDownloadedMainBeforeNextRun?: boolean;
 }): Promise<{
   error: unknown;
   nextRunError: unknown;
@@ -543,6 +577,7 @@ async function runRefreshWithSourceComiket(comiket: {
   downloadsInFirstRun: number;
   downloadsInNextRun: number;
   comiketNoInDownloadedMain: number | null;
+  mainAfterNextRunIsTheArchive: boolean;
   activeStateExistsAfterRun: boolean;
   jobDirectoriesAfterRun: string[];
   jobDirectoriesAfterNextRun: string[];
@@ -674,7 +709,18 @@ async function runRefreshWithSourceComiket(comiket: {
         main.close();
       }
     }
-    if (!comiket.nextRunTakesTheSameJob) queue.length = 0;
+    if (downloaded && "downloaded" in downloaded) {
+      if (comiket.changeDownloadedMainBeforeNextRun) {
+        const main = new DatabaseSync(downloaded.mainPath);
+        main.exec("UPDATE ComiketInfoWC SET comiketName = 'Changed by hand'");
+        main.close();
+      }
+    }
+    if (comiket.nextRunTakesAnotherJob) {
+      queue.splice(0, queue.length, fixtureJob(nextJobID, 109));
+    } else if (!comiket.nextRunTakesTheSameJob) {
+      queue.length = 0;
+    }
     sourceChanges = 0;
     const nextRunError = await runCatalogRefresh(
       "http://127.0.0.1:8787",
@@ -684,7 +730,17 @@ async function runRefreshWithSourceComiket(comiket: {
       () => null,
       (reason: unknown) => reason,
     );
-    if (!comiket.nextRunTakesTheSameJob) assert.equal(nextRunError, null);
+    if (!comiket.nextRunTakesTheSameJob && !comiket.nextRunTakesAnotherJob) {
+      assert.equal(nextRunError, null);
+    }
+    const mainAfterNextRun = join(
+      workRoot,
+      mismatchJobID,
+      "source-main.sqlite",
+    );
+    const mainAfterNextRunIsTheArchive =
+      existsSync(mainAfterNextRun) &&
+      readFileSync(mainAfterNextRun).equals(readFileSync(sourcePath));
     return {
       error,
       nextRunError,
@@ -697,6 +753,7 @@ async function runRefreshWithSourceComiket(comiket: {
       downloadsInFirstRun,
       downloadsInNextRun: downloads - downloadsInFirstRun,
       comiketNoInDownloadedMain,
+      mainAfterNextRunIsTheArchive,
       activeStateExistsAfterRun,
       jobDirectoriesAfterRun,
       jobDirectoriesAfterNextRun: jobDirectories(),
