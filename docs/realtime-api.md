@@ -105,6 +105,39 @@ State heads are a projection, not the audit log. They advance by source post
 time, source revision, then event key. Late or duplicate webhooks therefore
 cannot overwrite a newer booth state.
 
+
+## Item list analysis
+
+`GET /api/v2/events/{eventNumber}/posts/{postID}/shinagaki-analysis` is public.
+It returns what a model read from one item list (お品書き) post: items, prices,
+sets, age rating, source work, characters, payment methods, and one-line
+summaries in Japanese, Simplified Chinese, and English. The data comes from
+`pnpm shinagaki:prepare` (migration 0010); the route serves the event's active
+import only.
+
+The route is keyed by post because one post can belong to several circles (both
+halves of a table, one account on two days) and the crawler can move it later.
+A client takes `post.id` from a realtime update whose `stateKind` is
+`shinagaki` and shows the analysis beside that post. A post without an analysis
+and an event without an import return 200 without `analysis` (`revision` is
+`none` before the first import), so a cache can keep the answer.
+
+`usable` is false when the model found that the post is not this circle's item
+list for this event, or read nothing; a client then shows no items. The
+analysis is machine-read and belongs beside the post image, not in its place.
+Vocabulary fields (`releaseStatus`, `ageRating`, `verdict`, ...) are open
+strings, and absent values are left out; a client must ignore values and keys
+it does not know.
+
+The response has a strong ETag,
+`Cache-Control: public, max-age=300, stale-while-revalidate=300, stale-if-error=86400`,
+and a CDN lifetime with `stale-while-revalidate=3600`; `If-None-Match` returns
+304. A request with a query string is answered but not cached.
+
+`pnpm shinagaki:prepare` needs `--event-number`: an import replaces every
+analysis of its event. It accepts a post that the production snapshot attaches
+to one or more circles with high confidence.
+
 ## Crawler ingress
 
 `POST /api/v2/internal/crawler/events` is not a user endpoint. It is described
