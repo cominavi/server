@@ -362,6 +362,22 @@ left, so a change to the two SQLite files is not published. The
 files stay in the work root until a run publishes that job, or until the next
 run gets another job or no job and removes them.
 
+`pnpm catalog:diff --old <main.sqlite> --new <main.sqlite>` shows what a
+publication would change: circles added and removed (by WCID), and the count
+and samples of each changed field (day, space, names, description, links, with
+the links as the importer publishes them). It reads two Circle.ms main
+databases, or two derived catalogs, and writes nothing. Use it on the file of
+the active version and the file of a `--download-only` run.
+
+A publication makes every installed app download the whole catalog again and
+makes the tag overlay unavailable until the collector publishes a new one.
+`tools/catalog-publish-freeze.ts` lists the times when none may start, such as
+the days of an event. Inside such a time, `catalog:refresh` stops before it
+takes a job and `catalog:publish` stops before its first request and again
+before the request that activates the version. A `--download-only` run is not
+affected. `--ignore-publish-freeze` on either command is the operator's
+explicit choice to publish all the same.
+
 Never point either tool at a non-loopback HTTP
 origin, and never place raw provider databases in a public R2 prefix.
 

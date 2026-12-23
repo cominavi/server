@@ -21,6 +21,10 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createGunzip } from "node:zlib";
 import { catalogSourceComiketMismatch } from "../src/lib/server/catalog-refresh";
+import {
+  assertCatalogPublishAllowed,
+  ignorePublishFreezeFlag,
+} from "./catalog-publish-freeze";
 import { publishCatalog, validatePublisherBaseURL } from "./publish-catalog";
 
 const maximumCompressedBytes = 1_500_000_000;
@@ -102,8 +106,23 @@ export interface CatalogRefreshRunOptions {
    * run of the same job does not download them again.
    */
   downloadOnly?: boolean;
+  /**
+   * Take a job inside a publish freeze (tools/catalog-publish-freeze.ts).
+   * Without it, a run that can publish stops inside a freeze before it takes
+   * a job. A download-only run publishes nothing and needs no choice.
+   */
+  ignorePublishFreeze?: boolean;
+  /** The clock for the publish freeze. */
+  now?: () => Date;
   /** Receives each result. The default writes one JSON line to stdout. */
   report?: (event: CatalogRefreshRunEvent) => void;
+}
+
+interface RunSettings {
+  downloadOnly: boolean;
+  ignorePublishFreeze: boolean;
+  now: () => Date;
+  report: (event: CatalogRefreshRunEvent) => void;
 }
 
 export async function runCatalogRefresh(
@@ -113,11 +132,16 @@ export async function runCatalogRefresh(
 ): Promise<void> {
   validatePublisherBaseURL(baseURL);
   mkdirSync(workRoot, { recursive: true, mode: 0o700 });
-  const report =
-    options.report ??
-    ((event: CatalogRefreshRunEvent) => {
-      process.stdout.write(`${JSON.stringify(event)}\n`);
-    });
+  const settings: RunSettings = {
+    downloadOnly: options.downloadOnly === true,
+    ignorePublishFreeze: options.ignorePublishFreeze === true,
+    now: options.now ?? (() => new Date()),
+    report:
+      options.report ??
+      ((event: CatalogRefreshRunEvent) => {
+        process.stdout.write(`${JSON.stringify(event)}\n`);
+      }),
+  };
   const lock = await acquireCatalogRefreshRunLock(workRoot);
   try {
     for (let taken = 0; taken < maximumJobsPerRun; taken += 1) {
@@ -125,8 +149,7 @@ export async function runCatalogRefresh(
         baseURL,
         workRoot,
         0,
-        options.downloadOnly === true,
-        report,
+        settings,
       );
       if (outcome === "finished") return;
     }
@@ -143,9 +166,9 @@ async function runCatalogRefreshLocked(
   baseURL: string,
   workRoot: string,
   recoveryDepth: number,
-  downloadOnly: boolean,
-  report: (event: CatalogRefreshRunEvent) => void,
+  settings: RunSettings,
 ): Promise<"finished" | "retired"> {
+  const { downloadOnly, report } = settings;
   const secret = process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET ?? "";
   if (secret.length < 32) {
     throw new Error(
@@ -153,13 +176,7 @@ async function runCatalogRefreshLocked(
     );
   }
   const recover = () =>
-    runCatalogRefreshLocked(
-      baseURL,
-      workRoot,
-      recoveryDepth + 1,
-      downloadOnly,
-      report,
-    );
+    runCatalogRefreshLocked(baseURL, workRoot, recoveryDepth + 1, settings);
   const activePath = join(workRoot, "active-refresh.json");
   let active = loadActiveState(activePath) ?? {
     leaseID: randomUUID(),
@@ -213,6 +230,11 @@ async function runCatalogRefreshLocked(
     saveJSON(activePath, active);
   }
 
+  // A lease is the first step of a publication. A completion or a release
+  // that an earlier run owes is above this line and is never held back.
+  if (!downloadOnly) {
+    assertCatalogPublishAllowed(settings.now(), settings.ignorePublishFreeze);
+  }
   let leased: { job: RefreshJob | null };
   try {
     leased = await leaseRefresh(baseURL, secret, active.leaseID);
@@ -315,6 +337,8 @@ async function runCatalogRefreshLocked(
         statePath: join(directory, "publication-state.json"),
         sourceMD5Hint: job.sourceMD5Hint,
         sourceMD5AlreadyVerified: true,
+        ignorePublishFreeze: settings.ignorePublishFreeze,
+        now: settings.now,
         renewLease: () =>
           renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint),
         ...(job.sourceUpdatedAt
@@ -450,6 +474,7 @@ export function parseCatalogRefreshArguments(values: readonly string[]): {
   baseURL: string;
   workRoot: string;
   downloadOnly: boolean;
+  ignorePublishFreeze: boolean;
 } {
   // Some package-manager versions pass a bare "--" on to the script.
   const arguments_ = values.filter((value) => value !== "--");
@@ -461,16 +486,19 @@ export function parseCatalogRefreshArguments(values: readonly string[]): {
     !baseURL ||
     !workRoot ||
     rest.length > 0 ||
-    flags.some((flag) => flag !== "--download-only")
+    flags.some(
+      (flag) => flag !== "--download-only" && flag !== ignorePublishFreezeFlag,
+    )
   ) {
     throw new Error(
-      "Usage: catalog:refresh <backend-base-url> <durable-work-root> [--download-only]",
+      `Usage: catalog:refresh <backend-base-url> <durable-work-root> [--download-only] [${ignorePublishFreezeFlag}]`,
     );
   }
   return {
     baseURL,
     workRoot,
     downloadOnly: flags.includes("--download-only"),
+    ignorePublishFreeze: flags.includes(ignorePublishFreezeFlag),
   };
 }
 
@@ -1058,12 +1086,12 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const { baseURL, workRoot, downloadOnly } = parseCatalogRefreshArguments(
-    process.argv.slice(2),
-  );
+  const { baseURL, workRoot, downloadOnly, ignorePublishFreeze } =
+    parseCatalogRefreshArguments(process.argv.slice(2));
   const events: CatalogRefreshRunEvent[] = [];
   await runCatalogRefresh(baseURL, workRoot, {
     downloadOnly,
+    ignorePublishFreeze,
     report: (event) => {
       events.push(event);
       process.stdout.write(`${JSON.stringify(event)}\n`);
