@@ -3,7 +3,7 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-24T05:53:00+09:00",
+  "publishedAt": "2026-12-24T06:05:00+09:00",
   "informationAsOf": "2026-12-23",
   "days": [
     {
@@ -427,8 +427,8 @@
           "ja": "東地区受付（東入場口・再入場不可）",
           "en": "East Entry (no re-entry here)",
           "ko": "동 지구 입장 접수(동 입장구, 재입장 불가)",
-          "zh-Hans": "东区入场处（东入口，不可再入场）",
-          "zh-Hant": "東區入場處（東入口，不可再入場）"
+          "zh-Hans": "东区入场处（东入口；离场后不可由此再次入场）",
+          "zh-Hant": "東區入場處（東入口；離場後不可由此再次入場）"
         },
         "tickets": ["early-east", "am"],
         "days": [1, 2, 3],
