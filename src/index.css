@@ -27,6 +27,63 @@
   --text-secondary: 0.875rem;
 }
 
+/*
+  Each language reads in its own system face. A Japanese face draws the
+  characters that Chinese shares with Japanese in their Japanese shapes and
+  has no Hangul, so the page language chooses the stack. Latin letters take
+  the rounded system face where the platform has one, as in the iOS app.
+*/
+:root {
+  --font-en:
+    ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui,
+    "Segoe UI", "Hiragino Sans", sans-serif;
+  --font-zh-hans:
+    ui-rounded, "SF Pro Rounded", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-zh-hant:
+    ui-rounded, "SF Pro Rounded", "PingFang TC", "Microsoft JhengHei",
+    "Noto Sans TC", "Noto Sans CJK TC", system-ui, sans-serif;
+  --font-ko:
+    ui-rounded, "SF Pro Rounded", "Apple SD Gothic Neo", "Malgun Gothic",
+    "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif;
+}
+
+html:lang(en) {
+  font-family: var(--font-en);
+}
+
+html:lang(zh-Hans) {
+  font-family: var(--font-zh-hans);
+}
+
+html:lang(zh-Hant) {
+  font-family: var(--font-zh-hant);
+}
+
+html:lang(ko) {
+  font-family: var(--font-ko);
+}
+
+/*
+  The display tracking of the pages is tuned for Japanese. Latin letters at
+  the same tracking collide, and Hangul and Chinese read cramped, so the other
+  languages loosen it. English and Korean balance their headings, because they
+  have no authored phrase breaks.
+*/
+html:lang(en) :is(.home, .invite-page) :is(h1, h2, h3, h4) {
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+html:lang(ko) :is(.home, .invite-page) :is(h1, h2, h3, h4) {
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+html:lang(zh) :is(.home, .invite-page) :is(h1, h2, h3, h4) {
+  letter-spacing: -0.02em;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -64,6 +121,14 @@ a {
   line-break: strict;
   overflow-wrap: normal;
   word-break: normal;
+}
+
+:lang(zh) {
+  line-break: strict;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .cjk-phrase {
@@ -724,4 +789,132 @@ h4.cjk-phrase,
   body {
     animation: none;
   }
+}
+
+/* Language switch: a disclosure in the page header, on every public page. */
+.lang-switch {
+  position: relative;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.lang-switch svg {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.lang-switch > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding-inline: 0.15rem;
+  border-radius: 0.5rem;
+  color: inherit;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.lang-switch > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lang-switch > summary .lang-switch__chevron {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.lang-switch[open] > summary .lang-switch__chevron {
+  transform: rotate(180deg);
+}
+
+.lang-switch > ul {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  min-width: 11.5rem;
+  margin: 0;
+  padding: 0.4rem;
+  border: 1px solid #dfe4da;
+  border-radius: 1.1rem;
+  background: #fff;
+  box-shadow: 0 0.9rem 2rem rgb(22 24 21 / 10%);
+  list-style: none;
+}
+
+.lang-switch li > a,
+.lang-switch li > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  color: #161815;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.lang-switch li > a:hover,
+.lang-switch li > button:hover {
+  background: #f3f6ef;
+  text-decoration: none;
+}
+
+.lang-switch li > [aria-current] {
+  color: #253200;
+  font-weight: 700;
+}
+
+.lang-switch li svg {
+  color: #73970f;
+  stroke-width: 2.4;
+}
+
+.lang-switch > summary:focus-visible,
+.lang-switch li > a:focus-visible,
+.lang-switch li > button:focus-visible {
+  outline: 3px solid #749900;
+  outline-offset: 2px;
+}
+
+/* A language's name is always set in that language's own face. */
+.lang-switch :lang(ja) {
+  font-family:
+    "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Hiragino Sans",
+    "Yu Gothic UI", system-ui, sans-serif;
+}
+
+.lang-switch :lang(en) {
+  font-family: var(--font-en);
+}
+
+.lang-switch :lang(zh-Hans) {
+  font-family: var(--font-zh-hans);
+}
+
+.lang-switch :lang(zh-Hant) {
+  font-family: var(--font-zh-hant);
+}
+
+.lang-switch :lang(ko) {
+  font-family: var(--font-ko);
 }

@@ -2,16 +2,26 @@
 import "../index.css";
 
 interface Props {
+  /**
+   * The same page in other languages, as paths: one `hreflang` link each.
+   * Only a page that has one URL per language passes them.
+   */
+  alternates?: Array<{ hreflang: string; path: string }>;
+  /** Path of the canonical URL of this page. */
+  canonicalPath?: string;
   description?: string;
   lang?: string;
   title?: string;
 }
 
 const {
+  alternates = [],
+  canonicalPath,
   description = "コミナビは、カタログの予習からサークル検索、会場マップ、ルートづくりまでをつなぐコミケ非公式ナビゲーションアプリです。",
   lang = "ja",
   title = "コミナビ",
 } = Astro.props;
+const absolute = (path: string) => new URL(path, Astro.site).href;
 ---
 
 <html lang={lang}>
@@ -29,6 +39,20 @@ const {
     <meta name="description" content={description} />
     <meta name="generator" content={Astro.generator} />
     <title>{title}</title>
+    {
+      canonicalPath ? (
+        <link rel="canonical" href={absolute(canonicalPath)} />
+      ) : null
+    }
+    {
+      alternates.map((alternate) => (
+        <link
+          rel="alternate"
+          hreflang={alternate.hreflang}
+          href={absolute(alternate.path)}
+        />
+      ))
+    }
   </head>
   <body>
     <!--
@@ -134,6 +158,27 @@ const {
         <symbol id="icon-navigation" viewBox="0 0 24 24">
           <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
         </symbol>
+        <symbol id="icon-globe" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
+          <path d="M2 12h20"></path>
+        </symbol>
+        <symbol id="icon-chevron-down" viewBox="0 0 24 24">
+          <path d="m6 9 6 6 6-6"></path>
+        </symbol>
+        <symbol id="icon-check" viewBox="0 0 24 24">
+          <path d="M20 6 9 17l-5-5"></path>
+        </symbol>
+        <symbol id="icon-log-in" viewBox="0 0 24 24">
+          <path d="m10 17 5-5-5-5"></path>
+          <path d="M15 12H3"></path>
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+        </symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24">
+          <path d="M12 15V3"></path>
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <path d="m7 10 5 5 5-5"></path>
+        </symbol>
         <symbol id="icon-sparkles" viewBox="0 0 24 24">
           <path
             d="m12 3-1.9 5.1a2 2 0 0 1-1.2 1.2L4 11l4.9 1.7a2 2 0 0 1 1.2 1.2L12 19l1.9-5.1a2 2 0 0 1 1.2-1.2L20 11l-4.9-1.7a2 2 0 0 1-1.2-1.2z"
@@ -142,5 +187,10 @@ const {
       </defs>
     </svg>
     <slot />
+    <script>
+      import { initializeLanguageSwitch } from "../scripts/language-switch";
+
+      initializeLanguageSwitch();
+    </script>
   </body>
 </html>

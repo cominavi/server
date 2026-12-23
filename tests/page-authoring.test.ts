@@ -4,7 +4,9 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import HomePage from "../src/components/pages/HomePage";
+import LanguageSwitch from "../src/components/pages/LanguageSwitch";
 import PrivacyPage from "../src/components/pages/PrivacyPage";
+import { homePath, siteLocales } from "../src/components/pages/site-locale";
 
 test("the homepage body is server-rendered from TSX with all seven features", () => {
   const appStoreURL = "https://apps.apple.com/jp/app/id6795657806";
@@ -38,6 +40,37 @@ test("the homepage body is server-rendered from TSX with all seven features", ()
   assert.match(markup, /プライバシー \/ Privacy/);
 });
 
+test("the homepage renders every language with the same structure", () => {
+  const appStoreURL = "https://apps.apple.com/jp/app/id6795657806";
+  const testFlightURL = "https://testflight.apple.com/join/HrDC1xuC";
+  for (const locale of siteLocales) {
+    const markup = renderToStaticMarkup(
+      createElement(HomePage, { appStoreURL, testFlightURL, locale }),
+    );
+    assert.equal(markup.match(/class="feature-item"/g)?.length, 7, locale);
+    assert.equal(markup.match(/class="ready-step"/g)?.length, 3, locale);
+    assert.match(markup, /<section class="home-ready" id="c109"/, locale);
+    for (const day of ["2026-12-29", "2026-12-30", "2026-12-31"]) {
+      assert.ok(markup.includes(`<time dateTime="${day}">`), locale);
+    }
+    // The route and the Shared Plans passage keep their realtime emphasis.
+    assert.equal(markup.match(/class="home-hero__live"/g)?.length, 1, locale);
+    assert.equal(markup.match(/class="home-live-word"/g)?.length, 2, locale);
+    // No copy mark reaches the page.
+    assert.doesNotMatch(markup, /\{\{|\}\}|\[\[|\]\]|&lt;&lt;|\|/, locale);
+    // The language switch links every language's own homepage.
+    for (const other of siteLocales) {
+      assert.ok(
+        markup.includes(
+          `<a href="${homePath(other)}" hrefLang="${other}" lang="${other}"`,
+        ),
+        `${locale} links ${other}`,
+      );
+    }
+    assert.equal(markup.match(/aria-current="page"/g)?.length, 1, locale);
+  }
+});
+
 test("the privacy body is server-rendered from TSX in Japanese and English", () => {
   const markup = renderToStaticMarkup(createElement(PrivacyPage));
   assert.match(markup, /<main class="privacy">/);
@@ -48,14 +81,52 @@ test("the privacy body is server-rendered from TSX in Japanese and English", () 
 });
 
 test("Astro pages are thin zero-hydration wrappers around TSX", async () => {
-  const [home, privacy] = await Promise.all([
+  const [home, localized, privacy] = await Promise.all([
     readFile(new URL("../src/pages/index.astro", import.meta.url), "utf8"),
+    readFile(
+      new URL("../src/pages/[locale]/index.astro", import.meta.url),
+      "utf8",
+    ),
     readFile(new URL("../src/pages/privacy.astro", import.meta.url), "utf8"),
   ]);
   assert.match(
     home,
     /<HomePage\s+appStoreURL=\{env\.COMINAVI_APP_STORE_URL\}\s+testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\}\s+\/>/,
   );
+  assert.match(
+    localized,
+    /<HomePage\s+appStoreURL=\{env\.COMINAVI_APP_STORE_URL\}\s+testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\}\s+locale=\{locale\}\s+\/>/,
+  );
   assert.match(privacy, /<PrivacyPage \/>/);
-  assert.doesNotMatch(`${home}\n${privacy}`, /client:/);
+  assert.doesNotMatch(`${home}\n${localized}\n${privacy}`, /client:/);
+  // Both homepage wrappers declare every language to search engines.
+  assert.match(home, /alternates=\{homeAlternates\(\)\}/);
+  assert.match(localized, /alternates=\{homeAlternates\(\)\}/);
+});
+
+test("the invitation page never puts the language into its URL", async () => {
+  // The iOS app accepts https://cominavi.net/join/<token> only without a query
+  // or a fragment (SharedPlanInvitationLink.token(from:)), and the universal
+  // link covers /join/* only. A language in the URL would make a shared or
+  // copied link stop opening the app.
+  const join = await readFile(
+    new URL("../src/pages/join/[token].astro", import.meta.url),
+    "utf8",
+  );
+  assert.match(join, /negotiateSiteLocale\(/);
+  assert.doesNotMatch(join, /searchParams|Astro\.url\.search|\?lang=/);
+  assert.match(join, /"Vary", "Accept-Language, Cookie"/);
+  assert.match(join, /const fallbackURL = `cominavi:\/\/join\/\$\{/);
+
+  const markup = renderToStaticMarkup(
+    createElement(LanguageSwitch, {
+      current: "ja",
+      label: "言語",
+      mode: "preference",
+    }),
+  );
+  assert.doesNotMatch(markup, /<a /);
+  assert.equal(markup.match(/<button type="button"/g)?.length, 5);
+  // Without the script nothing can store the choice, so the control is hidden.
+  assert.match(markup, /<details class="lang-switch"[^>]* hidden=""/);
 });

@@ -1,0 +1,55 @@
+---
+import { env } from "cloudflare:workers";
+import HomePage from "../../components/pages/HomePage";
+import { siteCopy } from "../../components/pages/site-copy";
+import {
+  defaultSiteLocale,
+  homeAlternates,
+  homePath,
+  homeRouteParameter,
+  siteLocales,
+  type SiteLocale,
+} from "../../components/pages/site-locale";
+import "../../home.css";
+import Layout from "../../layouts/Layout.astro";
+
+// The homepage in each language other than Japanese, which keeps `/`. The
+// pages are static: `/en/`, `/zh-hans/`, `/zh-hant/`, `/ko/`.
+export function getStaticPaths() {
+  return siteLocales
+    .filter((locale) => locale !== defaultSiteLocale)
+    .map((locale) => ({
+      params: { locale: homeRouteParameter(locale) },
+      props: { locale },
+    }));
+}
+
+interface Props {
+  locale: SiteLocale;
+}
+
+const { locale } = Astro.props;
+const { home } = siteCopy[locale];
+---
+
+<Layout
+  alternates={homeAlternates()}
+  canonicalPath={homePath(locale)}
+  description={home.documentDescription}
+  lang={locale}
+  title={home.documentTitle}
+>
+  <HomePage
+    appStoreURL={env.COMINAVI_APP_STORE_URL}
+    testFlightURL={env.COMINAVI_TESTFLIGHT_URL}
+    locale={locale}
+  />
+</Layout>
+
+<script>
+  import { initializeConventionFloor } from "../../scripts/convention-floor";
+  import { initializeHomeRoute } from "../../scripts/home-route";
+
+  initializeConventionFloor();
+  initializeHomeRoute();
+</script>

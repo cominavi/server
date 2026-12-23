@@ -114,6 +114,30 @@ content sections generally stay open and rely on spacing rather than boxes.
   phones drop it so nothing runs behind the text. The unavailable state swaps in the iOS-like red status
   strip and ambient warning symbol without becoming a generic error card.
 
+- **Readiness steps:** the "before you go" passage after the homepage hero. An
+  accent capsule names the Comiket, the event days stand in hairline rows, and
+  each step is an open row of sequence number, line icon, display phrase, and
+  prose. The invitation page repeats the same steps as one compact hairline
+  list under its actions; it never becomes a card.
+- **Language switch:** a globe, the current language's own name, and a
+  disclosure list of every language under its own name, at the end of the page
+  header. The current language carries a check mark.
+
+## Languages
+
+Japanese is the source. English, Simplified Chinese, Traditional Chinese, and
+Korean follow the terms of the iOS app (`ios/docs/glossary.md`). The homepage
+has one static page for each language (`/`, `/en/`, `/zh-hans/`, `/zh-hant/`,
+`/ko/`). The invitation page has one URL for every language, because the app
+accepts `/join/<token>` only without a query; it follows the language switch,
+then the browser's languages.
+
+Each language reads in its own system face, with the rounded system face for
+Latin letters. Japanese and Chinese display copy breaks only at authored
+phrase marks; English and Korean balance their headings. In an invitation
+title the small action stands where the language puts it: after the plan name
+in Japanese and Korean, before it in English and Chinese.
+
 ## Responsive and motion
 
 At narrow widths the homepage route follows the hero copy and begins inside the

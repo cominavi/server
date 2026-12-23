@@ -1,109 +1,46 @@
 import React from "react";
+import LanguageSwitch from "./LanguageSwitch";
+import { Rich } from "./RichText";
+import { siteCopy } from "./site-copy";
+import { defaultSiteLocale, type SiteLocale } from "./site-locale";
 
 type IconName =
   | "arrow-right"
   | "bookmark"
+  | "calendar-days"
   | "compass"
+  | "download"
   | "external-link"
   | "list-checks"
+  | "log-in"
   | "navigation"
   | "route"
   | "search"
   | "sparkles"
   | "users";
 
-type Feature = {
-  description: string;
-  details: string[];
-  icon: IconName;
-  number: string;
-  title: string[];
-};
-
 type HomePageProps = {
   appStoreURL: string;
   testFlightURL: string;
+  /** Language of the page. Japanese is the source and the default. */
+  locale?: SiteLocale;
 };
 
-const phases: Array<{
-  description: string;
-  features: Feature[];
-  number: string;
-  title: string[];
-}> = [
-  {
-    number: "01",
-    title: ["行く前に、", "ちゃんと", "調べる。"],
-    description:
-      "まだ知らないサークルに出会い、気になる場所を自分の言葉で残す。カタログを見る時間を、当日のための確かな準備に変えます。",
-    features: [
-      {
-        number: "01",
-        icon: "search",
-        title: ["カタログをめくって、", "出会う。"],
-        description:
-          "サークルカットをギャラリーで一覧。ブロックごとの空気を眺めながら、知らなかった作品と自然に出会えます。",
-        details: ["カット一覧", "ブロック別", "iPhone / iPad"],
-      },
-      {
-        number: "02",
-        icon: "sparkles",
-        title: ["気になるサークルを、", "深く知る。"],
-        description:
-          "作家や紹介文、SNSへの入口をひとつの詳細画面に。気になった理由を見失わず、次の発見へ進めます。",
-        details: ["サークル詳細", "作家・紹介文", "SNS"],
-      },
-      {
-        number: "03",
-        icon: "search",
-        title: ["覚えている言葉から、", "探し出す。"],
-        description:
-          "サークル名、作家名、紹介文をまとめて検索。見つけた結果を会場マップへつなぎ、場所まで確かめられます。",
-        details: ["横断検索", "地図へハイライト", "件数表示"],
-      },
-      {
-        number: "04",
-        icon: "bookmark",
-        title: ["行きたい理由ごと、", "残しておく。"],
-        description:
-          "気になるサークルを色分けし、短いメモと一緒に保存。Circle.msとの同期も、必要な人だけ選べます。",
-        details: ["色分け", "メモ", "Circle.ms 同期"],
-      },
-    ],
-  },
-  {
-    number: "02",
-    title: ["会場で、", "迷わず", "まわる。"],
-    description:
-      "広い会場でも、見たい情報だけを手元に。保存したサークルと現在地を結び、次に向かう場所をすぐ判断できます。",
-    features: [
-      {
-        number: "05",
-        icon: "compass",
-        title: ["会場全体を、", "自分の手で見渡す。"],
-        description:
-          "パン、ズーム、回転に対応した会場マップ。参加日やホールを切り替えながら、自分の感覚で全体を把握できます。",
-        details: ["パン・ズーム・回転", "日程切り替え", "ホール切り替え"],
-      },
-      {
-        number: "06",
-        icon: "sparkles",
-        title: ["ジャンルの広がりを、", "地図に重ねる。"],
-        description:
-          "ジャンルごとの配置を地図の上に表示。会場に生まれるまとまりや、思いがけない寄り道を俯瞰できます。",
-        details: ["ジャンルレイヤー", "配置の俯瞰", "表示切り替え"],
-      },
-      {
-        number: "07",
-        icon: "navigation",
-        title: ["寄り道の少ない順番を、", "組み立てる。"],
-        description:
-          "保存したサークルを訪問しやすい順に整理。次の行き先を地図で確かめながら、一日の流れを組み立てられます。",
-        details: ["ルート自動整理", "訪問順", "保存先を地図表示"],
-      },
-    ],
-  },
+// The structure of the capability passages. The words come from the copy of
+// the page's language, in the same order.
+const phaseIcons: IconName[][] = [
+  ["search", "sparkles", "search", "bookmark"],
+  ["compass", "sparkles", "navigation"],
 ];
+
+const routeIcons: IconName[] = ["search", "users", "navigation"];
+
+// Sign in, download the catalog, open the Shared Plan.
+const readyIcons: IconName[] = ["log-in", "download", "users"];
+
+const c109Days = ["2026-12-29", "2026-12-30", "2026-12-31"];
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
 
 function Icon({ name }: { name: IconName }) {
   return (
@@ -121,15 +58,18 @@ function BrandMark() {
   );
 }
 
-function Phrase({ children }: { children: string[] }) {
+function Phrase({ children }: { children: string }) {
   return (
     <span className="cjk-phrase">
-      {children.map((part, index) => (
-        <React.Fragment key={part}>
-          {index > 0 ? <wbr /> : null}
-          {part}
-        </React.Fragment>
-      ))}
+      <Rich live={liveWord}>{children}</Rich>
+    </span>
+  );
+}
+
+function liveWord(content: React.ReactNode, key: number) {
+  return (
+    <span className="home-live-word" key={key}>
+      {content}
     </span>
   );
 }
@@ -137,193 +77,223 @@ function Phrase({ children }: { children: string[] }) {
 export default function HomePage({
   appStoreURL,
   testFlightURL,
+  locale = defaultSiteLocale,
 }: HomePageProps) {
+  const { home, ready, languageLabel } = siteCopy[locale];
+  // The privacy policy has a Japanese and an English part.
+  const privacyURL = locale === "ja" ? "/privacy" : "/privacy#english";
+  let featureNumber = 0;
+
   return (
     <main className="home">
       <section className="home-hero" id="top">
         <header className="home-nav">
-          <a className="home-wordmark" href="#top" aria-label="ComiNavi ホーム">
+          <a
+            className="home-wordmark"
+            href="#top"
+            aria-label={home.nav.homeLabel}
+          >
             <BrandMark />
             <span>ComiNavi</span>
           </a>
-          <nav aria-label="ページ内ナビゲーション">
-            <a href="#features">できること</a>
-            <a href="#shared-plans">Shared Plans</a>
-            <a href="/privacy">Privacy</a>
+          <nav aria-label={home.nav.navigationLabel}>
+            <a className="home-nav__ready" href="#c109">
+              {home.nav.ready}
+            </a>
+            <a className="home-nav__more" href="#features">
+              {home.nav.features}
+            </a>
+            <a className="home-nav__more" href="#shared-plans">
+              {home.nav.sharedPlans}
+            </a>
+            <a className="home-nav__more" href={privacyURL}>
+              {home.nav.privacy}
+            </a>
+            <LanguageSwitch
+              current={locale}
+              label={languageLabel}
+              mode="routes"
+            />
           </nav>
         </header>
 
         <div className="home-hero__stage">
           <div className="home-hero__copy">
             <h1>
-              <span className="cjk-phrase">
-                調べる
-                <wbr />
-                ところから、
-                <wbr />
-                迷わず会える
-                <wbr />
-                ところまで。
-              </span>
+              <Phrase>{home.hero.title}</Phrase>
             </h1>
             <p className="home-hero__subtitle">
-              <Phrase children={["コミケ非公式", "ナビゲーション", "アプリ"]} />
+              <Phrase>{home.hero.subtitle}</Phrase>
             </p>
             <p className="home-hero__lead cjk-phrase">
-              見つける。残す。
-              <strong className="home-hero__live">
-                リアルタイムで、
-                <wbr />
-                いっしょに計画する。
-              </strong>
-              そして、会場で
-              <wbr />
-              たどり着く。コミナビは、コミケの準備から
-              <wbr />
-              当日までを
-              <wbr />
-              ひとつの道筋に
-              <wbr />
-              つなぎます。
+              <Rich
+                live={(content, key) => (
+                  <strong className="home-hero__live" key={key}>
+                    {content}
+                  </strong>
+                )}
+              >
+                {home.hero.lead}
+              </Rich>
             </p>
             <div className="home-hero__actions">
               <a
                 className="home-primary-action"
                 href={appStoreURL}
-                aria-label="App Store で入手（外部サイト）"
+                aria-label={home.hero.storeActionLabel}
               >
                 <span className="home-primary-action__copy">
-                  <span>iPhone / iPad</span>
-                  <strong>App Store で入手</strong>
+                  <span>{home.hero.storePlatforms}</span>
+                  <strong>{home.hero.storeAction}</strong>
                 </span>
                 <Icon name="external-link" />
               </a>
               <div className="home-hero__action-meta">
+                <a href="#c109">
+                  <span>{home.hero.seeReady}</span>
+                  <Icon name="arrow-right" />
+                </a>
                 <a href={testFlightURL}>
-                  <span>ベータ版を TestFlight で試す</span>
+                  <span>{home.hero.testFlight}</span>
                   <Icon name="external-link" />
                 </a>
                 <a href="#features">
-                  <span>できることを見る</span>
+                  <span>{home.hero.seeFeatures}</span>
                   <Icon name="arrow-right" />
                 </a>
               </div>
             </div>
           </div>
 
-          <div className="home-route" aria-label="コミナビでつながる三つの場面">
+          <div className="home-route" aria-label={home.route.label}>
             <svg className="home-route__line" aria-hidden="true">
               <path data-route-path />
             </svg>
             <ol>
-              <li>
-                <span>01</span>
-                <Icon name="search" />
-                <div>
-                  <strong>探す・見つける</strong>
-                  <p>
-                    <Phrase
-                      children={[
-                        "カタログと検索から、",
-                        "まだ知らない作品へ。",
-                      ]}
-                    />
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span>02</span>
-                <Icon name="users" />
-                <div>
-                  <strong>
-                    <span className="home-live-word">リアルタイム</span>
-                    で計画する
-                  </strong>
-                  <p>
-                    <Phrase
-                      children={[
-                        "サークル、メモ、",
-                        "購入予定の変更を、",
-                        "みんなのプランへ",
-                        "すぐに共有。",
-                      ]}
-                    />
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span>03</span>
-                <Icon name="navigation" />
-                <div>
-                  <strong>会場でたどり着く</strong>
-                  <p>
-                    <Phrase
-                      children={[
-                        "保存した場所とルートを、",
-                        "迷わない一日のために。",
-                      ]}
-                    />
-                  </p>
-                </div>
-              </li>
+              {home.route.stops.map((stop, index) => (
+                <li key={stop.title}>
+                  <span>{twoDigits(index + 1)}</span>
+                  <Icon name={routeIcons[index]} />
+                  <div>
+                    <strong>
+                      <Rich live={liveWord}>{stop.title}</Rich>
+                    </strong>
+                    <p>
+                      <Phrase>{stop.description}</Phrase>
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ol>
           </div>
         </div>
       </section>
 
-      <section className="home-thought" aria-label="コミナビの思い">
+      <section className="home-ready" id="c109" aria-labelledby="c109-title">
+        <svg className="home-ready__ambient" aria-hidden="true">
+          <use href="#icon-calendar-days" />
+        </svg>
+        <div className="home-ready__inner">
+          <header className="home-ready__header">
+            <p className="home-ready__event">
+              <strong>C109</strong>
+              <span>{ready.place}</span>
+            </p>
+            <h2 id="c109-title">
+              <Phrase>{ready.title}</Phrase>
+            </h2>
+            <p className="home-ready__lead">{ready.lead}</p>
+            <div className="home-ready__days">
+              <h3>{ready.daysLabel}</h3>
+              <dl>
+                {ready.days.map((day, index) => (
+                  <div key={day.name}>
+                    <dt>{day.name}</dt>
+                    <dd>
+                      <time dateTime={c109Days[index]}>{day.date}</time>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </header>
+
+          <div className="home-ready__body">
+            <ol className="home-ready__steps">
+              {ready.steps.map((step, index) => (
+                <li className="ready-step" key={step.title}>
+                  <div className="ready-step__marker">
+                    <span>{twoDigits(index + 1)}</span>
+                    <Icon name={readyIcons[index]} />
+                  </div>
+                  <div className="ready-step__body">
+                    <h3>
+                      <Phrase>{step.title}</Phrase>
+                    </h3>
+                    <p>{step.description}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+
+            <p className="home-ready__notice">
+              <span>{ready.notice}</span>
+              <a href={ready.official.href} rel="noopener">
+                <span>{ready.official.label}</span>
+                <Icon name="external-link" />
+              </a>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="home-thought" aria-label={home.thought.label}>
         <Icon name="sparkles" />
         <p className="cjk-phrase">
-          好きなものに
-          <wbr />
-          会える一日は、
-          <wbr />
-          準備の時間から
-          <wbr />
-          始まっている。
+          <Rich>{home.thought.text}</Rich>
         </p>
       </section>
 
       <section className="home-features" id="features">
         <header className="home-features__intro">
           <h2>
-            <Phrase children={["一日の流れに、", "必要な道具を。"]} />
+            <Phrase>{home.features.title}</Phrase>
           </h2>
-          <p>
-            機能を増やすためではなく、次に何をすればいいかが自然に見えるために。
-            調べる時間と歩く時間を、同じ感覚でつなぎます。
-          </p>
+          <p>{home.features.description}</p>
         </header>
 
-        {phases.map((phase) => (
-          <section className="home-phase" key={phase.number}>
+        {home.features.phases.map((phase, phaseIndex) => (
+          <section className="home-phase" key={phase.title}>
             <header className="home-phase__header">
-              <span>{phase.number}</span>
+              <span>{twoDigits(phaseIndex + 1)}</span>
               <h3>
-                <Phrase children={phase.title} />
+                <Phrase>{phase.title}</Phrase>
               </h3>
               <p>{phase.description}</p>
             </header>
             <ol className="home-feature-list">
-              {phase.features.map((feature) => (
-                <li className="feature-item" key={feature.number}>
-                  <div className="feature-item__marker">
-                    <span>{feature.number}</span>
-                    <Icon name={feature.icon} />
-                  </div>
-                  <div className="feature-item__body">
-                    <h4>
-                      <Phrase children={feature.title} />
-                    </h4>
-                    <p>{feature.description}</p>
-                    <ul aria-label="機能の要点">
-                      {feature.details.map((detail) => (
-                        <li key={detail}>{detail}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </li>
-              ))}
+              {phase.features.map((feature, featureIndex) => {
+                featureNumber += 1;
+                return (
+                  <li className="feature-item" key={feature.title}>
+                    <div className="feature-item__marker">
+                      <span>{twoDigits(featureNumber)}</span>
+                      <Icon name={phaseIcons[phaseIndex][featureIndex]} />
+                    </div>
+                    <div className="feature-item__body">
+                      <h4>
+                        <Phrase>{feature.title}</Phrase>
+                      </h4>
+                      <p>{feature.description}</p>
+                      <ul aria-label={home.features.detailsLabel}>
+                        {feature.details.map((detail) => (
+                          <li key={detail}>{detail}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           </section>
         ))}
@@ -343,31 +313,26 @@ export default function HomePage({
         <div className="home-shared__content">
           <h2>
             <span className="cjk-phrase">
-              みんなの変更が、
-              <wbr />
-              <span className="home-shared__live-phrase">
-                <span className="home-live-word">リアルタイム</span>で
-              </span>
-              <wbr />
-              ひとつのプランに。
+              <Rich live={liveWord} groupClassName="home-shared__live-phrase">
+                {home.shared.title}
+              </Rich>
             </span>
           </h2>
           <p>
-            <span lang="en">Shared Plans</span>
-            では、行きたいサークル、メモ、購入予定を仲間とリアルタイムに共有。誰かの変更がすぐに届くから、それぞれの「欲しい」と「買いに行ける」を、いつでも同じ計画で確かめられます。
+            <Rich>{home.shared.description}</Rich>
           </p>
           <ul>
             <li>
               <Icon name="bookmark" />
-              <span>サークルとメモを共有</span>
+              <span>{home.shared.points[0]}</span>
             </li>
             <li>
               <Icon name="list-checks" />
-              <span>購入予定と担当を整理</span>
+              <span>{home.shared.points[1]}</span>
             </li>
             <li>
               <Icon name="users" />
-              <span>変更をリアルタイムで共有</span>
+              <span>{home.shared.points[2]}</span>
             </li>
           </ul>
         </div>
@@ -378,20 +343,18 @@ export default function HomePage({
           <a
             className="home-wordmark"
             href="#top"
-            aria-label="ComiNavi ページの先頭へ"
+            aria-label={home.footer.topLabel}
           >
             <BrandMark />
             <span>ComiNavi</span>
           </a>
-          <p>
-            コミケの準備から当日まで。好きなものへ、迷わず会いに行くために。
-          </p>
+          <p>{home.footer.tagline}</p>
         </div>
-        <nav aria-label="フッターナビゲーション">
-          <a href="/privacy">プライバシー / Privacy</a>
+        <nav aria-label={home.footer.navigationLabel}>
+          <a href={privacyURL}>{home.footer.privacy}</a>
           <a href="https://github.com/ProjectAnni/cominavi">GitHub</a>
         </nav>
-        <p>掲載内容は予告なく変わる場合があります。</p>
+        <p>{home.footer.notice}</p>
       </footer>
     </main>
   );

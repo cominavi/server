@@ -1,11 +1,12 @@
 ---
 import { env } from "cloudflare:workers";
 import HomePage from "../components/pages/HomePage";
+import { homeAlternates } from "../components/pages/site-locale";
 import "../home.css";
 import Layout from "../layouts/Layout.astro";
 ---
 
-<Layout>
+<Layout alternates={homeAlternates()} canonicalPath="/">
   <HomePage
     appStoreURL={env.COMINAVI_APP_STORE_URL}
     testFlightURL={env.COMINAVI_TESTFLIGHT_URL}

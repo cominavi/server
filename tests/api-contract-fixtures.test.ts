@@ -14,6 +14,7 @@ import {
   parseMembershipMutation,
   parseOwnershipTransfer,
 } from "../src/lib/server/shared-plans";
+import { siteCopy } from "../src/components/pages/site-copy";
 import { GET as getAppleAssociation } from "../src/pages/.well-known/apple-app-site-association";
 
 test("the direct profile fixture exposes only controlled public avatar URLs", () => {
@@ -336,7 +337,15 @@ test("join capabilities are crawlable but never cached, referred, or indexed", (
   assert.match(source, /invitation\.inviter\.displayName/);
   assert.match(source, /invitation\.inviter\.avatarURL/);
   assert.match(source, /class="invite-title__plan"/);
-  assert.match(source, /class="invite-title__action">に参加/);
+  // The small action beside the plan name comes from the copy of the page's
+  // language; Japanese keeps it after the name.
+  assert.equal(
+    source.match(/class="invite-title__action">\s*\{invite\.joinAction\}/g)
+      ?.length,
+    2,
+  );
+  assert.equal(siteCopy.ja.invite.joinAction, "に参加");
+  assert.equal(siteCopy.ja.invite.joinActionPosition, "after");
   assert.doesNotMatch(source, /「\{invitation\.planName\}」/);
 });
 
@@ -352,10 +361,16 @@ test("join page sends visitors to the App Store", () => {
   // asserted in page-authoring.test.ts; this test covers the join page and
   // wrangler.
   assert.match(pageSource, /env\.COMINAVI_APP_STORE_URL/);
-  assert.equal(pageSource.match(/App Store で入手/g)?.length, 2);
+  // Both invitation states offer the App Store, in the page's language.
+  assert.equal(pageSource.match(/<span>\{invite\.store\}<\/span>/g)?.length, 2);
+  assert.equal(siteCopy.ja.invite.store, "App Store で入手");
   assert.doesNotMatch(pageSource, /TestFlight/);
   assert.match(homeSource, /env\.COMINAVI_APP_STORE_URL/);
-  assert.match(homeComponentSource, /App Store で入手/);
+  assert.match(homeComponentSource, /\{home\.hero\.storeAction\}/);
+  assert.equal(siteCopy.ja.home.hero.storeAction, "App Store で入手");
+  for (const copy of Object.values(siteCopy)) {
+    assert.doesNotMatch(JSON.stringify(copy.invite), /TestFlight/);
+  }
   assert.match(
     wranglerSource,
     /"COMINAVI_TESTFLIGHT_URL": "https:\/\/testflight\.apple\.com\/join\/HrDC1xuC"/,

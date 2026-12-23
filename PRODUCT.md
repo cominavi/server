@@ -66,8 +66,8 @@ optional compatibility destination.
 
 ## Evidence on Hand
 
-- Existing public copy and seven factual capability descriptions in
-  `server/src/components/pages/HomePage.tsx`.
+- Existing public copy and seven factual capability descriptions, in five
+  languages, in `server/src/components/pages/site-copy/`.
 - Current invitation requirements and states in
   `server/src/pages/join/[token].astro`.
 - The incumbent focused-action components in

@@ -1,12 +1,32 @@
 ---
 import { env } from "cloudflare:workers";
+import LanguageSwitch from "../../components/pages/LanguageSwitch";
+import { Rich } from "../../components/pages/RichText";
+import { siteCopy } from "../../components/pages/site-copy";
+import {
+  homePath,
+  negotiateSiteLocale,
+} from "../../components/pages/site-locale";
 import Layout from "../../layouts/Layout.astro";
 import { previewInvitation } from "../../lib/server/shared-plans";
 
 export const prerender = false;
 
+// This page has one URL for every language. The iOS app accepts
+// `https://cominavi.net/join/<token>` only without a query or a fragment, and
+// the universal link covers `/join/*` only, so the language never goes into
+// the URL. It comes from the cookie that the language switch writes, then
+// from `Accept-Language`.
+const locale = negotiateSiteLocale(
+  Astro.request.headers.get("Accept-Language"),
+  Astro.request.headers.get("Cookie"),
+);
+const { invite, ready, languageLabel } = siteCopy[locale];
+
 Astro.response.headers.set("Cache-Control", "no-store");
+Astro.response.headers.set("Content-Language", locale);
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
+Astro.response.headers.set("Vary", "Accept-Language, Cookie");
 Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 
 const token = Astro.params.token ?? "";
@@ -26,32 +46,60 @@ if ((await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
 
 const fallbackURL = `cominavi://join/${encodeURIComponent(token)}`;
 const expiration = invitation
-  ? new Intl.DateTimeFormat("ja-JP", {
-      dateStyle: "long",
-      timeStyle: "short",
-      timeZone: "Asia/Tokyo",
-    }).format(new Date(invitation.expiresAt))
+  ? invite.japanTime(
+      new Intl.DateTimeFormat(invite.dateLocale, {
+        dateStyle: "long",
+        timeStyle: "short",
+        timeZone: "Asia/Tokyo",
+      }).format(new Date(invitation.expiresAt)),
+    )
   : null;
 const inviterInitial = invitation
   ? (Array.from(invitation.inviter.displayName.trim()).at(0) ?? "C")
   : "C";
+
+// The short "before you go" list: sign in, download the catalog, open the
+// plan. The dates and the catalog size are C109 facts, so only a C109 plan
+// shows them.
+const isC109 = invitation?.comiketNo === 109;
+const readyIcons = ["log-in", "download", "users"];
+const readySteps = ready.steps.map((step, index) => ({
+  icon: readyIcons[index],
+  title: step.shortTitle,
+  detail:
+    index === 1 && isC109 ? ready.shortCatalogDetailC109 : step.shortDetail,
+}));
 ---
 
 <Layout
   title={invitation
-    ? `${invitation.planName}に参加 | ComiNavi`
-    : "この招待は利用できません | ComiNavi"}
-  description="ComiNavi の Shared Plan 招待を確認して、アプリで参加できます。"
+    ? invite.documentTitle(invitation.planName)
+    : invite.unavailableDocumentTitle}
+  description={invite.documentDescription}
+  lang={locale}
 >
   <main class:list={["invite-page", { "invite-page--error": !invitation }]}>
     <header class="invite-nav">
-      <a class="invite-wordmark" href="/" aria-label="ComiNavi ホーム">
+      <a
+        class="invite-wordmark"
+        href={homePath(locale)}
+        aria-label={invite.homeLabel}
+      >
         <svg class="brand-mark" aria-hidden="true">
           <use href="#brand-cominavi"></use>
         </svg>
         <span>ComiNavi</span>
       </a>
-      <a class="invite-nav__about" href="/#features">ComiNavi とは</a>
+      <div class="invite-nav__links">
+        <a class="invite-nav__about" href={`${homePath(locale)}#features`}
+          >{invite.about}</a
+        >
+        <LanguageSwitch
+          current={locale}
+          label={languageLabel}
+          mode="preference"
+        />
+      </div>
     </header>
 
     {
@@ -68,21 +116,41 @@ const inviterInitial = invitation
             <svg aria-hidden="true">
               <use href="#icon-users" />
             </svg>
-            <span>共有プランへの招待</span>
+            <span>{invite.orientation}</span>
           </div>
 
           <div class="invite-content">
             <h1 id="invite-title" class="invite-title">
-              <span class="invite-title__plan">{invitation.planName}</span>{" "}
-              <span class="invite-title__action">に参加</span>
+              {invite.joinActionPosition === "before" ? (
+                <>
+                  <span class="invite-title__action">
+                    {invite.joinAction}
+                  </span>{" "}
+                </>
+              ) : null}
+              <span class="invite-title__plan">{invitation.planName}</span>
+              {invite.joinActionPosition === "after" ? (
+                <>
+                  {" "}
+                  <span class="invite-title__action">{invite.joinAction}</span>
+                </>
+              ) : null}
             </h1>
             <p class="invite-content__lead invite-phrases">
-              <span>サークル、メモ、購入予定を共有して、</span>
-              <span>みんなの「行きたい」を</span>
-              <span>当日の動けるプランへ。</span>
+              {
+                // Each phrase stays whole and the line breaks between
+                // phrases. A phrase that ends with a space keeps that space
+                // outside its box, where it does not collapse.
+                invite.lead.split("|").map((phrase) => (
+                  <>
+                    <span>{phrase.trimEnd()}</span>
+                    {phrase.endsWith(" ") ? " " : ""}
+                  </>
+                ))
+              }
             </p>
 
-            <div class="invite-context" aria-label="招待の詳細">
+            <div class="invite-context" aria-label={invite.detailsLabel}>
               <div class="invite-person">
                 <div class="invite-avatar" aria-hidden="true">
                   <span>{inviterInitial}</span>
@@ -96,7 +164,7 @@ const inviterInitial = invitation
                   ) : null}
                 </div>
                 <div>
-                  <span>招待した人</span>
+                  <span>{invite.invitedBy}</span>
                   <strong>{invitation.inviter.displayName}</strong>
                 </div>
               </div>
@@ -107,21 +175,19 @@ const inviterInitial = invitation
                     <svg aria-hidden="true">
                       <use href="#icon-calendar-days" />
                     </svg>
-                    開催回
+                    {invite.eventLabel}
                   </dt>
-                  <dd>コミックマーケット {invitation.comiketNo}</dd>
+                  <dd>{invite.eventName(invitation.comiketNo)}</dd>
                 </div>
                 <div>
                   <dt>
                     <svg aria-hidden="true">
                       <use href="#icon-clock" />
                     </svg>
-                    有効期限
+                    {invite.expiresLabel}
                   </dt>
                   <dd>
-                    <time datetime={invitation.expiresAt}>
-                      {expiration}（日本時間）
-                    </time>
+                    <time datetime={invitation.expiresAt}>{expiration}</time>
                   </dd>
                 </div>
               </dl>
@@ -135,7 +201,7 @@ const inviterInitial = invitation
                 <svg aria-hidden="true">
                   <use href="#icon-smartphone" />
                 </svg>
-                <span>ComiNavi で開く</span>
+                <span>{invite.open}</span>
                 <svg aria-hidden="true">
                   <use href="#icon-arrow-right" />
                 </svg>
@@ -144,7 +210,7 @@ const inviterInitial = invitation
                 class="invite-action invite-action--secondary"
                 href={env.COMINAVI_APP_STORE_URL}
               >
-                <span>App Store で入手</span>
+                <span>{invite.store}</span>
                 <svg aria-hidden="true">
                   <use href="#icon-external-link" />
                 </svg>
@@ -156,23 +222,34 @@ const inviterInitial = invitation
                 <use href="#icon-shield-check" />
               </svg>
               <span class="cjk-phrase">
-                参加前に
-                <wbr />
-                アプリでサインインし、
-                <wbr />
-                あなた自身の
-                <wbr />
-                表示名とアバターを
-                <wbr />
-                確認します。
-                <wbr />
-                この招待リンクは
-                <wbr />
-                特定の受取人に
-                <wbr />
-                固定されていません。
+                <Rich text={invite.privacy} />
               </span>
             </p>
+
+            <section class="invite-ready" aria-labelledby="invite-ready-title">
+              <h2 id="invite-ready-title">
+                <svg aria-hidden="true">
+                  <use href="#icon-list-checks" />
+                </svg>
+                <span>{ready.shortTitle}</span>
+              </h2>
+              {isC109 ? (
+                <p class="invite-ready__event">{ready.shortEvent}</p>
+              ) : null}
+              <ol>
+                {readySteps.map((step) => (
+                  <li>
+                    <svg aria-hidden="true">
+                      <use href={`#icon-${step.icon}`} />
+                    </svg>
+                    <div>
+                      <strong>{step.title}</strong>
+                      <span>{step.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
           </div>
         </section>
       ) : (
@@ -188,29 +265,20 @@ const inviterInitial = invitation
             <svg aria-hidden="true">
               <use href="#icon-triangle-alert" />
             </svg>
-            <p>リンクを確認できませんでした。</p>
+            <p>{invite.unavailable.status}</p>
           </div>
 
           <div class="invite-content">
-            <h1 id="invite-title">この招待は利用できません</h1>
+            <h1 id="invite-title">{invite.unavailable.title}</h1>
             <p class="invite-content__lead cjk-phrase">
-              リンクが無効、
-              <wbr />
-              有効期限切れ、
-              <wbr />
-              または取り消された
-              <wbr />
-              可能性があります。
-              <wbr />
-              招待した人に
-              <wbr />
-              新しいリンクを
-              <wbr />
-              確認してください。
+              <Rich text={invite.unavailable.lead} />
             </p>
             <div class="invite-actions">
-              <a class="invite-action invite-action--primary" href="/">
-                <span>ComiNavi について見る</span>
+              <a
+                class="invite-action invite-action--primary"
+                href={homePath(locale)}
+              >
+                <span>{invite.unavailable.aboutAction}</span>
                 <svg aria-hidden="true">
                   <use href="#icon-arrow-right" />
                 </svg>
@@ -219,7 +287,7 @@ const inviterInitial = invitation
                 class="invite-action invite-action--secondary"
                 href={env.COMINAVI_APP_STORE_URL}
               >
-                <span>App Store で入手</span>
+                <span>{invite.store}</span>
                 <svg aria-hidden="true">
                   <use href="#icon-external-link" />
                 </svg>
@@ -273,6 +341,13 @@ const inviterInitial = invitation
   .invite-nav__about {
     color: inherit;
     text-decoration: none;
+  }
+
+  .invite-nav__links {
+    display: flex;
+    align-items: center;
+    gap: clamp(1rem, 2.5vw, 2rem);
+    color: var(--invite-muted);
   }
 
   .invite-wordmark {
@@ -595,6 +670,78 @@ const inviterInitial = invitation
     height: 1rem;
     margin-top: 0.2rem;
     color: #73970f;
+  }
+
+  /* The short "before you go" list, in open hairline rows. */
+  .invite-ready {
+    margin-top: clamp(2.5rem, 5vw, 3.5rem);
+  }
+
+  .invite-ready h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    color: var(--invite-accent-ink);
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .invite-ready h2 svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    color: #73970f;
+  }
+
+  .invite-ready__event {
+    margin: 0.6rem 0 0;
+    color: var(--invite-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.7;
+  }
+
+  .invite-ready ol {
+    margin: 1rem 0 0;
+    padding: 0;
+    border-bottom: 1px solid var(--invite-line);
+    list-style: none;
+  }
+
+  .invite-ready li {
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    gap: 0.9rem;
+    align-items: start;
+    padding: 0.95rem 0;
+    border-top: 1px solid var(--invite-line);
+  }
+
+  .invite-ready li > svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.12rem;
+    color: #73970f;
+    stroke-width: 1.8;
+  }
+
+  .invite-ready li > div {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .invite-ready li strong {
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.55;
+  }
+
+  .invite-ready li span {
+    color: var(--invite-muted);
+    font-size: 0.78rem;
+    line-height: 1.75;
+    text-wrap: pretty;
   }
 
   .invite-surface--error {
