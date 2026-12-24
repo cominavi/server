@@ -780,6 +780,183 @@ for (const [name, late] of Object.entries(lateEdits))
       await syncBoth();
     });
 
+const bought = (needID: string, fulfilledQuantity: number) => ({
+  type: "shared_plan.need.fulfilled_quantity.v1" as const,
+  payload: { v: 1, wcID: lateWcID, needID, fulfilledQuantity },
+});
+const repeats = (document: PlanDocument, type: string) =>
+  Object.values(document.operations).filter(
+    (operation) => operation.type === type,
+  ).length;
+
+test("a late purchase and one after the resolution are a question", async () => {
+  const { plan, sessions, syncBoth, first, second, root, needID } =
+    await circleAddedTwice();
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  first.apply(combine(lateWcID, root));
+  first.apply(bought(needID, 1));
+  second.apply(bought(needID, 2));
+  await syncBoth();
+  for (const { document } of [first, second]) {
+    const need = document.circles[lateWcID]!.needs[needID]!;
+    const values = Automerge.getConflicts(need, "fulfilledQuantity");
+    assert.deepEqual(Object.values(values ?? {}).sort(), [1, 2]);
+  }
+});
+
+test("a late purchase adds to one that the resolution knew", async () => {
+  const { plan, sessions, syncBoth, first, second, root, needID } =
+    await circleAddedTwice();
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  const third = await plan.bootstrapDevice();
+  const thirdSession = await plan.connect(third);
+  third.apply(bought(needID, 1));
+  assert.equal(await plan.syncUntilQuiet(third, thirdSession), null);
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  first.apply(combine(lateWcID, root));
+  // Without the purchase of the third device.
+  second.apply(bought(needID, 2));
+  await syncBoth();
+  for (const { document } of [first, second])
+    assert.equal(
+      document.circles[lateWcID]!.needs[needID]!.fulfilledQuantity,
+      3,
+    );
+});
+
+test("a late edit survives a second resolution, and an edit of a kept copy is not repeated", async () => {
+  const { plan, sessions, syncBoth, first, second, root, needID } =
+    await circleAddedTwice();
+  const third = await plan.bootstrapDevice();
+  const thirdSession = await plan.connect(third);
+  third.edit(lateWcID);
+  third.apply({
+    type: "shared_plan.circle.communication.set.v1",
+    payload: { v: 1, wcID: lateWcID, key: "so1.b", value: true },
+  });
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  first.apply(combine(lateWcID, root));
+  for (let round = 0; round < 3; round += 1) {
+    assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+    assert.equal(await plan.syncUntilQuiet(third, thirdSession), null);
+  }
+  assert.equal(
+    repeats(third.document, "shared_plan.circle.communication.set.v1"),
+    1,
+  );
+  // The first device combines again before it receives the late edit.
+  first.apply(combine(lateWcID, root));
+  second.apply(bought(needID, 2));
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  await syncBoth();
+  for (const { document } of [first, second]) {
+    const circle = document.circles[lateWcID]!;
+    assert.equal(circle.needs[needID]!.fulfilledQuantity, 2);
+    assert.equal(circle.communicationState["so1.b"], true);
+    assert.equal(
+      Automerge.getConflicts(document.circles, String(lateWcID)),
+      undefined,
+    );
+    assert.equal(
+      repeats(document, "shared_plan.need.fulfilled_quantity.v1"),
+      3,
+    );
+  }
+});
+
+test("an offline batch on a replaced copy is repeated in order, once", async () => {
+  const { plan, sessions, syncBoth, first, second, root, needID } =
+    await circleAddedTwice();
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  first.apply(combine(lateWcID, root));
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  const memo = (index: number, deleteCount: number, text: string) =>
+    second.apply({
+      type: "shared_plan.circle.memo.splice.v1",
+      payload: { v: 1, wcID: lateWcID, index, deleteCount, text },
+    });
+  const newNeedID = crypto.randomUUID();
+  second.apply(bought(needID, 1));
+  memo(0, 0, "abc");
+  second.apply({
+    type: "shared_plan.need.create.v1",
+    payload: {
+      v: 1,
+      wcID: lateWcID,
+      needID: newNeedID,
+      requesterUserID: editorPublicID,
+      wantedQuantity: 3,
+    },
+  });
+  memo(1, 1, "X");
+  second.apply(bought(newNeedID, 3));
+  second.apply(bought(needID, 2));
+  await syncBoth();
+  // A later edit does not repeat them again.
+  first.edit(9790);
+  second.apply(bought(needID, 1));
+  await syncBoth();
+  for (const { document } of [first, second]) {
+    const circle = document.circles[lateWcID]!;
+    assert.equal(circle.memo, "aXc");
+    assert.equal(circle.needs[needID]!.fulfilledQuantity, 1);
+    assert.equal(circle.needs[newNeedID]!.fulfilledQuantity, 3);
+    assert.equal(
+      Automerge.getConflicts(circle.needs[needID]!, "fulfilledQuantity"),
+      undefined,
+    );
+    assert.equal(
+      repeats(document, "shared_plan.need.fulfilled_quantity.v1"),
+      3 * 2 + 1,
+    );
+  }
+});
+
+test("a late edit of a replaced need stays visible", async () => {
+  const { plan, devices, sessions, syncBoth } = await twoDevices({
+    carryEdits: "true",
+  });
+  const [first, second] = devices;
+  first.edit(lateWcID);
+  await syncBoth();
+  const needID = crypto.randomUUID();
+  const roots = devices.map((device) =>
+    device.apply({
+      type: "shared_plan.need.create.v1",
+      payload: {
+        v: 1,
+        wcID: lateWcID,
+        needID,
+        requesterUserID: editorPublicID,
+        wantedQuantity: 1,
+      },
+    }),
+  );
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  first.apply({
+    type: "shared_plan.need.resolve_parent.v1",
+    payload: {
+      v: 1,
+      wcID: lateWcID,
+      needID,
+      selectedParentOperationID: roots[0]!,
+      state: "active",
+      nestedResolutions: [],
+    },
+  });
+  second.apply(bought(needID, 1));
+  await syncBoth();
+  for (const { document } of [first, second])
+    assert.equal(
+      document.circles[lateWcID]!.needs[needID]!.fulfilledQuantity,
+      1,
+    );
+});
+
 test("a second resolution that keeps the same root is refused", async () => {
   const { plan, devices, sessions, syncBoth } = await twoDevices();
   const root = devices[0].edit(9706);

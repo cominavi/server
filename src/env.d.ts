@@ -43,6 +43,7 @@ interface CominaviWorkerEnv {
    * Production never did either, and no released client was tested with it, so
    * the variable is not set and only delete-versus-edit conflicts are. */
   COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED?: string;
+  COMINAVI_SHARED_PLAN_CARRY_EDITS_ENABLED?: string;
   TWITTERAPI_IO_API_KEY: string;
   COMINAVI_DB: D1Database;
   COMINAVI_FOLLOWING_SNAPSHOTS: KVNamespace;

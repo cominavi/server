@@ -870,6 +870,8 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         membershipEpoch: snapshot.membershipEpoch,
         suppressRegisterConflicts:
           this.env.COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED !== "true",
+        carryLateEdits:
+          this.env.COMINAVI_SHARED_PLAN_CARRY_EDITS_ENABLED === "true",
       });
       metrics.stage = "outbox";
       const outbox = await this.prepareNotificationOutbox(

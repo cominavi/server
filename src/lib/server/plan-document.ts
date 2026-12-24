@@ -1,6 +1,7 @@
 import type { SyncMetrics } from "./plan-sync-diagnostics";
 import * as Automerge from "@automerge/automerge";
 import { sha256Hex } from "./auth-sessions";
+import { carryLateEdits } from "./plan-edit-carry";
 import { isCanonicalSyncUUID } from "./sync-protocol";
 
 export interface PlanDocument {
@@ -89,6 +90,8 @@ export interface PlanMutationValidationContext {
    * conflicts are always reported. See COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED.
    */
   suppressRegisterConflicts?: boolean;
+  /** Repeat the edits that a parent resolution hides (plan-edit-carry.ts). */
+  carryLateEdits?: boolean;
 }
 
 export interface ValidatedPlanOperation {
@@ -426,7 +429,13 @@ export async function validatePlanMutation(
       freePlanDocument(document);
   }
 
-  const working = validationWorking;
+  let working = validationWorking;
+  if (context.carryLateEdits)
+    ({ document: working } = await carryLateEdits(
+      working,
+      current.operations,
+      maximumOperations,
+    ));
   validateDocumentStructure(working, context.planID, context.comiketNo, false);
   const saved = Automerge.save(working);
   if (saved.byteLength > maximumSavedDocumentBytes)
@@ -436,7 +445,13 @@ export async function validatePlanMutation(
     working,
     context.suppressRegisterConflicts,
   );
-  return { document: working, operations, conflicts, heads: finalHeads, saved };
+  return {
+    document: working,
+    operations,
+    conflicts,
+    heads: sortedHeads(working),
+    saved,
+  };
 }
 
 export async function detectPlanConflicts(
@@ -957,7 +972,7 @@ export function forkPlanDocument(
  * for every later frame, and a panic can leave the WebAssembly instance
  * damaged. Applying the same changes to an empty document has no such walk.
  */
-function replayHistory(
+export function replayHistory(
   source: Automerge.Doc<PlanDocument>,
   heads: readonly string[],
   actor?: string,
@@ -1015,7 +1030,7 @@ function isAtChange(
 }
 
 /** Only for a document that no other document and no caller still uses. */
-function freePlanDocument(
+export function freePlanDocument(
   document: Automerge.Doc<PlanDocument> | undefined,
 ): void {
   if (!document) return;
@@ -2034,7 +2049,9 @@ function cloneNeed(value: PlanNeed): PlanNeed {
   };
 }
 
-function isParentResolution(operation: PlanOperation | undefined): boolean {
+export function isParentResolution(
+  operation: PlanOperation | undefined,
+): boolean {
   return (
     operation?.type === "shared_plan.circle.resolve_parent.v1" ||
     operation?.type === "shared_plan.need.resolve_parent.v1"
