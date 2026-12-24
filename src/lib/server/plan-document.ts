@@ -2620,7 +2620,10 @@ interface ChangeAncestry {
   ): string[];
 }
 
-function changeAncestry(history: readonly ChangeMetadata[]): ChangeAncestry {
+/** Exported for tests/change-ancestry.test.ts. */
+export function changeAncestry(
+  history: readonly ChangeMetadata[],
+): ChangeAncestry {
   const byHash = new Map(history.map((change) => [change.hash, change]));
   const indegree = new Map<string, number>();
   const dependents = new Map<string, string[]>();
@@ -2653,22 +2656,30 @@ function changeAncestry(history: readonly ChangeMetadata[]): ChangeAncestry {
   // concurrent (0). An array, because a set of hashes for each of many changes
   // needs far more memory.
   const relations = new Map<string, Uint8Array>();
-  const relationsOf = (hash: string): Uint8Array => {
-    const known = relations.get(hash);
-    if (known) return known;
-    if (!byHash.has(hash)) throw invalidOperation();
+  const addRelations = (hash: string): void => {
     const result = new Uint8Array(history.length);
     for (const before of reachable([hash], dependenciesOf))
       result[position.get(before)!] = 1;
     for (const after of reachable([hash], (one) => dependents.get(one) ?? []))
       result[position.get(after)!] = 2;
     relations.set(hash, result);
-    return result;
   };
+  // What `other` is for `hash`. The array of either change answers that. With
+  // neither at hand, make both: one change against many, on whichever side it
+  // stands, then needs two arrays and not one for each of the many.
   const relation = (hash: string, other: string): number => {
-    const index = position.get(other);
-    if (index === undefined) throw invalidOperation();
-    return relationsOf(hash)[index]!;
+    const index = position.get(hash);
+    const otherIndex = position.get(other);
+    if (index === undefined || otherIndex === undefined)
+      throw invalidOperation();
+    if (!relations.has(hash) && !relations.has(other)) {
+      addRelations(hash);
+      addRelations(other);
+    }
+    const direct = relations.get(hash);
+    if (direct) return direct[otherIndex]!;
+    const reverse = relations.get(other)![index]!;
+    return reverse === 0 ? 0 : 3 - reverse;
   };
   return {
     concurrent: (left, right) => left !== right && relation(left, right) === 0,
