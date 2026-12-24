@@ -404,9 +404,12 @@ export async function updateSharedPlan(
       sql`UPDATE ${sharedPlanNotificationDeliveries}
            SET status = 'suppressed', lease_expires_at = NULL,
                last_error = 'plan_archived', updated_at = ${now}
-           WHERE event_id IN (
-             SELECT id FROM ${sharedPlanEvents} WHERE plan_id = ${planID}
-           ) AND status IN ('pending', 'processing', 'retry')
+           WHERE status IN ('pending', 'processing', 'retry')
+             AND EXISTS (
+               SELECT 1 FROM ${sharedPlanEvents} AS event
+               WHERE event.id = ${sharedPlanNotificationDeliveries}.event_id
+                 AND event.plan_id = ${planID}
+             )
              AND EXISTS (
                SELECT 1 FROM ${sharedPlans}
                WHERE id = ${planID} AND revision = ${input.baseRevision + 1}
@@ -984,9 +987,13 @@ export async function setPlanMemberRevoked(
             `UPDATE shared_plan_notification_deliveries
                SET status = 'suppressed', lease_expires_at = NULL,
                    last_error = 'membership_revoked', updated_at = ?1
-               WHERE user_id = ?2 AND event_id IN (
-                 SELECT id FROM shared_plan_events WHERE plan_id = ?3
-               ) AND status IN ('pending', 'processing', 'retry')
+               WHERE user_id = ?2
+                 AND status IN ('pending', 'processing', 'retry')
+                 AND EXISTS (
+                   SELECT 1 FROM shared_plan_events AS event
+                   WHERE event.id = shared_plan_notification_deliveries.event_id
+                     AND event.plan_id = ?3
+                 )
                  AND EXISTS (
                    SELECT 1 FROM shared_plan_members
                    WHERE plan_id = ?3 AND user_id = ?2
