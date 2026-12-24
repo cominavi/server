@@ -43,6 +43,9 @@ interface ActiveState {
   jobID?: string;
   versionID?: string;
   errorCode?: string;
+  // What a run reports when it repeats a release of another run.
+  comiketNo?: number;
+  errorMessage?: string;
   pendingRenewalID?: string;
 }
 
@@ -72,6 +75,8 @@ export type CatalogRefreshRunEvent =
       jobID: string;
       comiketNo: number;
       message: string;
+      // An earlier run found the mismatch; this run got the release through.
+      recovered?: true;
     }
   | {
       // Circle.ms changed the files before the download. The service failed
@@ -187,8 +192,20 @@ async function runCatalogRefreshLocked(
       throw error;
     }
     if (active.errorCode === catalogSourceComiketMismatch) {
-      // The job is over, so no later run resumes these files.
+      // The job is over, so no later run resumes these files. The run that
+      // found the mismatch ended with an error; this one must say that it
+      // failed a job, or it looks like a run with no work.
       cleanupFinishedWork(workRoot, active, activePath);
+      if (active.jobID && active.comiketNo !== undefined) {
+        report({
+          processed: false,
+          retired: catalogSourceComiketMismatch,
+          jobID: active.jobID,
+          comiketNo: active.comiketNo,
+          message: active.errorMessage ?? "",
+          recovered: true,
+        });
+      }
     } else {
       rmSync(activePath, { force: true });
     }
@@ -221,11 +238,20 @@ async function runCatalogRefreshLocked(
   }
   const job = leased.job;
   if (!canonicalUUID.test(job.id)) throw new Error("Invalid refresh job ID.");
+  // A number as text would differ from each database and fail the job.
+  if (!Number.isSafeInteger(job.comiketNo) || job.comiketNo < 1) {
+    throw new Error("Invalid refresh job Comiket number.");
+  }
   if (active.jobID && active.jobID !== job.id) {
     throw new Error("Refresh lease replay returned a different job.");
   }
   forgetDownloadOnlyJob(workRoot, job.id);
-  active = { ...active, phase: "working", jobID: job.id };
+  active = {
+    ...active,
+    phase: "working",
+    jobID: job.id,
+    comiketNo: job.comiketNo,
+  };
   saveJSON(activePath, active);
   const directory = join(workRoot, job.id);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -266,8 +292,13 @@ async function runCatalogRefreshLocked(
     // A download-only run hands these two files to a person, and a tool that
     // opens a database can change it. The files that a run publishes always
     // come from the archives whose MD5 pair this run has just checked.
-    rmSync(mainPath, { force: true });
-    rmSync(imagePath, { force: true });
+    // SQLite applies a journal that an editor left to the new file, so the
+    // side files go too.
+    for (const path of [mainPath, imagePath]) {
+      for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+        rmSync(`${path}${suffix}`, { force: true });
+      }
+    }
     await decompressGzipArchive(mainArchive, mainPath);
     assertSourceComiket(mainPath, job.comiketNo);
     await renewRefresh(baseURL, secret, active, activePath, job.sourceMD5Hint);
@@ -316,6 +347,7 @@ async function runCatalogRefreshLocked(
       errorCode: mismatch
         ? catalogSourceComiketMismatch
         : "trusted_runner_failed",
+      ...(mismatch ? { errorMessage: mismatch.message } : {}),
     };
     saveJSON(activePath, active);
     // Until the service acknowledges the release and the files are gone, the
@@ -973,6 +1005,9 @@ function loadActiveState(path: string): ActiveState | null {
     (value.jobID !== undefined && !canonicalUUID.test(value.jobID)) ||
     (value.pendingRenewalID !== undefined &&
       !canonicalUUID.test(value.pendingRenewalID)) ||
+    (value.comiketNo !== undefined && !Number.isSafeInteger(value.comiketNo)) ||
+    (value.errorMessage !== undefined &&
+      typeof value.errorMessage !== "string") ||
     !["leasing", "working", "completing", "releasing"].includes(value.phase)
   ) {
     throw new Error("Catalog refresh runner state is invalid.");

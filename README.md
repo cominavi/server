@@ -307,7 +307,8 @@ run, also one whose release the service did not receive, counts as one of the
 five attempts of a job: the release puts the job back in the queue for the
 first four and fails it at the fifth. A later run without the flag that gets
 the same job does not download the files again; it decompresses the verified
-archives again, so a change to the two SQLite files is not published. The
+archives again and removes a `-wal`, `-shm` or `-journal` file that an editor
+left, so a change to the two SQLite files is not published. The
 files stay in the work root until a run publishes that job, or until the next
 run gets another job or no job and removes them.
 

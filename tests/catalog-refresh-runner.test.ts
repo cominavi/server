@@ -340,6 +340,29 @@ test("a mismatched job keeps its files until a replayed release is acknowledged"
   ]);
   assert.deepEqual(run.jobDirectoriesAfterRun, [mismatchJobID, otherJobID]);
   assert.deepEqual(run.jobDirectoriesAfterNextRun, [otherJobID]);
+  // The run that gets the release through says that it failed a job, so it
+  // does not look like a run with no work.
+  const [recovered, ...rest] = run.eventsOfNextRun;
+  assert.ok(recovered && "message" in recovered);
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.jobID, mismatchJobID);
+  assert.equal(recovered.comiketNo, 108);
+  assert.match(recovered.message, /Comiket 108.*contains Comiket 109/);
+  assert.deepEqual(rest, [{ processed: false }]);
+  assert.equal(catalogRefreshExitStatus(run.eventsOfNextRun), 3);
+});
+
+test("a job whose Comiket number is not a number stops before the comparison", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    jobComiketNoIsText: true,
+    nextRunTakesTheSameJob: true,
+  });
+  assert.match(String(run.error), /Invalid refresh job Comiket number/);
+  // No release: a mismatch release would fail a correct job for good.
+  assert.deepEqual(run.releases, []);
+  assert.equal(run.downloadsInFirstRun, 0);
 });
 
 test("an unusable Comiket number is an ordinary failure, not a mismatch", async () => {
@@ -446,6 +469,21 @@ test("a run publishes the verified archives, not files that changed after a down
   assert.match(String(run.nextRunError), /main catalog/);
   assert.equal(run.downloadsInNextRun, 0);
   assert.equal(run.mainAfterNextRunIsTheArchive, true);
+});
+
+test("a write-ahead log that an editor left is not applied to the files of the next run", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    downloadOnly: true,
+    nextRunTakesTheSameJob: true,
+    leaveAWriteAheadLogBeforeNextRun: true,
+  });
+  assert.match(String(run.nextRunError), /main catalog/);
+  // The bytes of the file alone do not prove it: SQLite reads the log too.
+  assert.equal(run.mainAfterNextRunIsTheArchive, true);
+  assert.equal(run.writeAheadLogExistsAfterNextRun, false);
+  assert.equal(run.comiketNameInMainAfterNextRun, "Fixture");
 });
 
 test("the run after a download-only run does not download the files again", async () => {
@@ -736,6 +774,10 @@ async function runRefreshWithSourceComiket(comiket: {
   sourceChangesDuringTheDownloads?: boolean;
   /** The run starts from the saved state of a lease that has the first job. */
   resumeAWorkingLease?: boolean;
+  /** The service sends the Comiket number of the job as text. */
+  jobComiketNoIsText?: boolean;
+  /** An editor in WAL mode changed the main file and left its log. */
+  leaveAWriteAheadLogBeforeNextRun?: boolean;
   sourceChangedAtFirstLease?: boolean;
   sourceChangesAtEveryLease?: boolean;
   downloadOnly?: boolean;
@@ -747,6 +789,9 @@ async function runRefreshWithSourceComiket(comiket: {
   error: unknown;
   nextRunError: unknown;
   events: CatalogRefreshRunEvent[];
+  eventsOfNextRun: CatalogRefreshRunEvent[];
+  writeAheadLogExistsAfterNextRun: boolean;
+  comiketNameInMainAfterNextRun: string | null;
   paths: string[];
   releaseErrorCodes: string[];
   releases: Array<{ jobID: string; leaseID: string; errorCode: string }>;
@@ -772,7 +817,9 @@ async function runRefreshWithSourceComiket(comiket: {
   const md5 = createHash("md5").update(archive).digest("hex");
   const fixtureJob = (id: string, comiketNo: number) => ({
     id,
-    comiketNo,
+    comiketNo: comiket.jobComiketNoIsText
+      ? (String(comiketNo) as unknown as number)
+      : comiketNo,
     sourceMD5Hint: `${md5}:${md5}`,
     sourceMainURL: "https://downloads.example/main.sqlite.gz",
     sourceImageURL: "https://downloads.example/image.sqlite.gz",
@@ -962,6 +1009,18 @@ async function runRefreshWithSourceComiket(comiket: {
         main.exec("UPDATE ComiketInfoWC SET comiketName = 'Changed by hand'");
         main.close();
       }
+      if (comiket.leaveAWriteAheadLogBeforeNextRun) {
+        // An editor that is killed leaves its log. Closing removes the log,
+        // so the test keeps a copy and puts it back.
+        const walPath = `${downloaded.mainPath}-wal`;
+        const main = new DatabaseSync(downloaded.mainPath);
+        main.exec(`PRAGMA journal_mode = WAL;
+          UPDATE ComiketInfoWC SET comiketName = 'Changed by hand';`);
+        const log = readFileSync(walPath);
+        main.close();
+        assert.ok(log.length > 0);
+        writeFileSync(walPath, log);
+      }
     }
     if (comiket.nextRunTakesAnotherJob) {
       queue.splice(0, queue.length, fixtureJob(nextJobID, 109));
@@ -971,10 +1030,11 @@ async function runRefreshWithSourceComiket(comiket: {
       queue.length = 0;
     }
     sourceChanges = 0;
+    const eventsOfNextRun: CatalogRefreshRunEvent[] = [];
     const nextRunError = await runCatalogRefresh(
       "http://127.0.0.1:8787",
       workRoot,
-      { report: () => undefined },
+      { report: (event) => eventsOfNextRun.push(event) },
     ).then(
       () => null,
       (reason: unknown) => reason,
@@ -997,10 +1057,28 @@ async function runRefreshWithSourceComiket(comiket: {
     const mainAfterNextRunIsTheArchive =
       existsSync(mainAfterNextRun) &&
       readFileSync(mainAfterNextRun).equals(readFileSync(sourcePath));
+    const writeAheadLogExistsAfterNextRun = existsSync(
+      `${mainAfterNextRun}-wal`,
+    );
+    let comiketNameInMainAfterNextRun: string | null = null;
+    if (existsSync(mainAfterNextRun)) {
+      const main = new DatabaseSync(mainAfterNextRun, { readOnly: true });
+      try {
+        comiketNameInMainAfterNextRun = String(
+          main.prepare("SELECT comiketName FROM ComiketInfoWC").get()
+            ?.comiketName,
+        );
+      } finally {
+        main.close();
+      }
+    }
     return {
       error,
       nextRunError,
       events,
+      eventsOfNextRun,
+      writeAheadLogExistsAfterNextRun,
+      comiketNameInMainAfterNextRun,
       paths,
       releaseErrorCodes,
       releases,
