@@ -195,7 +195,7 @@ export const zhHant: SiteCopy = {
     privacy:
       "加入前，|請在 App 中登入，|並確認|你自己的|顯示名稱和頭像。|此邀請連結|不限定|特定的接收者",
     unavailable: {
-      status: "無法確認此連結",
+      status: "此連結已失效",
       title: "此邀請無法使用",
       lead: "連結可能無效、|已過期|或已被撤銷。|請向邀請人|索取新的連結",
       aboutAction: "了解 ComiNavi",

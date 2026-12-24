@@ -217,7 +217,7 @@ export const en: SiteCopy = {
     privacy:
       "Before you join, you sign in to the app and check your own display name and avatar. This invite link is not tied to one recipient.",
     unavailable: {
-      status: "We could not verify this link.",
+      status: "This link does not work anymore.",
       title: "This invitation is not available",
       lead: "The link may be invalid, expired, or revoked. Ask the person who invited you for a new link.",
       aboutAction: "About ComiNavi",

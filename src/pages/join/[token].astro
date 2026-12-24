@@ -46,6 +46,14 @@ if ((await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
     isChecked = true;
   } catch (error) {
     isChecked = error instanceof ServiceError && error.status === 404;
+    if (!isChecked) {
+      // The page answers 200, so only this line shows a failed lookup.
+      // Never log the token: it is the invitation.
+      console.error("Invitation page lookup failed", {
+        name: error instanceof Error ? error.name : typeof error,
+        status: error instanceof ServiceError ? error.status : null,
+      });
+    }
   }
 }
 
@@ -511,6 +519,17 @@ const readySteps = ready.steps.map((step, index) => ({
     .invite-title__plan {
       word-break: auto-phrase;
     }
+  }
+
+  /* Names that people type: a long one without spaces must wrap, or it makes
+     the column wider than a phone. */
+  .invite-content .invite-title .invite-title__plan,
+  .invite-person strong {
+    overflow-wrap: anywhere;
+  }
+
+  .invite-person strong {
+    word-break: normal;
   }
 
   .invite-title__action {
