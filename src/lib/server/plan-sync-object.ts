@@ -777,7 +777,8 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         // Storage/authority failures and lost replies don't invalidate the
         // client's edits, and neither does a fault of Automerge itself: a
         // client treats a final error as a defect of its own content and
-        // blocks the plan. Never retry malformed or unverified change bytes.
+        // blocks the plan. Never retry change bytes that Automerge or the
+        // validator refused.
         const transient =
           isPlanEngineFault(error) ||
           [

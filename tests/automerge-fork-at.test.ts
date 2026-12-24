@@ -26,7 +26,9 @@ test("no source file can call Automerge fork_at", () => {
       // The other names reach `fork_at` or `fork` directly.
       const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
       return Array.from(
-        code.matchAll(/\b(?:clone|fork|forkAt|fork_at)\s*[(,}]/g),
+        code.matchAll(
+          /\b(?:clone|fork|forkAt|fork_at)\b["'`\]]*\s*(?:<[^()]*>\s*)?[(,}]/g,
+        ),
         ([call]) => `${name}: ${call}`,
       );
     });

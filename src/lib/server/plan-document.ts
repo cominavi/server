@@ -136,6 +136,9 @@ export class PlanDocumentError extends Error {
  * True for an error that says something about this server and nothing about
  * the change bytes: a WebAssembly trap in Automerge, or a history replay that
  * did not reproduce the stored history. The sender must be able to try again.
+ * Forged change bytes can also cause a trap. No frame of an unmodified client
+ * is known to, and the two cannot be told apart, so such a client is told to
+ * try again as well.
  *
  * A trap leaves its handle borrowed. `Automerge.change` then rolls back on the
  * same handle, and that call replaces the trap by one of the plain errors of
@@ -913,8 +916,10 @@ function assertSemanticChangeMessages(
  * A copy of `document` on its own Automerge handle. This is the only place
  * that may call `Automerge.clone` (tests/automerge-fork-at.test.ts): clone
  * calls `fork_at` for a view and for a document that is out of date, and
- * `fork_at` must not run (see replayHistory). `document` may be out of date.
- * It must not be a view.
+ * `fork_at` must not run (see replayHistory). `document` must not be a view.
+ * It may be out of date, but only if its handle has other heads by now: after
+ * an applyChanges call that added nothing, the old document looks current here
+ * and `Automerge.clone` still calls `fork_at`.
  */
 export function forkPlanDocument(
   document: Automerge.Doc<PlanDocument>,
