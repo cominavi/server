@@ -763,15 +763,11 @@ async function contestedPlan(name: string, combined: boolean) {
         if (remove) delete object[key];
         object[key] = scalar(written);
         const { type, payload: fields } = operation(needID);
-        const operations = draft.operations as Record<string, unknown>;
-        operations[operationID] = {};
-        const entry = operations[operationID] as Record<string, unknown>;
-        entry.type = type;
-        entry.actorUserID = editorPublicID;
-        entry.payload = {};
-        const stored = entry.payload as Record<string, unknown>;
-        for (const [field, input] of Object.entries({ ...fields, ...payload }))
-          stored[field] = scalar(input);
+        storeOperation(draft, operationID, {
+          type,
+          actorUserID: editorPublicID,
+          payload: { ...fields, ...payload },
+        });
       },
     );
     return operationID;
@@ -1020,6 +1016,102 @@ test("a failed read of the people who left lets the client retry", async () => {
   );
   assert.equal(plan.serverHasOperation(operationID), true);
 });
+
+/** Stores an operation as iOS does, without the code of the server. */
+function storeOperation(
+  draft: PlanDocument,
+  operationID: string,
+  operation: PlanOperation,
+): void {
+  const operations = draft.operations as Record<string, unknown>;
+  operations[operationID] = {};
+  const entry = operations[operationID] as Record<string, unknown>;
+  entry.type = operation.type;
+  entry.actorUserID = operation.actorUserID;
+  entry.payload = {};
+  const payload = entry.payload as Record<string, unknown>;
+  for (const [field, value] of Object.entries(operation.payload))
+    payload[field] =
+      typeof value === "number" ? new Automerge.Int(value) : value;
+}
+
+/** Writes a memo edit as iOS does: `memo` is `before + deleted + the rest`. */
+function writeMemo(
+  device: Device,
+  wcID: number,
+  before: string,
+  deleted: string,
+  text: string,
+): string {
+  const operationID = crypto.randomUUID();
+  const memo = device.document.circles[wcID]!.memo;
+  assert.ok(memo.startsWith(before + deleted));
+  device.document = Automerge.change(
+    device.document,
+    { message: `operation:${operationID}` },
+    (draft) => {
+      Automerge.splice(
+        draft,
+        ["circles", String(wcID), "memo"],
+        before.length,
+        deleted.length,
+        text,
+      );
+      storeOperation(draft, operationID, {
+        type: "shared_plan.circle.memo.splice.v1",
+        actorUserID: editorPublicID,
+        payload: {
+          v: 1,
+          wcID,
+          index: Array.from(before).length,
+          deleteCount: Array.from(deleted).length,
+          text,
+        },
+      });
+    },
+  );
+  return operationID;
+}
+
+for (const order of [
+  [0, 1],
+  [1, 0],
+] as const)
+  test(`two devices edit one memo with emoji at the same time, device ${order[0]} arrives first`, async () => {
+    const { plan, devices, sessions, syncBoth } = await twoDevices();
+    const wcID = 9901;
+    devices[0].edit(wcID);
+    await syncBoth();
+    writeMemo(devices[0], wcID, "", "", "🙏 2限まで👨‍👩‍👧‍👦 東");
+    await syncBoth();
+    // Each device writes two edits and does not know the edits of the other.
+    const operationIDs = [
+      writeMemo(devices[0], wcID, "", "🙏", "😀𠮷"),
+      writeMemo(devices[0], wcID, "😀𠮷 2限", "", "🇯🇵"),
+      writeMemo(devices[1], wcID, "🙏 2限まで👨‍👩‍👧‍👦 東", "", "9時🙏"),
+      writeMemo(devices[1], wcID, "🙏 2限まで", "👨‍👩‍👧‍👦 ", ""),
+    ];
+    for (const index of order)
+      assert.equal(
+        await plan.syncUntilQuiet(devices[index], sessions[index]),
+        null,
+      );
+    await syncBoth();
+    for (const operationID of operationIDs)
+      assert.equal(plan.serverHasOperation(operationID), true);
+    const merged = "😀𠮷 2限🇯🇵まで東9時🙏";
+    for (const device of devices)
+      assert.equal(device.document.circles[wcID]!.memo, merged);
+    // The merged memo stays editable for both.
+    writeMemo(devices[1], wcID, merged, "", "!");
+    await syncBoth();
+    writeMemo(devices[0], wcID, "😀𠮷 2限🇯🇵まで東", "9時", "10時");
+    await syncBoth();
+    assert.equal(
+      devices[1].document.circles[wcID]!.memo,
+      "😀𠮷 2限🇯🇵まで東10時🙏!",
+    );
+  });
 
 // An isolate has 128 MB, and a WebAssembly handle keeps its memory until the
 // garbage collector runs. The validator needed one copy of the whole history
