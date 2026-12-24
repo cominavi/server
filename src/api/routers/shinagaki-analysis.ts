@@ -103,7 +103,7 @@ const analysisSchema = z.object({
   usable: z
     .boolean()
     .describe(
-      "False when the post is not this circle's item list for this event, or nothing was read. Do not show the items of an analysis that is not usable.",
+      "False when the post is not the item list of its circle for this event, or nothing was read. Do not show the items of an analysis that is not usable. The judgement was made for the circles the post had when the analysis was imported; a later import renews it.",
     ),
   verdict: z
     .string()

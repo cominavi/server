@@ -71,7 +71,7 @@ export interface ShinagakiAnalysisImportOptions {
   extractedDirectory: string;
   productionSnapshotPath: string;
   outputPath: string;
-  eventNumber?: number;
+  eventNumber: number;
   importedAt?: number;
 }
 
@@ -106,7 +106,7 @@ const maximumSQLStatementBytes = 100_000;
 export async function prepareShinagakiAnalysisImport(
   options: ShinagakiAnalysisImportOptions,
 ): Promise<ShinagakiAnalysisImportSummary> {
-  const eventNumber = options.eventNumber ?? 108;
+  const eventNumber = options.eventNumber;
   const importedAt = options.importedAt ?? Math.floor(Date.now() / 1_000);
   if (
     !Number.isSafeInteger(eventNumber) ||
@@ -556,7 +556,9 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-function parseArguments(arguments_: string[]): ShinagakiAnalysisImportOptions {
+export function parseShinagakiAnalysisImportArguments(
+  arguments_: string[],
+): ShinagakiAnalysisImportOptions {
   const values = new Map<string, string>();
   for (let index = 0; index < arguments_.length; index += 2) {
     const key = arguments_[index];
@@ -597,7 +599,7 @@ function parseArguments(arguments_: string[]): ShinagakiAnalysisImportOptions {
 
 async function main(): Promise<void> {
   const summary = await prepareShinagakiAnalysisImport(
-    parseArguments(process.argv.slice(2)),
+    parseShinagakiAnalysisImportArguments(process.argv.slice(2)),
   );
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
 }

@@ -62,13 +62,13 @@ const realtimeUpdatesCDNCacheControl =
   "public, max-age=60, stale-while-revalidate=300, stale-if-error=86400";
 
 // An analysis changes only when an import replaces the event's head, so it
-// may stay in a cache longer than realtime updates.
+// may stay in a cache longer than realtime updates. The stale window is kept
+// short: the first import of an event must reach a reader whose "no analysis
+// yet" answer is cached.
 const shinagakiAnalysisPathPattern =
   /^\/api\/v2\/events\/(?:[1-9]\d{0,3}|10000)\/posts\/[1-9]\d{0,23}\/shinagaki-analysis$/;
-const shinagakiAnalysisBrowserCacheControl =
+const shinagakiAnalysisCacheControl =
   "public, max-age=300, stale-while-revalidate=300, stale-if-error=86400";
-const shinagakiAnalysisCDNCacheControl =
-  "public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400";
 
 export const sentrySensitiveCrawlerRequestHeaders = [
   "x-cominavi-signature",
@@ -618,8 +618,8 @@ async function withCanonicalJSONHeaders(
       response,
       request,
       headers,
-      shinagakiAnalysisBrowserCacheControl,
-      shinagakiAnalysisCDNCacheControl,
+      shinagakiAnalysisCacheControl,
+      shinagakiAnalysisCacheControl,
     );
   }
 

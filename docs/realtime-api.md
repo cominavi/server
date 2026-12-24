@@ -105,7 +105,6 @@ State heads are a projection, not the audit log. They advance by source post
 time, source revision, then event key. Late or duplicate webhooks therefore
 cannot overwrite a newer booth state.
 
-
 ## Item list analysis
 
 `GET /api/v2/events/{eventNumber}/posts/{postID}/shinagaki-analysis` is public.
@@ -122,21 +121,25 @@ A client takes `post.id` from a realtime update whose `stateKind` is
 and an event without an import return 200 without `analysis` (`revision` is
 `none` before the first import), so a cache can keep the answer.
 
-`usable` is false when the model found that the post is not this circle's item
-list for this event, or read nothing; a client then shows no items. The
+`usable` is false when the model found that the post is not the item list of
+its circle for this event, or read nothing; a client then shows no items. The
+judgement is for the circles the post had at import time, so a new import
+follows a crawl that moves posts. The
 analysis is machine-read and belongs beside the post image, not in its place.
 Vocabulary fields (`releaseStatus`, `ageRating`, `verdict`, ...) are open
 strings, and absent values are left out; a client must ignore values and keys
 it does not know.
 
 The response has a strong ETag,
-`Cache-Control: public, max-age=300, stale-while-revalidate=300, stale-if-error=86400`,
-and a CDN lifetime with `stale-while-revalidate=3600`; `If-None-Match` returns
-304. A request with a query string is answered but not cached.
+`Cache-Control: public, max-age=300, stale-while-revalidate=300, stale-if-error=86400`
+for the browser and the CDN; `If-None-Match` returns 304. A new import can
+take up to ten minutes to reach a reader. A request with a query string is
+answered but not cached.
 
 `pnpm shinagaki:prepare` needs `--event-number`: an import replaces every
 analysis of its event. It accepts a post that the production snapshot attaches
-to one or more circles with high confidence.
+to one or more circles with high confidence. One archive imports once per
+event (`source_archive_sha256` is unique), so a later import needs a new tar.
 
 ## Crawler ingress
 

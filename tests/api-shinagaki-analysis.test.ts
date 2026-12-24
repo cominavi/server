@@ -47,7 +47,7 @@ test("the post route serves both generations of imported analyses with cache hea
   );
   assert.equal(
     response.headers.get("Cloudflare-CDN-Cache-Control"),
-    "public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+    "public, max-age=300, stale-while-revalidate=300, stale-if-error=86400",
   );
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
   assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
@@ -238,6 +238,111 @@ test("the post route serves both generations of imported analyses with cache hea
     postID: menuPost,
     revision: "none",
   });
+
+  // Only the event's active import is read. A record of an older import, or
+  // of another event, is never returned for this event.
+  const olderRevision = "b".repeat(64);
+  database.native.exec(`
+    INSERT INTO crawler_snapshot_versions VALUES (108, '${snapshotRevision}');
+    INSERT INTO catalog_stable_circles VALUES (108, 9001);
+    INSERT INTO shinagaki_analysis_versions
+      SELECT event_number, '${olderRevision}', schema_version,
+             '${"c".repeat(64)}', source_index_sha256, source_snapshot_revision,
+             source_snapshot_generation, models_json, model_count, record_count,
+             complete_count, partial_count, insufficient_count, product_count,
+             offer_count, conflict_record_count, conflict_count,
+             result_json_bytes, imported_at
+      FROM shinagaki_analysis_versions WHERE revision = '${revision}';
+    INSERT INTO shinagaki_analysis_versions
+      SELECT 108, revision, schema_version, source_archive_sha256,
+             source_index_sha256, source_snapshot_revision,
+             source_snapshot_generation, models_json, model_count, record_count,
+             complete_count, partial_count, insufficient_count, product_count,
+             offer_count, conflict_record_count, conflict_count,
+             result_json_bytes, imported_at
+      FROM shinagaki_analysis_versions WHERE revision = '${revision}';
+    INSERT INTO shinagaki_analysis_records
+      SELECT event_number, '${olderRevision}', '77', wc_id, author_handle,
+             model, status, overall_confidence, product_count, offer_count,
+             conflict_count, result_sha256, result_json
+      FROM shinagaki_analysis_records WHERE post_id = '${menuPost}';
+    INSERT INTO shinagaki_analysis_records
+      SELECT 108, revision, '78', wc_id, author_handle, model, status,
+             overall_confidence, product_count, offer_count, conflict_count,
+             result_sha256, result_json
+      FROM shinagaki_analysis_records WHERE post_id = '${menuPost}';
+  `);
+  for (const postID of ["77", "78"]) {
+    const other = await get(
+      `/api/v2/events/109/posts/${postID}/shinagaki-analysis`,
+    );
+    assert.deepEqual(await other.json(), {
+      eventNumber: 109,
+      postID,
+      revision,
+    });
+  }
+
+  // Numbers that the import never checked still leave as valid values.
+  database.native.exec(`
+    UPDATE shinagaki_analysis_records
+    SET conflict_count = 3,
+        result_json = '${JSON.stringify({
+          event: { day_number: 12 },
+          products: [
+            {
+              id: "product_001",
+              price_jpy: 1e20,
+              confidence: -1,
+              specifications: { page_count: -3 },
+              sales_conditions: { quantity_limit: 1.5, sale_days: [0, 3, 10] },
+            },
+          ],
+          offers: [
+            {
+              id: "offer_001",
+              price_jpy: -100,
+              contents: [{ product_id: "product_001", quantity: -2 }],
+            },
+          ],
+        })}'
+    WHERE post_id = '2000000000000000201'
+  `);
+  const hostile = await get(
+    "/api/v2/events/109/posts/2000000000000000201/shinagaki-analysis",
+  );
+  assert.equal(hostile.status, 200, await hostile.clone().text());
+  const hostileAnalysis = (
+    await hostile.json<{ analysis: Record<string, unknown> }>()
+  ).analysis;
+  assert.equal(hostileAnalysis.conflictCount, 3);
+  assert.deepEqual(hostileAnalysis.printed, {});
+  assert.deepEqual(hostileAnalysis.products, [
+    {
+      id: "product_001",
+      releaseStatus: "unknown",
+      category: "other",
+      medium: "unknown",
+      origin: "unknown",
+      otherFranchises: [],
+      characters: [],
+      pairings: [],
+      contentTags: [],
+      ageRating: "unknown",
+      saleDays: [3],
+      mailOrder: "unknown",
+      availability: "unknown",
+      confidence: 0,
+    },
+  ]);
+  assert.deepEqual(hostileAnalysis.offers, [
+    {
+      id: "offer_001",
+      type: "other",
+      contents: [{ productID: "product_001", quantity: 1, role: "included" }],
+      confidence: 0,
+    },
+  ]);
 
   // Only the canonical URL is cacheable.
   const withQuery = await get(`${path}?utm=1`);

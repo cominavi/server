@@ -11,7 +11,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { prepareShinagakiAnalysisImport } from "../tools/prepare-shinagaki-analysis-import";
+import {
+  parseShinagakiAnalysisImportArguments,
+  prepareShinagakiAnalysisImport,
+} from "../tools/prepare-shinagaki-analysis-import";
 
 test("Shinagaki analysis import binds raw results to production WCIDs and activates only a complete version", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-shinagaki-analysis-"));
@@ -154,6 +157,66 @@ test("Shinagaki analysis import binds raw results to production WCIDs and activa
     );
     assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
     database.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the import command never guesses the event and rejects a post without a circle", async () => {
+  const paths = [
+    "--archive",
+    "a.tar",
+    "--extracted",
+    "x",
+    "--production-snapshot",
+    "s.json",
+    "--output",
+    "o.sql",
+  ];
+  // An import replaces every analysis of its event; the default used to be 108.
+  assert.throws(
+    () => parseShinagakiAnalysisImportArguments(paths),
+    /--event-number/,
+  );
+  assert.equal(
+    parseShinagakiAnalysisImportArguments([...paths, "--event-number", "109"])
+      .eventNumber,
+    109,
+  );
+
+  const directory = mkdtempSync(join(tmpdir(), "cominavi-shinagaki-analysis-"));
+  try {
+    const extracted = join(directory, "extracted");
+    mkdirSync(join(extracted, "output/results"), { recursive: true });
+    writeFileSync(join(directory, "analysis.tar"), "fixture archive bytes");
+    writeFileSync(
+      join(extracted, "output/results/101.json"),
+      JSON.stringify(analysisResult("complete", 0.98, 2, 1, 0)),
+    );
+    writeFileSync(
+      join(extracted, "output/index.jsonl"),
+      `${JSON.stringify(indexRow("101", "Alpha", "complete", 0.98, 2, 1))}\n`,
+    );
+    const orphan = productionUpdate("101", "Alpha", 9001, "shinagaki");
+    writeFileSync(
+      join(directory, "production.json"),
+      JSON.stringify({
+        publicationRevision: "a".repeat(64),
+        publicationGeneration: 2,
+        updates: [{ ...orphan, circles: [] }],
+      }),
+    );
+    await assert.rejects(
+      prepareShinagakiAnalysisImport({
+        archivePath: join(directory, "analysis.tar"),
+        extractedDirectory: extracted,
+        productionSnapshotPath: join(directory, "production.json"),
+        outputPath: join(directory, "import.sql"),
+        eventNumber: 109,
+        importedAt: 1_798_000_000,
+      }),
+      /Shinagaki post of a circle/,
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
