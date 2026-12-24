@@ -58,7 +58,9 @@ test("a message that throws is retried alone and the others run to their end", a
     messages.map((entry) => entry.message),
     async (message) => {
       if (message.body.deliveryID === 2) {
-        throw new Error("D1_ERROR: storage reset for delivery 2");
+        throw new Error(
+          "D1_ERROR: storage reset for delivery 2\nparams: secret,2",
+        );
       }
       // The other messages are still at work when the second one fails.
       await slow.promise;
@@ -117,7 +119,7 @@ test("a synchronous throw and a value that is not an Error are failures of that 
     logs().map((line) => [line.messageID, line.errorType, line.message]),
     [
       ["message-1", "TypeError", "not async"],
-      ["message-2", "string", "a string"],
+      ["message-2", "string", "non-error value"],
     ],
   );
 });

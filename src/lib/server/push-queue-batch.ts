@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/cloudflare";
 
+import { describeError } from "./error-description";
+
 const sentryRepeatSeconds = 5 * 60;
 let lastSentToSentryAt = Number.NEGATIVE_INFINITY;
 
@@ -35,15 +37,13 @@ export async function processPushQueueBatch<Body>(
     firstError ??= error;
     // The body is not logged: the IDs in it add nothing to the message ID,
     // and a later kind of body could contain more.
+    const { errorType, message: text } = describeError(error);
     console.error({
       event: "push_queue_message_failed",
       messageID: message.id,
       attempts: message.attempts,
-      errorType: error instanceof Error ? error.name : typeof error,
-      message: (error instanceof Error ? error.message : String(error)).slice(
-        0,
-        200,
-      ),
+      errorType,
+      message: text.slice(0, 200),
     });
     try {
       message.retry();
