@@ -597,6 +597,23 @@ test("an offline batch behind another edit needs one history replay and few hand
   assert.ok(forkBalance.peak - before <= 4, `${forkBalance.peak - before}`);
 });
 
+test("an offline batch that received one of two other edits in the middle is accepted", async () => {
+  const { plan, devices, sessions } = await twoDevices();
+  const operationIDs = [devices[0].edit(9860)];
+  // The first edit reaches the device between its own two, the second not yet.
+  devices[1].edit(9861);
+  devices[0].document = Automerge.merge(
+    devices[0].document,
+    devices[1].document,
+  );
+  devices[1].edit(9862);
+  assert.equal(await plan.syncUntilQuiet(devices[1], sessions[1]), null);
+  operationIDs.push(devices[0].edit(9863), devices[0].edit(9864));
+  assert.equal(await plan.syncUntilQuiet(devices[0], sessions[0]), null);
+  for (const operationID of operationIDs)
+    assert.equal(plan.serverHasOperation(operationID), true);
+});
+
 test("a history replay that is not exact persists nothing and lets the client retry", async () => {
   const { plan, devices, sessions } = await twoDevices();
   devices[1].edit(9850);

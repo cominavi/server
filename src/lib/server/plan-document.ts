@@ -231,8 +231,9 @@ export async function validatePlanMutation(
   const finalHeads = sortedHeads(candidate);
   const operations: ValidatedPlanOperation[] = [];
   let validationWorking = forkPlanDocument(current);
-  // Same content as validationWorking, written by the validator itself.
-  // Absent after a change that did not take the sequential path.
+  // Same content as validationWorking, written by the validator itself. It
+  // starts at the first change on top of validationWorking: that change has
+  // seen everything, so every legal change after it is on top as well.
   let expectedWorking: Automerge.Doc<PlanDocument> | undefined;
   let expectedToActualOperationID = new Map<string, string>();
   // The history that the sender knew, while that is less than
@@ -371,9 +372,6 @@ export async function validatePlanMutation(
             semanticResolution,
             metrics,
           );
-          freePlanDocument(expectedWorking);
-          expectedWorking = undefined;
-          expectedToActualOperationID = new Map();
         }
       });
       freePlanDocument(trial);
@@ -971,10 +969,16 @@ function replayHistory(
   const changes = Automerge.getAllChanges(source).filter((_, index) =>
     wanted.has(history[index]?.hash ?? ""),
   );
-  const [replayed] = Automerge.applyChanges(
-    Automerge.init<PlanDocument>(actor === undefined ? {} : { actor }),
-    changes,
+  let replayed = Automerge.init<PlanDocument>(
+    actor === undefined ? {} : { actor },
   );
+  // In parts: one call for 5,000 changes raises the WebAssembly memory from
+  // 68 MB to 226 MB, and that memory never shrinks. Parts of 250 add nothing.
+  for (let index = 0; index < changes.length; index += 250)
+    [replayed] = Automerge.applyChanges(
+      replayed,
+      changes.slice(index, index + 250),
+    );
   // Automerge holds back a change whose dependencies are absent, without an
   // error, so compare what it applied.
   const applied = Automerge.getChangesMetaSince(replayed, []);
