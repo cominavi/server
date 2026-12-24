@@ -636,6 +636,194 @@ test("a second resolution that keeps the same root is refused", async () => {
   assert.equal(plan.serverHasOperation(refused!), false);
 });
 
+// iOS reads its open questions from the operations, not from the registers. To
+// close one it deletes the register and writes the shown value again, also when
+// a resolution replaced one of the two copies and the register has one value.
+const contestedWcID = 9780;
+type ScalarOperation = Pick<PlanOperation, "type" | "payload">;
+const contested: Record<
+  string,
+  {
+    value: number | boolean;
+    /** The payload field that has the value. */
+    field: string;
+    operation(needID: string): ScalarOperation;
+    register(document: PlanDocument, needID: string): [object, string];
+  }
+> = {
+  "a purchase mark": {
+    value: 1,
+    field: "fulfilledQuantity",
+    operation: (needID) => ({
+      type: "shared_plan.need.fulfilled_quantity.v1",
+      payload: { v: 1, wcID: contestedWcID, needID, fulfilledQuantity: 1 },
+    }),
+    register: (document, needID) => [
+      document.circles[contestedWcID]!.needs[needID]!,
+      "fulfilledQuantity",
+    ],
+  },
+  "a wanted quantity": {
+    value: 5,
+    field: "wantedQuantity",
+    operation: (needID) => ({
+      type: "shared_plan.need.wanted_quantity.v1",
+      payload: { v: 1, wcID: contestedWcID, needID, wantedQuantity: 5 },
+    }),
+    register: (document, needID) => [
+      document.circles[contestedWcID]!.needs[needID]!,
+      "wantedQuantity",
+    ],
+  },
+  "a buyer": {
+    value: 1,
+    field: "quantity",
+    operation: (needID) => ({
+      type: "shared_plan.need.buyer_allocation.v1",
+      payload: {
+        v: 1,
+        wcID: contestedWcID,
+        needID,
+        buyerUserID: ownerPublicID,
+        quantity: 1,
+      },
+    }),
+    register: (document, needID) => [
+      document.circles[contestedWcID]!.needs[needID]!.buyerAllocations,
+      ownerPublicID,
+    ],
+  },
+  "a sold-out mark": {
+    value: true,
+    field: "value",
+    operation: () => ({
+      type: "shared_plan.circle.communication.set.v1",
+      payload: { v: 1, wcID: contestedWcID, key: "so1.a", value: true },
+    }),
+    register: (document) => [
+      document.circles[contestedWcID]!.communicationState,
+      "so1.a",
+    ],
+  },
+};
+
+/** Two devices wrote one value; with `combined`, one of them on a replaced copy. */
+async function contestedPlan(name: string, combined: boolean) {
+  const fixture = await twoDevices();
+  const { plan, sessions, syncBoth } = fixture;
+  const [first, second] = fixture.devices;
+  const { value, operation, register } = contested[name]!;
+  const needID = crypto.randomUUID();
+  const root = first.edit(contestedWcID);
+  if (combined) second.edit(contestedWcID);
+  else await syncBoth();
+  second.apply({
+    type: "shared_plan.need.create.v1",
+    payload: {
+      v: 1,
+      wcID: contestedWcID,
+      needID,
+      requesterUserID: editorPublicID,
+      wantedQuantity: 2,
+    },
+  });
+  if (combined) {
+    // The second device does not receive the copy of the first yet.
+    assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+    assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+    first.apply(combine(contestedWcID, root));
+  } else await syncBoth();
+  first.apply(operation(needID));
+  second.apply(operation(needID));
+  await syncBoth();
+  const values = (device: Device) => {
+    const [target, key] = register(device.document, needID);
+    return Object.values(Automerge.getConflicts(target, key) ?? { value });
+  };
+  assert.deepEqual(values(first), combined ? [value] : [value, value]);
+
+  /** Writes as iOS does, without the code of the server. */
+  const writeAgain = ({
+    remove = true,
+    written = value,
+    payload = {} as Record<string, unknown>,
+  } = {}) => {
+    const operationID = crypto.randomUUID();
+    const scalar = (input: unknown) =>
+      typeof input === "number" ? new Automerge.Int(input) : input;
+    first.document = Automerge.change(
+      first.document,
+      { message: `operation:${operationID}` },
+      (draft) => {
+        const [target, key] = register(draft, needID);
+        const object = target as Record<string, unknown>;
+        if (remove) delete object[key];
+        object[key] = scalar(written);
+        const { type, payload: fields } = operation(needID);
+        const operations = draft.operations as Record<string, unknown>;
+        operations[operationID] = {};
+        const entry = operations[operationID] as Record<string, unknown>;
+        entry.type = type;
+        entry.actorUserID = editorPublicID;
+        entry.payload = {};
+        const stored = entry.payload as Record<string, unknown>;
+        for (const [field, input] of Object.entries({ ...fields, ...payload }))
+          stored[field] = scalar(input);
+      },
+    );
+    return operationID;
+  };
+  return { ...fixture, first, second, needID, values, writeAgain };
+}
+
+for (const name of Object.keys(contested))
+  for (const combined of [true, false])
+    test(`the shown value is written again to close a question: ${name}, ${combined ? "after a resolution" : "no resolution"}`, async () => {
+      const { plan, sessions, syncBoth, first, second, values, writeAgain } =
+        await contestedPlan(name, combined);
+      const operationID = writeAgain();
+      assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+      assert.equal(plan.serverHasOperation(operationID), true);
+      // The plan stays editable for both.
+      first.edit(9790);
+      second.edit(9791);
+      await syncBoth();
+      for (const device of [first, second])
+        assert.deepEqual(values(device), [contested[name]!.value]);
+    });
+
+for (const name of Object.keys(contested))
+  test(`other writes of the shown value stay refused: ${name}`, async () => {
+    const { value, field } = contested[name]!;
+    const wrong = value === true ? false : 3;
+    for (const write of [
+      { remove: false },
+      { written: wrong },
+      { payload: { [field]: wrong } },
+    ]) {
+      const { plan, sessions, first, writeAgain } = await contestedPlan(
+        name,
+        true,
+      );
+      const operationID = writeAgain(write);
+      const error = await plan.syncUntilQuiet(first, sessions[0]);
+      assert.equal(error?.code, "invalid_plan_operation");
+      assert.equal(plan.serverHasOperation(operationID), false);
+    }
+  });
+
+test("a removed member cannot write the shown value again", async () => {
+  const { plan, sessions, first, writeAgain } = await contestedPlan(
+    "a sold-out mark",
+    true,
+  );
+  await plan.revokeEditor({ fence: false });
+  const operationID = writeAgain();
+  const error = await plan.syncUntilQuiet(first, sessions[0]);
+  assert.equal(error?.code, "membership_revoked");
+  assert.equal(plan.serverHasOperation(operationID), false);
+});
+
 // An isolate has 128 MB, and a WebAssembly handle keeps its memory until the
 // garbage collector runs. The validator needed one copy of the whole history
 // for every change of an offline batch once any other edit was stored.
