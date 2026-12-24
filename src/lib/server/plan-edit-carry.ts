@@ -43,20 +43,24 @@ export async function carryLateEdits(
   const resolutions = operations.filter(([, operation]) =>
     isParentResolution(operation),
   );
-  const pairs = operations.flatMap(([operationID, operation]) => {
+  const edits = operations.flatMap(([operationID, operation]) => {
     if (
       isParentResolution(operation) ||
       operation.type === "shared_plan.circle.presence.v1"
     )
       return [];
-    const candidates = resolutions.filter(
-      ([resolutionID, resolution]) =>
-        (isNew(operationID) || isNew(resolutionID)) &&
-        replacesParentOf(resolution, operation),
+    const candidates = resolutions.filter(([, resolution]) =>
+      replacesParentOf(resolution, operation),
     );
-    return candidates.length > 0 ? [{ operationID, operation }] : [];
+    return isNew(operationID)
+      ? candidates.length > 0
+        ? [{ operationID, operation, candidates }]
+        : []
+      : candidates.some(([resolutionID]) => isNew(resolutionID))
+        ? [{ operationID, operation, candidates }]
+        : [];
   });
-  if (pairs.length === 0) return { document, carried: 0 };
+  if (edits.length === 0) return { document, carried: 0 };
 
   const history = Automerge.getChangesMetaSince(document, []);
   const position = new Map(history.map(({ hash }, index) => [hash, index]));
@@ -70,23 +74,83 @@ export async function carryLateEdits(
     ]),
   );
   const ancestry = changeAncestry(history);
+  const knows = (later: string, earlier: string) =>
+    ancestry.descendsFromBoth(later, earlier, earlier);
+
+  // The repeat of an operation has a fixed ID, so one is never made twice, and
+  // the original of a repeat can be found.
+  const wcIDs = new Set(edits.map(({ operation }) => operation.payload.wcID));
+  const repeatOf = new Map<string, string>();
+  const originalOf = new Map<string, string>();
+  for (const [operationID, operation] of operations) {
+    if (!wcIDs.has(operation.payload.wcID)) continue;
+    const repeatID = await repeatOperationID(operationID);
+    repeatOf.set(operationID, repeatID);
+    if (changeOf.has(repeatID)) originalOf.set(repeatID, operationID);
+  }
+
+  const targets = new Map<string, string | undefined>();
+  const targetOf = (edit: string): string | undefined => {
+    if (!targets.has(edit))
+      targets.set(edit, writtenObject(document, changes.get(edit)!));
+    return targets.get(edit);
+  };
+  const replaced = new Map<string, Set<string>>();
+  /**
+   * True when the object that `resolution` wrote has the effect of `edit`: a
+   * copy that it combined had it, from the edit itself or from an earlier
+   * resolution.
+   */
+  const contains = (
+    resolution: string,
+    edit: string,
+    wcID: string,
+    candidates: readonly string[],
+  ): boolean => {
+    if (!knows(resolution, edit)) return false;
+    let copies = replaced.get(resolution);
+    if (!copies) {
+      copies = shownObjects(document, wcID, changes.get(resolution)!.deps);
+      replaced.set(resolution, copies);
+    }
+    return (
+      copies.has(targetOf(edit) ?? "") ||
+      candidates.some(
+        (other) =>
+          knows(resolution, other) && contains(other, edit, wcID, candidates),
+      )
+    );
+  };
+
   const live = new Map<string, Set<string>>();
-  const late = pairs
-    .flatMap(({ operationID, operation }) => {
+  const late = edits
+    .flatMap(({ operationID, operation, candidates }) => {
+      if (changeOf.has(repeatOf.get(operationID)!)) return [];
       const hash = changeOf.get(operationID)!;
-      const unknown = resolutions.flatMap(([resolutionID, resolution]) =>
-        replacesParentOf(resolution, operation) &&
-        ancestry.concurrent(changeOf.get(resolutionID)!, hash)
-          ? [changeOf.get(resolutionID)!]
-          : [],
-      );
-      if (unknown.length === 0) return [];
       const wcID = String(operation.payload.wcID);
+      const candidateHashes = candidates.map(([id]) => changeOf.get(id)!);
+      if (candidateHashes.every((resolution) => knows(hash, resolution)))
+        return [];
+      const versions = [hash];
+      for (
+        let original = originalOf.get(operationID);
+        original;
+        original = originalOf.get(original)
+      )
+        versions.push(changeOf.get(original)!);
+      const missing = candidateHashes.filter(
+        (resolution) =>
+          !knows(hash, resolution) &&
+          !versions.some((version) =>
+            contains(resolution, version, wcID, candidateHashes),
+          ),
+      );
+      if (missing.length === 0) return [];
       const shown = live.get(wcID) ?? shownObjects(document, wcID);
       live.set(wcID, shown);
-      const target = writtenObject(document, changes.get(hash)!);
+      const target = targetOf(hash);
       return target && !shown.has(target)
-        ? [{ operationID, operation, hash, unknown, target }]
+        ? [{ operationID, operation, hash, missing, target }]
         : [];
     })
     .sort(
@@ -94,24 +158,6 @@ export async function carryLateEdits(
     );
   if (late.length === 0 || operations.length + late.length > maximumOperations)
     return { document, carried: 0 };
-
-  // The repeat of an operation has a fixed ID, so one is never made twice.
-  const wcIDs = new Set(late.map(({ operation }) => operation.payload.wcID));
-  const repeats: Array<{
-    hash: string;
-    operationID: string;
-    repeatID: string;
-  }> = [];
-  for (const [operationID, operation] of operations)
-    if (wcIDs.has(operation.payload.wcID))
-      repeats.push({
-        hash: changeOf.get(operationID)!,
-        operationID,
-        repeatID: await repeatOperationID(operationID),
-      });
-  const repeatOf = new Map(
-    repeats.map(({ operationID, repeatID }) => [operationID, repeatID]),
-  );
 
   let working = document;
   let carried = 0;
@@ -122,13 +168,11 @@ export async function carryLateEdits(
   try {
     for (const edit of late) {
       const repeatID = repeatOf.get(edit.operationID)!;
-      if (changeOf.has(repeatID)) continue;
-      const heads = [edit.hash, ...edit.unknown];
-      for (const earlier of repeats) {
-        if (!ancestry.descendsFromBoth(edit.hash, earlier.hash, earlier.hash))
-          continue;
+      const heads = [edit.hash, ...edit.missing];
+      for (const operationID of repeatOf.keys()) {
+        if (!knows(edit.hash, changeOf.get(operationID)!)) continue;
         for (
-          let next: string | undefined = earlier.repeatID;
+          let next = repeatOf.get(operationID);
           next && changeOf.has(next);
           next = repeatOf.get(next)
         )
@@ -290,11 +334,15 @@ function needContent(need: unknown): string {
 }
 
 /** Every object of a circle that a document path reaches, in each copy. */
-function shownObjects(document: Document, wcID: string): Set<string> {
+function shownObjects(
+  document: Document,
+  wcID: string,
+  heads?: string[],
+): Set<string> {
   const handle = Automerge.getBackend(document);
   const result = new Set<string>();
   const add = (object: string, key: string): string[] =>
-    handle.getAll(object, key).flatMap(([type, value]) => {
+    handle.getAll(object, key, heads).flatMap(([type, value]) => {
       if (type !== "map" && type !== "text") return [];
       result.add(String(value));
       return [String(value)];
@@ -304,7 +352,7 @@ function shownObjects(document: Document, wcID: string): Set<string> {
     add(circle, "memo");
     add(circle, "communicationState");
     for (const needs of add(circle, "needs"))
-      for (const needID of handle.keys(needs))
+      for (const needID of handle.keys(needs, heads))
         for (const need of add(needs, needID)) add(need, "buyerAllocations");
   }
   return result;
