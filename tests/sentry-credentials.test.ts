@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/hono/cloudflare";
 import { Hono } from "hono";
 import { createHomepageSentryOptions } from "../src/api/app";
 import { scrubPlanSyncEvent } from "../src/lib/server/plan-sync-diagnostics";
+import { isCredentialRoute } from "../src/lib/server/sentry-credentials";
 
 // Every value that must stay in the Worker contains this marker.
 const secret = "MUST-NOT-LEAVE";
@@ -26,6 +27,7 @@ function credentialRequest(path: string): Request {
       Authorization: `Bearer ${secret}`,
       Cookie: `session=${secret}; lang=${secret}`,
       "Content-Type": "application/json",
+      Referer: `https://cominavi.invalid/auth/google?nonce=${secret}`,
       "User-Agent": "ComiNavi iOS",
     },
     body: JSON.stringify({ refreshToken: secret, completionCode: secret }),
@@ -59,7 +61,7 @@ async function capture(
     }),
   );
   app.onError((_error, context) => context.text("failed", 500));
-  // The API and the Astro pages sit behind wildcard routes in the Worker.
+  // A wildcard route, so that the transaction name does not show the path.
   app.all("/*", async (context) => {
     await context.req.text();
     return handler();
@@ -92,6 +94,10 @@ for (const path of [
   "/api/v2/me/identities/circlems/complete",
   "/auth/google",
   "/auth/apple/",
+  // Astro serves the entry page for these spellings.
+  "//auth/google",
+  "/auth//google",
+  "/%61uth/google",
 ]) {
   test(`transactions and errors of ${path} contain no credential`, async () => {
     const transaction = await capture(
@@ -142,22 +148,49 @@ test("the hooks alone remove a body that the SDK did capture", async () => {
 });
 
 test("the Circle.ms callback keeps its path and loses its query string", async () => {
-  const { payloads, wire } = await capture(
-    new Request(
-      `https://cominavi.invalid/oauth/circlems/landing?code=${secret}&state=${secret}`,
-    ),
-    () => new Response(null, { status: 303 }),
-  );
-  assert.equal(payloads.length, 1);
-  assert.equal(
-    payloads[0]!.request.url,
-    "https://cominavi.invalid/oauth/circlems/landing",
-  );
-  assert.equal(
-    payloads[0]!.contexts.trace.data["url.path"],
+  for (const path of [
     "/oauth/circlems/landing",
+    "//oauth/circlems/landing",
+    "/%6Fauth/circlems/landing",
+  ]) {
+    const { payloads, wire } = await capture(
+      new Request(
+        `https://cominavi.invalid${path}?code=${secret}&state=${secret}`,
+      ),
+      () => new Response(null, { status: 303 }),
+    );
+    assert.equal(payloads.length, 1);
+    assert.equal(payloads[0]!.request.url, `https://cominavi.invalid${path}`);
+    assert.equal(payloads[0]!.contexts.trace.data["url.path"], path);
+    assert.doesNotMatch(wire, new RegExp(secret));
+  }
+});
+
+test("a transaction name is enough to recognize a sign-in route", async () => {
+  const event = await createHomepageSentryOptions().beforeSend?.(
+    {
+      type: undefined,
+      transaction: "POST /api/v2/auth/refresh",
+      request: { data: secret, cookies: { session: secret } },
+    },
+    {},
   );
-  assert.doesNotMatch(wire, new RegExp(secret));
+  assert.deepEqual(event?.request, {});
+});
+
+test("only sign-in routes match", () => {
+  for (const target of [
+    "https://cominavi.invalid/api/v2/me",
+    "https://cominavi.invalid/api/v2/me/avatar",
+    "https://cominavi.invalid/api/v2/favorites?next=/auth/google",
+    "/api/v2/authors",
+    "/oauth2/token",
+    "GET /api/v2/*",
+    "/%E0%A4%A",
+    undefined,
+  ]) {
+    assert.equal(isCredentialRoute(target), false, String(target));
+  }
 });
 
 test("other routes keep body and query but lose the bearer token and cookies", async () => {
@@ -188,7 +221,9 @@ test("standalone spans of sign-in routes contain no credential", () => {
     data: {
       "url.path": "/api/v2/auth/refresh",
       "url.full": `https://cominavi.invalid/api/v2/auth/refresh?x=${secret}`,
+      url: `https://cominavi.invalid/api/v2/auth/refresh?x=${secret}`,
       "url.query": `?x=${secret}`,
+      "http.query": `?x=${secret}`,
       "http.request.body.data": secret,
       "http.request.header.authorization": secret,
       "http.request.header.cookie.lang": secret,
@@ -198,17 +233,18 @@ test("standalone spans of sign-in routes contain no credential", () => {
   assert.deepEqual(span?.data, {
     "url.path": "/api/v2/auth/refresh",
     "url.full": "https://cominavi.invalid/api/v2/auth/refresh",
+    url: "https://cominavi.invalid/api/v2/auth/refresh",
     "http.response.status_code": 401,
   });
 });
 
-test("the Durable Object hook drops the whole request", async () => {
+test("scrubPlanSyncEvent, the Durable Object hook, drops the whole request", async () => {
   const { payloads, wire } = await capture(
     credentialRequest("/api/v2/auth/refresh"),
     () => {
       throw new Error(secret);
     },
-    // The options of the wrapper in src/worker.ts.
+    // A copy of the wrapper options in src/worker.ts, which Node cannot import.
     {
       tracesSampleRate: undefined,
       enableLogs: false,

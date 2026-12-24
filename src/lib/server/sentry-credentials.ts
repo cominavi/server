@@ -25,25 +25,31 @@ interface EventFields {
   contexts?: { trace?: SpanFields };
 }
 
-/** Accepts a URL, a path, or a transaction name such as `POST /api/v2/me`. */
+/**
+ * Accepts a URL, a path, or a transaction name such as `POST /api/v2/me`.
+ *
+ * Astro decodes a path and collapses repeated slashes before it picks a page,
+ * so `//auth/google` and `/%61uth/google` are sign-in routes too.
+ */
 export function isCredentialRoute(target: unknown): boolean {
   if (typeof target !== "string") return false;
-  const url = target.replace(/^[a-z]+ (?=\/|https?:)/i, "");
+  let path = withoutQuery(target)
+    .replace(/^[a-z]+ (?=\/|https?:)/i, "")
+    .replace(/^https?:\/\/[^/]*/i, "");
   try {
-    return credentialRoutePattern.test(
-      new URL(url, "https://cominavi.invalid").pathname,
-    );
+    path = decodeURI(path);
   } catch {
-    return false;
+    // A malformed escape stays as it is.
   }
+  return credentialRoutePattern.test(path.replace(/\/{2,}/g, "/"));
 }
 
 /**
  * Removes credentials from an error or a transaction, in place.
  *
  * The SDK copies the `Authorization` header into `event.request` unfiltered,
- * so that header and cookies go for every route. The body and the query string
- * go for the sign-in routes only.
+ * so that header and cookies go for every route. The body, the query string and
+ * the referrer go for the sign-in routes only.
  */
 export function scrubCredentialsFromSentryEvent(event: EventFields): void {
   const { request } = event;
@@ -59,7 +65,12 @@ export function scrubCredentialsFromSentryEvent(event: EventFields): void {
   if (request) {
     delete request.cookies;
     for (const header of Object.keys(request.headers ?? {})) {
-      if (credentialHeaderPattern.test(header)) delete request.headers![header];
+      if (
+        credentialHeaderPattern.test(header) ||
+        (isCredentialEvent && /^referer$/i.test(header))
+      ) {
+        delete request.headers![header];
+      }
     }
     if (isCredentialEvent) {
       delete request.data;
@@ -77,6 +88,7 @@ export function scrubCredentialsFromSentrySpan(span: SpanFields): void {
   const isCredentialSpan = [
     data["url.path"],
     data["url.full"],
+    data["url"],
     data["http.url"],
     data["http.target"],
     span.description,
@@ -91,7 +103,8 @@ export function scrubCredentialsFromSentrySpan(span: SpanFields): void {
   delete data["http.request.body.data"];
   delete data["url.query"];
   delete data["http.query"];
-  for (const attribute of ["url.full", "http.url", "http.target"]) {
+  delete data["http.request.header.referer"];
+  for (const attribute of ["url.full", "url", "http.url", "http.target"]) {
     const value = data[attribute];
     if (typeof value === "string") data[attribute] = withoutQuery(value);
   }
