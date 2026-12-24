@@ -14,6 +14,8 @@ import test, { type TestContext } from "node:test";
 
 import {
   describeShinagakiAnalysisImport,
+  parseLeftOut,
+  parseNeverShow,
   parseShinagakiAnalysisImportArguments,
   planShinagakiAnalysisImport,
   type ShinagakiAnalysisImportPlan,
@@ -657,6 +659,10 @@ test("the import command never guesses the event and writes only with --write", 
     "s.json",
     "--live-state",
     "l.json",
+    "--left-out",
+    "h.txt",
+    "--never-show",
+    "n.txt",
     "--output",
     "o.sql",
   ];
@@ -672,6 +678,8 @@ test("the import command never guesses the event and writes only with --write", 
       extractedDirectory: "x",
       productionSnapshotPath: "s.json",
       liveStatePath: "l.json",
+      leftOutPath: "h.txt",
+      neverShowPath: "n.txt",
       eventNumber: 109,
       allowOlder: false,
       allowUnknownAge: false,
@@ -704,13 +712,106 @@ test("the import command never guesses the event and writes only with --write", 
     eventNumber: 109,
   });
   assert.throws(
-    () => parse([...paths.slice(0, 8), ...event, "--write"]),
+    () => parse([...paths.slice(0, 12), ...event, "--write"]),
     /--write needs --output/,
   );
   assert.throws(() => parse([...paths.slice(0, 6), ...event]), /--live-state/);
+  // A forgotten list would show posts that somebody hid.
+  assert.throws(
+    () => parse([...paths.slice(0, 8), ...paths.slice(10), ...event]),
+    /--left-out/,
+  );
+  assert.throws(() => parse([...paths.slice(0, 10), ...event]), /--never-show/);
   assert.throws(() => parse([...paths, ...event, "--allow-odler"]), /Unknown/);
   assert.throws(() => parse([...paths, "--event-number"]), /needs a value/);
   assert.throws(() => parse(["--output", "--write", ...event]), /needs a/);
+});
+
+test("a post of the left-out list is refused at the listed circle", async (t) => {
+  const target = fixture(t);
+  const labels = [label("101", { wcIDs: [9001, 9002] }), label("102")];
+  const plan = (leftOut: string, allowOlder = false) =>
+    target.plan(labels, { leftOut, allowOlder });
+
+  const refused = await plan("# reason\n101 9002  # handle: wrong circle\n");
+  assert.deepEqual(refused.hidden.leftOut, ["101"]);
+  assert.match(
+    refused.refusal ?? "",
+    /still has 1 posts.*left-out list: 101\./,
+  );
+  await assert.rejects(
+    writeShinagakiAnalysisImport(refused, join(target.directory, "x.sql")),
+    /left-out/,
+  );
+  // No flag permits it.
+  assert.match((await plan("102 9001\n", true)).refusal ?? "", /left-out/);
+  // The post stays at its right circle, and other posts are not concerned.
+  const kept = await plan("101 9003\n102 9002\n103 9001\n");
+  assert.deepEqual(kept.hidden.leftOut, []);
+  assert.equal(kept.refusal, undefined);
+});
+
+test("a post of the never-show list is refused at every circle", async (t) => {
+  const target = fixture(t);
+  const labels = [label("101"), label("102")];
+  target.database.exec((await target.plan(labels)).importSQL);
+
+  for (const allowOlder of [false, true]) {
+    const refused = await target.plan(labels, {
+      neverShow: "# head\n102  # content\n103\n",
+      allowOlder,
+    });
+    assert.deepEqual(refused.hidden.neverShow, ["102"]);
+    assert.match(refused.refusal ?? "", /1 posts.*never-show list: 102\./);
+    await assert.rejects(
+      writeShinagakiAnalysisImport(refused, join(target.directory, "x.sql")),
+      /never-show/,
+    );
+  }
+  // An import without the post is the way to remove its label.
+  const without = await target.plan([label("101")], {
+    leftOut: "7 7\n",
+    neverShow: "102\n103\n",
+    allowRemoved: 1,
+  });
+  assert.equal(without.refusal, undefined);
+  assert.deepEqual(without.hidden.live, ["102"]);
+  assert.match(
+    describeShinagakiAnalysisImport(without),
+    /1 on the left-out list, 2 on the never-show list; the target serves 1 never-show labels/,
+  );
+});
+
+test("a list of hidden posts is read completely or not at all", async (t) => {
+  assert.deepEqual(
+    parseLeftOut("# head\r\n\r\n1 5\r\n1 6 # x\n3 7\n"),
+    new Map([
+      ["1", new Set([5, 6])],
+      ["3", new Set([7])],
+    ]),
+  );
+  for (const line of ["1", "1 x", "x 1", "1 0", "1 5 6", "1,5", "1 *"])
+    assert.throws(() => parseLeftOut(`9 9\n${line}\n`), /Line 2.*left-out/);
+  assert.deepEqual(
+    parseNeverShow("# head\n1\n2 # x\n1\n"),
+    new Set(["1", "2"]),
+  );
+  // Also when the two files are swapped.
+  for (const line of ["1 5", "x", "1,2", "-1"])
+    assert.throws(() => parseNeverShow(`9\n${line}\n`), /Line 2.*never-show/);
+
+  const target = fixture(t);
+  for (const path of ["leftOutPath", "neverShowPath"] as const) {
+    const options = target.package([label("101")]);
+    rmSync(options[path]);
+    await assert.rejects(
+      planShinagakiAnalysisImport({
+        ...options,
+        liveStatePath: target.liveState(),
+      }),
+      /ENOENT/,
+    );
+  }
 });
 
 test("a post without a circle is rejected", async (t) => {
@@ -725,6 +826,8 @@ interface PackageOverrides {
   snapshotRevision?: string;
   snapshotGeneration?: number;
   manifest?: Record<string, unknown>;
+  leftOut?: string;
+  neverShow?: string;
 }
 
 interface ImportFlags {

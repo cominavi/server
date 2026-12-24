@@ -149,7 +149,8 @@ pnpm exec wrangler d1 execute COMINAVI_DB --local --json \
   --command "$(pnpm -s shinagaki:prepare --print-live-query --event-number 109)" > live.json
 # 2. Dry run: what the import would change.
 pnpm shinagaki:prepare --event-number 109 --archive package.tar --extracted package/ \
-  --production-snapshot updates.json --live-state live.json
+  --production-snapshot updates.json --live-state live.json \
+  --left-out left-out.txt --never-show never-show.txt
 # 3. The same command with --write --output import.sql writes import.sql and import.way-back.sql.
 pnpm exec wrangler d1 execute COMINAVI_DB --local --file import.sql
 ```
@@ -168,9 +169,14 @@ whose price changes. The tool refuses:
 - a changed label of the same model when one of the two times is missing,
   without `--allow-unknown-age`;
 - a package that takes the label from a live post, without
-  `--allow-removed <count>` with the exact number.
+  `--allow-removed <count>` with the exact number;
+- a post of the `--never-show` list (one post id for each line), and a post that
+  the snapshot of the package still has at a circle of the `--left-out` list
+  (`<post> <circle>`). No flag permits these. Both files are necessary, `#`
+  starts a comment, and a line in another form stops the tool. The lists are
+  operator data and stay out of this repository.
 
-The report names each of these cases, also when a flag permits it. While the
+The report names each case, also when a flag permits it. While the
 active crawl is still on the former catalog after a catalog change, no package
 passes: publish a crawl on the new catalog and package again.
 

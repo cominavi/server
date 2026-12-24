@@ -98,6 +98,10 @@ export interface ShinagakiAnalysisImportOptions {
   productionSnapshotPath: string;
   /** The answer of the target database to `liveStateQuery`. */
   liveStatePath: string;
+  /** List of `<post> <circle>`: not shown at that circle. */
+  leftOutPath: string;
+  /** List of `<post>`: not shown at all. */
+  neverShowPath: string;
   eventNumber: number;
   importedAt?: number;
   /** Permits older labels, and a package from an earlier crawl. */
@@ -114,12 +118,24 @@ interface ImportRisk {
   permitted: boolean;
 }
 
+/** What the two lists of hidden posts mean for this package and target. */
+interface HiddenPosts {
+  leftOutCount: number;
+  neverShowCount: number;
+  /** Posts that the snapshot of the package still has at a listed circle. */
+  leftOut: string[];
+  neverShow: string[];
+  /** Labels of never-show posts that the target serves now. */
+  live: string[];
+}
+
 export interface ShinagakiAnalysisImportPlan {
   summary: ShinagakiAnalysisImportSummary;
   live: LiveState;
   changes: LabelChanges;
   /** What needs a flag, also when the flag was given. */
   risks: ImportRisk[];
+  hidden: HiddenPosts;
   /** Why the import must not be written; undefined when it can be. */
   refusal?: string;
   importSQL: string;
@@ -170,6 +186,12 @@ export async function planShinagakiAnalysisImport(
   const resultsDirectory = join(extractedDirectory, "output/results");
 
   const manifest = await readManifest(extractedDirectory);
+  const leftOutPosts = parseLeftOut(
+    await readFile(resolve(options.leftOutPath), "utf8"),
+  );
+  const neverShowPosts = parseNeverShow(
+    await readFile(resolve(options.neverShowPath), "utf8"),
+  );
   const [archiveBytes, indexBytes, snapshotBytes, liveBytes, resultNames] =
     await Promise.all([
       readFile(archivePath),
@@ -211,6 +233,13 @@ export async function planShinagakiAnalysisImport(
 
   const records: PreparedRecord[] = [];
   const labels: ReturnType<typeof comparableLabel>[] = [];
+  const hidden: HiddenPosts = {
+    leftOutCount: leftOutPosts.size,
+    neverShowCount: neverShowPosts.size,
+    leftOut: [],
+    neverShow: [],
+    live: [...live.labels.keys()].filter((id) => neverShowPosts.has(id)),
+  };
   const models = new Set<string>();
   for (const resultName of resultFiles) {
     const postID = basename(resultName, ".json");
@@ -229,6 +258,9 @@ export async function planShinagakiAnalysisImport(
     // account on two days. The analysis is served by post, so the record is
     // filed under the lowest WCID only to satisfy the catalog foreign key.
     const wcID = Math.min(...authority.wcIDs);
+    if (neverShowPosts.has(postID)) hidden.neverShow.push(postID);
+    if (leftOutPosts.get(postID)?.isDisjointFrom(authority.wcIDs) === false)
+      hidden.leftOut.push(postID);
     const resultJSON = JSON.stringify(result);
     const resultSHA256 = sha256(resultJSON);
     labels.push(
@@ -307,11 +339,12 @@ export async function planShinagakiAnalysisImport(
   const risks = importRisks(options, live, changes, packageCrawlGeneration);
   const open = risks.filter((risk) => !risk.permitted);
   const refusal =
-    live.activeImport?.revision === revision
+    hiddenRefusal(hidden) ??
+    (live.activeImport?.revision === revision
       ? "This package is live already. There is nothing to import."
       : open.length > 0
         ? `Refused: ${open.map((risk) => `${risk.text} (${risk.flag} permits this)`).join("; ")}.`
-        : undefined;
+        : undefined);
 
   return {
     summary: {
@@ -329,6 +362,7 @@ export async function planShinagakiAnalysisImport(
     live,
     changes,
     risks,
+    hidden,
     ...(refusal === undefined ? {} : { refusal }),
     importSQL,
     wayBackSQL: wayBackSQL(live, revision, importedAt),
@@ -397,6 +431,7 @@ export function describeShinagakiAnalysisImport(
     `Older than the live label of another model: ${changes.olderOtherModel}`,
     `Age not known: ${changes.unknownAge.length}`,
     `Prices changed: ${priceCount} items in ${changedPosts} posts`,
+    `Hidden posts: ${plan.hidden.leftOutCount} on the left-out list, ${plan.hidden.neverShowCount} on the never-show list; the target serves ${plan.hidden.live.length} never-show labels now`,
     ...firstOf(changes.priceChanges, priceChangeLine),
     `Items of replaced posts: ${changes.itemsAdded} only in the package, ${changes.itemsRemoved} only in the live labels`,
   ];
@@ -431,6 +466,41 @@ function firstOf<Value>(
   return values.length > shown.length
     ? [...shown, `  and ${values.length - shown.length} more`]
     : shown;
+}
+
+/** The `<post> <circle>` list that the builder of the snapshot reads. */
+export function parseLeftOut(contents: string): Map<string, Set<number>> {
+  const posts = new Map<string, Set<number>>();
+  for (const [postID, circle] of listEntries(
+    contents,
+    /^([0-9]{1,24})\s+([1-9][0-9]{0,14})$/,
+    "left-out",
+  )) {
+    const circles = posts.get(postID!) ?? new Set<number>();
+    posts.set(postID!, circles.add(Number(circle)));
+  }
+  return posts;
+}
+
+export function parseNeverShow(contents: string): Set<string> {
+  const entries = listEntries(contents, /^([0-9]{1,24})$/, "never-show");
+  return new Set(entries.map(([postID]) => postID!));
+}
+
+/** Text after `#` is a comment. Any other line must fit the pattern. */
+function listEntries(
+  contents: string,
+  pattern: RegExp,
+  list: string,
+): string[][] {
+  return contents.split(/\r?\n/).flatMap((line, index) => {
+    const entry = line.replace(/#.*$/, "").trim();
+    if (!entry) return [];
+    const match = pattern.exec(entry);
+    // A line that is skipped would show a post that somebody hid.
+    if (!match) fail(`Line ${index + 1} of the ${list} list is invalid.`);
+    return [match.slice(1)];
+  });
 }
 
 async function readManifest(directory: string): Promise<PackageManifest> {
@@ -502,6 +572,16 @@ function validateTarget(input: {
       `--production-snapshot states crawl ${input.snapshotGeneration}, but the target has this snapshot as crawl ${crawl.generation}.`,
     );
   return crawl.generation;
+}
+
+/** No flag permits a hidden post. */
+function hiddenRefusal(hidden: HiddenPosts): string | undefined {
+  const { leftOut, neverShow } = hidden;
+  if (neverShow.length > 0)
+    return `Refused: ${neverShow.length} posts of the package are on the never-show list: ${firstOf(neverShow, String).join(", ")}. Package again without them.`;
+  if (leftOut.length > 0)
+    return `Refused: the snapshot of the package still has ${leftOut.length} posts at a circle of the left-out list: ${firstOf(leftOut, String).join(", ")}. Package again with a snapshot that was built with this list.`;
+  return undefined;
 }
 
 function importRisks(
@@ -856,6 +936,8 @@ const valueFlags = [
   "--extracted",
   "--production-snapshot",
   "--live-state",
+  "--left-out",
+  "--never-show",
   "--event-number",
   "--imported-at",
   "--output",
@@ -904,15 +986,19 @@ export function parseShinagakiAnalysisImportArguments(
   const extractedDirectory = values.get("--extracted");
   const productionSnapshotPath = values.get("--production-snapshot");
   const liveStatePath = values.get("--live-state");
+  const leftOutPath = values.get("--left-out");
+  const neverShowPath = values.get("--never-show");
   const outputPath = values.get("--output");
   if (
     !archivePath ||
     !extractedDirectory ||
     !productionSnapshotPath ||
-    !liveStatePath
+    !liveStatePath ||
+    !leftOutPath ||
+    !neverShowPath
   ) {
     fail(
-      "--archive, --extracted, --production-snapshot, --live-state, and --event-number are required.",
+      "--archive, --extracted, --production-snapshot, --live-state, --left-out, --never-show, and --event-number are required.",
     );
   }
   const allowRemoved = values.get("--allow-removed");
@@ -926,6 +1012,8 @@ export function parseShinagakiAnalysisImportArguments(
       extractedDirectory,
       productionSnapshotPath,
       liveStatePath,
+      leftOutPath,
+      neverShowPath,
       eventNumber: Number(eventNumber),
       allowOlder: flags.has("--allow-older"),
       allowUnknownAge: flags.has("--allow-unknown-age"),

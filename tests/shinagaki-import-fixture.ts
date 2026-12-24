@@ -100,6 +100,8 @@ export function writePackage(
     snapshotGeneration: number;
     labels: FixtureLabel[];
     manifest?: Record<string, unknown>;
+    leftOut?: string;
+    neverShow?: string;
   },
 ): Omit<ShinagakiAnalysisImportOptions, "liveStatePath"> {
   const { eventNumber, labels, snapshotRevision, snapshotGeneration } = input;
@@ -156,7 +158,11 @@ export function writePackage(
       })),
     }),
   );
+  writeFileSync(join(directory, "left-out.txt"), input.leftOut ?? "");
+  writeFileSync(join(directory, "never-show.txt"), input.neverShow ?? "");
   return {
+    leftOutPath: join(directory, "left-out.txt"),
+    neverShowPath: join(directory, "never-show.txt"),
     archivePath: join(directory, "package.tar"),
     extractedDirectory: directory,
     productionSnapshotPath: join(directory, "updates.json"),
