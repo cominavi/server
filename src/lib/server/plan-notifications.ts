@@ -14,7 +14,27 @@ import {
 import { enqueueSharedPlanPushDeliveries } from "./push-queue";
 
 export const maximumNotificationAudienceMembers = 50;
-export const maximumNotificationFanoutPairsPerDrain = 100;
+/**
+ * How many (event, recipient) pairs one outbox drain fans out before it
+ * returns.
+ *
+ * The drain runs in the plan Durable Object's serialized queue, where every
+ * sync frame also waits, and each pair costs 2 to 4 sequential D1 round
+ * trips. A drain that could cover a whole audience (50 members) would hold
+ * every frame of the plan for the full fan-out of one operation.
+ *
+ * This bounds one drain, not the wait of a frame: every commit that produces
+ * notifications queues its own drain, so a frame that arrives behind several
+ * of them waits for each. The Durable Object's alarm continues the rest one
+ * second after a drain, and frames that queued meanwhile run first.
+ *
+ * The cost is slower fan-out. A burst of several hundred pairs (a long
+ * offline backlog, or a few operations on a full plan) can outlast the
+ * 60-second quiet window of routine alerts. Rows that reach D1 after a
+ * device's summary was sent produce another routine push; it is silent and
+ * replaces the earlier one (same collapse ID).
+ */
+export const maximumNotificationFanoutPairsPerDrain = 10;
 
 /**
  * How long an alert waits for more changes to the same plan. It is sent when
