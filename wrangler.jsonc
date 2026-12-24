@@ -64,6 +64,16 @@
     // presents the generation is out: such a replica is then rejected with
     // unregistered_plan_actor.
     "COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION": "false",
+    // Lost-response recovery for refresh rotation
+    // (src/lib/server/auth-sessions.ts). While "true", a refresh token that
+    // was rotated stays redeemable until its successor is first presented,
+    // for at most the window below, so that a refresh response lost on a
+    // bad network does not sign the device out. Off switch: set this to
+    // "false" and deploy; every reuse of a consumed token then revokes the
+    // whole family again. A value other than "true", or a window outside
+    // 1..604800, also means off.
+    "COMINAVI_REFRESH_RECOVERY_ENABLED": "true",
+    "COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS": "7200",
   },
   "d1_databases": [
     {

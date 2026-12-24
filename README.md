@@ -167,6 +167,56 @@ UUID. Google avatar bytes are validated and copied into immutable private R2
 objects during sign-in rather than proxied from the provider; replaced objects
 enter the durable D1 cleanup outbox and the scheduled Worker retries deletion.
 
+### Refresh rotation and lost-response recovery
+
+`POST /api/v2/auth/refresh` consumes the presented refresh token and issues a
+successor in one D1 batch. A consumed token that comes back normally means that
+two parties hold the family, so the whole family is revoked and the client must
+sign in again.
+
+One case is not theft: the rotation is committed, the response is lost
+(timeout, suspended app, network change), and the client presents the only
+token it has. With `COMINAVI_REFRESH_RECOVERY_ENABLED` set to `true`, that
+request succeeds while both conditions hold:
+
+- nobody has ever presented the successor of the token, and
+- no more than `COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS` (`1` to `604800`)
+  have passed since the token was first consumed.
+
+A recovery issues a new successor and retires the lost one. The lost successor
+has no successor of its own: if someone presents it later, that is reuse and
+revokes the family. A family therefore never has more than one usable token.
+Logout, account deletion, an allowlist revocation and an auth-epoch change end
+the recovery too, because each of them consumes the successor or advances the
+epoch. A logout that is refused because its access token expired and its refresh
+token was already rotated still ends the family of that refresh token.
+
+The cost: a copy of a refresh token stays usable for up to the window after
+its owner rotated it, as long as the owner has not refreshed again. Whoever
+uses the copy gets a normal session, which the window does not limit. It ends
+when the owner's client presents its own, now superseded token: that revokes
+the family. An owner who never comes back, or who comes back after that token
+expired, does not end it. For this reason no log or monitoring tool may store
+the body of a refresh request.
+
+Off switch: set `COMINAVI_REFRESH_RECOVERY_ENABLED` to the string `"false"` in
+`wrangler.jsonc` and deploy. Keep both variables there as valid strings: the
+test suite, which runs before each deploy, requires them. In the Worker, an
+absent variable, any value other than `"true"`, and a window outside the limits
+also mean off. A change in the Cloudflare dashboard is lost at the next deploy.
+Off stops new recoveries; it does not end a session that was already recovered.
+
+Each recovery and each family revocation writes one JSON line to Workers Logs
+and one Sentry log: `auth_refresh_recovered` or `auth_refresh_family_revoked`
+with the numeric user ID, the reason and the seconds since the rotation. These
+lines never contain a token, a token hash or a family identifier. An
+`auth_refresh_recovered` line followed by `auth_refresh_family_revoked` with
+reason `no_successor` for the same user can mean that two parties presented
+tokens of one family. An abandoned request that reaches the server after its
+retry writes the same two lines, so one pair is not proof of theft. Many
+`auth_refresh_recovered` lines for one user inside one window are suspicious: a
+holder of a copied token can present it repeatedly without a revocation.
+
 ## Local server for the iOS app
 
 Debug and Staging iOS builds can target a local server with the launch argument
