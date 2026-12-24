@@ -98,6 +98,7 @@ for (const path of [
   "//auth/google",
   "/auth//google",
   "/%61uth/google",
+  "/%2561uth/google",
 ]) {
   test(`transactions and errors of ${path} contain no credential`, async () => {
     const transaction = await capture(
@@ -152,6 +153,7 @@ test("the Circle.ms callback keeps its path and loses its query string", async (
     "/oauth/circlems/landing",
     "//oauth/circlems/landing",
     "/%6Fauth/circlems/landing",
+    "/%256Fauth/circlems/landing",
   ]) {
     const { payloads, wire } = await capture(
       new Request(
@@ -164,6 +166,62 @@ test("the Circle.ms callback keeps its path and loses its query string", async (
     assert.equal(payloads[0]!.contexts.trace.data["url.path"], path);
     assert.doesNotMatch(wire, new RegExp(secret));
   }
+});
+
+test("invitation tokens in a path are replaced", async () => {
+  for (const [path, redacted] of [
+    [`/join/${secret}`, "/join/[token]"],
+    [`/join/${secret}/avatar?size=2`, "/join/[token]/avatar?size=2"],
+    [`//join/${secret}`, "//join/[token]"],
+    [`/%6Aoin/${secret}`, "/join/[token]"],
+    [`/%6Aoin/${secret}?x=%ZZ&q=%E3%81%82`, "/join/[token]?x=%ZZ&q=%E3%81%82"],
+    [`/join/%20${secret}`, "/join/[token]"],
+    [`/api/v2/invitations/${secret}`, "/api/v2/invitations/[token]"],
+    [
+      `/api/v2/invitations/${secret}/accept`,
+      "/api/v2/invitations/[token]/accept",
+    ],
+  ] as const) {
+    for (const handler of [
+      () => new Response("ok"),
+      () => {
+        throw new Error("defect");
+      },
+    ]) {
+      const { payloads, wire } = await capture(
+        new Request(`https://cominavi.invalid${path}`, {
+          headers: { Referer: `https://cominavi.invalid/join/${secret}` },
+        }),
+        handler,
+      );
+      assert.ok(payloads.length > 0);
+      for (const { request } of payloads) {
+        assert.equal(request.url, `https://cominavi.invalid${redacted}`);
+        assert.equal(
+          request.headers.referer,
+          "https://cominavi.invalid/join/[token]",
+        );
+      }
+      assert.doesNotMatch(wire, new RegExp(secret));
+    }
+  }
+});
+
+test("names that contain an invitation path lose the token", async () => {
+  const options = createHomepageSentryOptions();
+  const event = await options.beforeSend?.(
+    { type: undefined, transaction: `GET /join/${secret}` },
+    {},
+  );
+  assert.equal(event?.transaction, "GET /join/[token]");
+  const span = options.beforeSendSpan?.({
+    span_id: "fedcba9876543210",
+    start_timestamp: 1_700_000_000,
+    trace_id: "0123456789abcdef0123456789abcdef",
+    description: `GET /join/${secret}`,
+    data: {},
+  });
+  assert.equal(span?.description, "GET /join/[token]");
 });
 
 test("a transaction name is enough to recognize a sign-in route", async () => {
