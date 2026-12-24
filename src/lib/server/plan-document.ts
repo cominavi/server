@@ -80,6 +80,12 @@ export interface PlanMutationValidationContext {
   frameUserPublicID: string;
   actors: ReadonlyMap<string, PlanActorAuthority>;
   activeMemberPublicIDs: ReadonlySet<string>;
+  /**
+   * Everyone who is or was a member of this plan. Called only for an operation
+   * that names a person who is not an active member, at most once per call of
+   * the validator. Without it, only active members can be named.
+   */
+  loadPastMemberPublicIDs?: () => Promise<ReadonlySet<string>>;
   membershipEpoch: number;
   /**
    * True leaves out the conflicts that Automerge itself keeps: concurrent
@@ -245,6 +251,7 @@ export async function validatePlanMutation(
   // One read of the history serves every change of the frame.
   let sharedHistory: PlanHistory | undefined;
   const history = () => (sharedHistory ??= planHistory(candidate));
+  let pastMembers: ReadonlySet<string> | undefined;
 
   // A handle keeps its WebAssembly memory until the garbage collector runs,
   // and an isolate has 128 MB. Free each one when its last read is done. Note
@@ -352,12 +359,15 @@ export async function validatePlanMutation(
       }
       if (operation.actorUserID !== actor.userPublicID)
         throw invalidOperation("member_reference");
-      withInvalidOperationReason("member_reference", () =>
-        validateOperationMemberReferences(
-          operation,
-          context.activeMemberPublicIDs,
-        ),
-      );
+      // The author must be an active member. The person that an operation names
+      // can have left: a phone that was offline does not know it yet, and the
+      // app answers questions about the items and claims of that person.
+      const named = namedMember(operation);
+      if (named !== undefined && !context.activeMemberPublicIDs.has(named)) {
+        pastMembers ??= await context.loadPastMemberPublicIDs?.();
+        if (!pastMembers?.has(named))
+          throw invalidOperation("member_reference");
+      }
       withInvalidOperationReason("parent_resolution", () => {
         if (!isParentResolution(operation)) return;
         if (!resolutionCheck) throw invalidOperation();
@@ -1478,24 +1488,20 @@ function validatePayload(operation: PlanOperation): void {
   }
 }
 
-function validateOperationMemberReferences(
-  operation: PlanOperation,
-  members: ReadonlySet<string>,
-): void {
-  if (
-    operation.type === "shared_plan.need.create.v1" &&
-    (!members.has(String(operation.payload.requesterUserID)) ||
-      ("itemName" in operation.payload &&
-        operation.actorUserID !== operation.payload.requesterUserID))
-  ) {
-    throw invalidOperation();
+/** The person whose item or claim an operation writes. */
+function namedMember(operation: PlanOperation): string | undefined {
+  const { payload } = operation;
+  if (operation.type === "shared_plan.need.create.v1") {
+    // Only the person who wants an item names and prices it.
+    if (
+      "itemName" in payload &&
+      operation.actorUserID !== payload.requesterUserID
+    )
+      throw invalidOperation("member_reference");
+    return String(payload.requesterUserID);
   }
-  if (
-    operation.type === "shared_plan.need.buyer_allocation.v1" &&
-    !members.has(String(operation.payload.buyerUserID))
-  ) {
-    throw invalidOperation();
-  }
+  if (operation.type === "shared_plan.need.buyer_allocation.v1")
+    return String(payload.buyerUserID);
 }
 
 function assertNoOperationConflict(

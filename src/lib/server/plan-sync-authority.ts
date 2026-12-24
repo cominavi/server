@@ -121,6 +121,23 @@ export async function loadPlanSyncAuthoritySnapshot(
     })),
   };
 }
+
+/**
+ * Everyone who is or was a member of the plan. This gives no authority: it only
+ * tells a person who left from a person who was never in the plan.
+ */
+export async function loadPlanPastMemberPublicIDs(
+  database: D1Database,
+  planID: string,
+): Promise<ReadonlySet<string>> {
+  const rows = await createDatabase(database)
+    .select({ publicID: users.publicID })
+    .from(sharedPlanMembers)
+    .innerJoin(users, eq(users.id, sharedPlanMembers.userID))
+    .where(eq(sharedPlanMembers.planID, planID));
+  return new Set(rows.map((row) => row.publicID));
+}
+
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { createDatabase } from "../db/client";
