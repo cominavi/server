@@ -19,6 +19,7 @@ interface FixtureCircle {
   spaceNoSub?: number;
   name?: string;
   kana?: string;
+  updateID?: number | null;
   description?: string | null;
   url?: string | null;
   twitterURL?: string | null;
@@ -34,7 +35,10 @@ function writeSource(
 ): void {
   const database = new DatabaseSync(path);
   database.exec(`
-    CREATE TABLE ComiketInfoWC (comiketNo INTEGER, comiketName TEXT);
+    CREATE TABLE ComiketInfoWC (comiketNo INTEGER, comiketName TEXT,
+      cutSizeW INTEGER, cutSizeH INTEGER, cutOriginX INTEGER, cutOriginY INTEGER,
+      cutOffsetX INTEGER, cutOffsetY INTEGER, map2SizeW INTEGER,
+      map2SizeH INTEGER, map2OriginX INTEGER, map2OriginY INTEGER);
     CREATE TABLE ComiketBlockWC (comiketNo INTEGER, id INTEGER, name TEXT, areaId INTEGER);
     CREATE TABLE ComiketDateWC (id INTEGER, year INTEGER, month INTEGER,
       day INTEGER, weekday INTEGER);
@@ -54,18 +58,21 @@ function writeSource(
     CREATE TABLE ComiketCircleWC (comiketNo INTEGER, id INTEGER, day INTEGER,
       blockId INTEGER, spaceNo INTEGER, spaceNoSub INTEGER, genreId INTEGER,
       circleName TEXT, penName TEXT, bookName TEXT, url TEXT, mailAddr TEXT,
-      description TEXT, circleKana TEXT);
+      description TEXT, circleKana TEXT, updateId INTEGER);
     CREATE TABLE ComiketCircleExtend (comiketNo INTEGER, id INTEGER,
       WCId INTEGER, twitterURL TEXT, pixivURL TEXT);
-    INSERT INTO ComiketBlockWC VALUES (109, 1, 'ア', 1), (109, 2, 'イ', 1);
+    INSERT INTO ComiketBlockWC VALUES (109, 1, 'ア', 1), (109, 2, 'イ', 1),
+      (109, 3, 'ア', 2);
   `);
   if (comiketNo !== null) {
     database
-      .prepare("INSERT INTO ComiketInfoWC VALUES (?, 'Fixture')")
+      .prepare(
+        "INSERT INTO ComiketInfoWC VALUES (?, 'Fixture', 180, 256, 0, 0, 0, 0, 40, 40, 0, 0)",
+      )
       .run(comiketNo);
   }
   const circle = database.prepare(
-    "INSERT INTO ComiketCircleWC VALUES (?, ?, ?, ?, ?, ?, 100, ?, 'pen', '', ?, ?, ?, ?)",
+    "INSERT INTO ComiketCircleWC VALUES (?, ?, ?, ?, ?, ?, 100, ?, 'pen', '', ?, ?, ?, ?, ?)",
   );
   const extension = database.prepare(
     "INSERT INTO ComiketCircleExtend VALUES (?, ?, ?, ?, ?)",
@@ -83,6 +90,7 @@ function writeSource(
       row.mailAddr ?? "",
       row.description ?? "",
       row.kana ?? "",
+      row.updateID === undefined ? row.wcID : row.updateID,
     );
     extension.run(
       comiketNo ?? 0,
@@ -150,6 +158,39 @@ test("a changed reading of a circle name is a change", async () => {
   assert.equal(diff.nothingDiffers, false);
 });
 
+test("a move between two blocks with the same name is a change", async () => {
+  const diff = await withSources(
+    [{ id: 1, wcID: 11, blockID: 1, spaceNo: 5 }],
+    // Block 3 is also named ア, in another area.
+    [{ id: 1, wcID: 11, blockID: 3, spaceNo: 5 }],
+    diffCatalogSources,
+  );
+  assert.equal(diff.changedFields.space, 0);
+  assert.equal(diff.changedFields.blockID, 1);
+  assert.deepEqual(diff.samples.changed.blockID, [
+    { wcID: 11, name: "circle 11", old: "1", new: "3" },
+  ]);
+  assert.equal(diff.nothingDiffers, false);
+});
+
+test("a changed update number of a circle is a change", async () => {
+  const diff = await withSources(
+    [
+      { id: 1, wcID: 11, updateID: 4 },
+      // The derived catalog shows a missing number as the WCID.
+      { id: 2, wcID: 12, updateID: null },
+    ],
+    [
+      { id: 1, wcID: 11, updateID: 5 },
+      { id: 2, wcID: 12, updateID: 12 },
+    ],
+    diffCatalogSources,
+  );
+  assert.equal(diff.changedFields.updateID, 1);
+  assert.equal(diff.circles.changed, 1);
+  assert.equal(diff.nothingDiffers, false);
+});
+
 test("a change outside the circles is reported for its table", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-catalog-diff-test-"));
   try {
@@ -166,6 +207,7 @@ test("a change outside the circles is reported for its table", async () => {
       differentRows: 0,
     });
     const changes: Record<string, string> = {
+      info: "UPDATE ComiketInfoWC SET map2OriginX = 99",
       layouts: "UPDATE ComiketLayoutWC SET xpos2 = xpos2 + 1",
       mappings: "UPDATE ComiketMappingWC SET floorId = 2",
       genres: "UPDATE ComiketGenreWC SET name = 'Renamed' WHERE id = 1",
@@ -182,6 +224,7 @@ test("a change outside the circles is reported for its table", async () => {
       database.exec(change);
       database.close();
       const diff = await diffCatalogSources(oldPath, newPath);
+      assert.equal(diff.circles.changed, 0, table);
       // No circle field shows these changes (a renamed block shows as a
       // space), so only the table count can.
       assert.equal(diff.nothingDiffers, false, table);

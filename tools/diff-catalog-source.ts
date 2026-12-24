@@ -51,8 +51,8 @@ export interface CatalogSourceDiff {
     changed: Record<ComparedField, FieldSample[]>;
   };
   /**
-   * The tables that place a circle on a map, with the columns that the
-   * importer publishes. `differentRows` counts the rows that are in one file
+   * The event row and the tables that place a circle on a map, with the
+   * columns that the importer publishes. `differentRows` counts the rows that are in one file
    * only, so a changed row counts twice.
    */
   otherTables: Record<OtherTable, OtherTableDiff>;
@@ -73,7 +73,11 @@ export interface OtherTableDiff {
 }
 
 // The importer reads these columns (tools/catalog-import.ts, buildArtifact).
+// `info` has the cut size and the table size and origin on the map.
 const otherTableQueries = {
+  info: `SELECT comiketName, cutSizeW, cutSizeH, cutOriginX, cutOriginY,
+                cutOffsetX, cutOffsetY, map2SizeW, map2SizeH, map2OriginX,
+                map2OriginY FROM ComiketInfoWC`,
   dates: "SELECT id, year, month, day, weekday FROM ComiketDateWC",
   maps: "SELECT id, name, filename, x2, y2, w2, h2, rotate FROM ComiketMapWC",
   areas:
@@ -100,6 +104,8 @@ export interface CatalogSourceSummary {
 
 export const comparedFields = [
   "day",
+  // The block by its ID: two blocks can have the same name.
+  "blockID",
   "space",
   "genre",
   "name",
@@ -110,6 +116,7 @@ export const comparedFields = [
   "websiteURL",
   "xURL",
   "pixivURL",
+  "updateID",
 ] as const;
 export type ComparedField = (typeof comparedFields)[number];
 
@@ -233,6 +240,7 @@ export async function diffCatalogSources(
   }
   diff.nothingDiffers =
     diff.sameComiket &&
+    diff.old.circles === diff.new.circles &&
     diff.circles.added + diff.circles.removed + diff.circles.changed === 0 &&
     otherTables.every((table) => diff.otherTables[table].differentRows === 0) &&
     (!diff.images.compared || diff.images.same);
@@ -289,7 +297,8 @@ async function readSide(
                 circle.genreId AS genreID, circle.circleName AS name,
                 circle.circleKana AS kana,
                 circle.penName, circle.bookName, circle.url AS website,
-                circle.description, extension.twitterURL, extension.pixivURL
+                circle.description, extension.twitterURL, extension.pixivURL,
+                COALESCE(circle.updateId, extension.WCId) AS updateID
          FROM ComiketCircleWC AS circle
          JOIN ComiketCircleExtend AS extension
            ON extension.comiketNo = circle.comiketNo AND extension.id = circle.id
@@ -310,6 +319,7 @@ async function readSide(
       description: string | null;
       twitterURL: string | null;
       pixivURL: string | null;
+      updateID: number;
     }>;
     const circles = new Map<number, Circle>();
     const summary: CatalogSourceSummary = {
@@ -336,6 +346,7 @@ async function readSide(
       const circle: Circle = {
         wcID: row.wcID,
         day: row.day,
+        blockID: String(row.blockID),
         space: `${blockNames.get(row.blockID) ?? `block ${row.blockID}`}${String(
           row.spaceNo,
         ).padStart(2, "0")}${row.spaceNoSub === 0 ? "a" : "b"}`,
@@ -348,6 +359,9 @@ async function readSide(
         websiteURL: links.websiteURL,
         xURL: links.twitterURL,
         pixivURL: links.pixivURL,
+        // A derived catalog shows a missing number as the WCID, so both
+        // kinds of file are read that way.
+        updateID: String(row.updateID),
       };
       circles.set(row.wcID, circle);
       if (circle.xURL) summary.withXURL += 1;
