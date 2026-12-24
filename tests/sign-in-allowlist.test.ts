@@ -527,7 +527,7 @@ test("the entry page asks for an optional code and returns a grant that carries 
   assert.equal(limited.headers.get("Location"), "/");
 });
 
-test("Sentry never captures the entry forms' invite codes", () => {
+test("Sentry never captures the entry forms' invite codes or the API credentials", () => {
   for (const path of [
     "/auth/google",
     "/auth/apple",
@@ -543,6 +543,10 @@ test("Sentry never captures the entry forms' invite codes", () => {
   );
   assert.equal(
     ignoresSentryRequestBody("https://cominavi.net/api/v2/auth/google"),
+    true,
+  );
+  assert.equal(
+    ignoresSentryRequestBody("https://cominavi.net/api/v2/favorites"),
     false,
   );
 });

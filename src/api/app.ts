@@ -7,6 +7,11 @@ import {
   scrubPlanSyncEvent,
   serverSentryDSN,
 } from "../lib/server/plan-sync-diagnostics";
+import {
+  isCredentialRoute,
+  scrubCredentialsFromSentryEvent,
+  scrubCredentialsFromSentrySpan,
+} from "../lib/server/sentry-credentials";
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import type { Context } from "hono";
@@ -98,6 +103,7 @@ export function scrubSensitiveCrawlerHeadersFromSentryEvent<
     spans?: Array<{ data?: Record<string, unknown> }>;
   },
 >(event: T): T {
+  scrubCredentialsFromSentryEvent(event);
   const headers = event.request?.headers;
   if (headers) {
     for (const header of Object.keys(headers)) {
@@ -115,6 +121,7 @@ export function scrubSensitiveCrawlerHeadersFromSentryEvent<
 export function scrubSensitiveCrawlerHeadersFromSentrySpan<
   T extends { data?: Record<string, unknown> },
 >(span: T): T {
+  scrubCredentialsFromSentrySpan(span);
   if (span.data) {
     for (const attribute of Object.keys(span.data)) {
       if (sentrySensitiveCrawlerSpanAttributeSet.has(attribute.toLowerCase())) {
@@ -147,15 +154,10 @@ function isSyncRequest(
 
 /** Keep signed streams, credential forms and sync bodies out of Sentry. */
 export function ignoresSentryRequestBody(url: string): boolean {
-  const path = new URL(url).pathname;
-  // Astro also serves the entry pages with trailing slashes and any case
-  // the router normalizes, so compare a normalized form.
-  const entry = path.toLowerCase().replace(/\/+$/, "");
   return (
     isSyncRequest({ url }) ||
-    path.startsWith("/api/v2/internal/") ||
-    entry === "/auth/google" ||
-    entry === "/auth/apple"
+    new URL(url).pathname.startsWith("/api/v2/internal/") ||
+    isCredentialRoute(url)
   );
 }
 
