@@ -1016,8 +1016,9 @@ function logPushFailure(
     outcome,
     deliveries,
     // APNs reasons and the codes of this file are short identifiers. Any
-    // other text is the message of a transport error and is not logged.
-    reason: /^[\w.-]{1,64}$/.test(reason) ? reason : "transport_error",
+    // other text is the message of an error that was thrown (transport, key
+    // import, D1) and is not logged.
+    reason: /^[\w.-]{1,64}$/.test(reason) ? reason : "unclassified_error",
   });
 }
 

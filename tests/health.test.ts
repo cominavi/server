@@ -152,13 +152,13 @@ test("health reports crawler publication, queued catalog refresh and due pushes"
   // The delivery that is not yet due does not count. Neither does the old
   // one of the disabled device: the cron never hands it to the queue, so it
   // is no backlog. It is still visible as a scanned row.
-  assert.deepEqual(report.push.sharedPlans, {
+  assert.deepEqual(report.push?.sharedPlans, {
     due: 2,
     oldestDueAt: new Date(now - 300_000).toISOString(),
     scanned: 3,
     saturated: false,
   });
-  assert.deepEqual(report.push.circleUpdates, {
+  assert.deepEqual(report.push?.circleUpdates, {
     due: 0,
     oldestDueAt: null,
     scanned: 0,
@@ -210,7 +210,7 @@ test("a full scan is reported as saturated, so due 0 cannot pass for no backlog"
         environment(database, new HeadBucket({ [objectKey]: artifactBytes })),
         now,
       )
-    ).push.sharedPlans;
+    ).push?.sharedPlans;
 
   // Old rows of a disabled device, one short of the limit: the deliverable
   // row is still inside the scan...
@@ -235,7 +235,8 @@ test("a full scan is reported as saturated, so due 0 cannot pass for no backlog"
     saturated: true,
   });
 
-  // The other status has its own scan and is still counted, as a minimum.
+  // The other status has its own scan. Now `due` is above 0, and the older
+  // delivery of 600 s is still missed: only `saturated` tells the reader.
   addDelivery(duePushScanLimit + 2, 1, "pending", 300);
   assert.deepEqual(await load(), {
     due: 1,
@@ -287,6 +288,7 @@ test("health is down without a published catalog, without its artifact, or witho
     );
     assert.equal(broken.status, "down");
     assert.equal(broken.database.ok, false);
+    assert.equal(broken.push, null);
     assert.doesNotMatch(JSON.stringify(broken), /secret detail/);
     assert.equal(
       (logged[0] as { event?: string } | undefined)?.event,
@@ -356,19 +358,21 @@ test("a burst after the memo window starts one probe and gets the last settled r
   // The first request after the window probes; the others do not wait for it.
   const release = bucket.hold();
   const first = serveHealth(request(), env, now + 11_000);
+  await bucket.reached(2);
   for (let index = 0; index < 5; index += 1) {
     assert.equal(await at(serveHealth(request(), env, now + 11_100)), iso(now));
   }
 
   // A probe that does not settle in time, for example one whose request was
-  // canceled, does not block the next one.
+  // canceled, does not block the next one. That one settles first here, and
+  // the older probe must not replace its report afterwards.
+  const releaseSecond = bucket.hold();
   const second = serveHealth(request(), env, now + 17_000);
+  await bucket.reached(3);
+  releaseSecond();
+  assert.equal(await at(second), iso(now + 17_000));
   release();
   assert.equal(await at(first), iso(now + 11_000));
-  assert.equal(await at(second), iso(now + 17_000));
-  assert.equal(bucket.heads.length, 3);
-
-  // The later probe stays the memo, whatever the order in which they settled.
   assert.equal(
     await at(serveHealth(request(), env, now + 18_000)),
     iso(now + 17_000),
@@ -386,6 +390,50 @@ test("a burst after the memo window starts one probe and gets the last settled r
     assert.equal(await at(response), iso(now + 3_600_000));
   }
   assert.equal(bucket.heads.length, 5);
+});
+
+test("a database that hangs gives 503 in time and ends the last good report", async (t) => {
+  const database = migratedDatabase();
+  publishCatalog(database);
+  const bucket = new HeadBucket({ [objectKey]: artifactBytes });
+  const request = () => new Request("https://cominavi.net/api/v2/health");
+  const good = await serveHealth(request(), environment(database, bucket), now);
+  assert.equal(good.status, 200);
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "error", () => {});
+  let statements = 0;
+  const never = new Promise<never>(() => {});
+  const statement = {
+    bind: () => statement,
+    all: () => never,
+    raw: () => never,
+    first: () => never,
+    run: () => never,
+  };
+  const hanging = {
+    COMINAVI_DB: {
+      prepare: () => {
+        statements += 1;
+        return statement;
+      },
+    } as unknown as D1Database,
+    COMINAVI_CATALOG_DOWNLOADS: bucket.binding,
+  };
+  const probe = serveHealth(request(), hanging, now + 11_000);
+  t.mock.timers.tick(4_000);
+  const response = await probe;
+  assert.equal(response.status, 503);
+  const report = await response.json<HealthReport>();
+  assert.equal(report.status, "down");
+  assert.equal(report.database.ok, false);
+
+  // The failed report is the memo now: no "ok" and no new query.
+  const before = statements;
+  assert.ok(before > 0);
+  const next = await serveHealth(request(), hanging, now + 15_500);
+  assert.equal(next.status, 503);
+  assert.equal(statements, before);
 });
 
 function environment(database: SQLiteD1Database, bucket: HeadBucket) {
@@ -445,6 +493,15 @@ class HeadBucket {
   readonly binding: R2Bucket;
   private gate: Promise<void> = Promise.resolve();
 
+  private readonly arrived: Array<() => void> = [];
+
+  /** Resolves when `head` was called this many times. */
+  async reached(count: number): Promise<void> {
+    while (this.heads.length < count) {
+      await new Promise<void>((resolve) => this.arrived.push(resolve));
+    }
+  }
+
   /** Lets `head` wait until the returned function is called. */
   hold(): () => void {
     let release = () => {};
@@ -461,7 +518,9 @@ class HeadBucket {
     this.binding = {
       head: async (key: string) => {
         this.heads.push(key);
-        await this.gate;
+        const gate = this.gate;
+        this.arrived.splice(0).forEach((notify) => notify());
+        await gate;
         return key in objects
           ? {
               size: objects[key],

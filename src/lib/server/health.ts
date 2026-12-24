@@ -19,7 +19,7 @@ import { describeError } from "./error-description";
  *
  * The report states facts and leaves freshness thresholds to the reader, so a
  * threshold changes without a deploy. Only a state in which the app cannot
- * work at all is `down`: the database does not answer, or the newest
+ * work at all is `down`: the database does not answer in time, or the newest
  * published catalog cannot be downloaded.
  *
  * It carries no identifiers of users, plans, devices or catalog versions.
@@ -54,12 +54,13 @@ export interface HealthReport {
   };
   /**
    * Push deliveries that the cron hands to the queue on each run and that the
-   * queue has not completed. An old `oldestDueAt` means cron or queue is stuck.
+   * queue has not completed. An old `oldestDueAt` means cron or queue is
+   * stuck. Null when the probe failed and nothing was read.
    */
   push: {
     circleUpdates: DuePushDeliveries;
     sharedPlans: DuePushDeliveries;
-  };
+  } | null;
 }
 
 export interface DuePushDeliveries {
@@ -70,17 +71,17 @@ export interface DuePushDeliveries {
    */
   due: number;
   /**
-   * The oldest of the `due` rows. The scan reads the oldest rows first, so
-   * with `due` above 0 this is exact also when `saturated` is true.
+   * The oldest of the `due` rows. When `saturated` is true, an older one can
+   * exist that was not read.
    */
   oldestDueAt: string | null;
   /** Due rows read, at most `duePushScanLimit` for each of two statuses. */
   scanned: number;
   /**
-   * A scan reached its limit, so more due rows can exist than were read.
-   * Nothing deletes the rows of disabled devices and they are always the
-   * oldest. They can fill the scan, and then `due` is 0 during a real
-   * backlog. A reader must treat `due: 0` with `saturated: true` as unknown.
+   * A scan reached its limit, so more due rows can exist than were read. No
+   * scheduled job deletes the rows of disabled devices. Old ones can fill the
+   * scan of a status and hide its deliverable rows. A reader must then treat
+   * `due` and `oldestDueAt` as unknown, for each value of `due`.
    */
   saturated: boolean;
 }
@@ -189,19 +190,21 @@ export async function loadHealthReport(
   } catch (error) {
     // The body names no cause. The log line is for Workers Logs.
     console.error({ event: "health_check_failed", ...describeError(error) });
-    return {
-      status: "down",
-      checkedAt,
-      database: { ok: false, elapsedMs: Date.now() - started },
-      catalog: { ok: false, published: [], latest: null },
-      realtime: [],
-      catalogRefresh: { queued: 0, leased: 0, oldestQueuedAt: null },
-      push: {
-        circleUpdates: unreadDeliveries,
-        sharedPlans: unreadDeliveries,
-      },
-    };
+    return failedReport(checkedAt, Date.now() - started);
   }
+}
+
+/** Nothing was read: the database gave an error or no answer in time. */
+function failedReport(checkedAt: string, elapsedMs: number): HealthReport {
+  return {
+    status: "down",
+    checkedAt,
+    database: { ok: false, elapsedMs },
+    catalog: { ok: false, published: [], latest: null },
+    realtime: [],
+    catalogRefresh: { queued: 0, leased: 0, oldestQueuedAt: null },
+    push: null,
+  };
 }
 
 async function latestArtifactState(
@@ -229,13 +232,6 @@ async function latestArtifactState(
     return "missing";
   }
 }
-
-const unreadDeliveries: DuePushDeliveries = {
-  due: 0,
-  oldestDueAt: null,
-  scanned: 0,
-  saturated: false,
-};
 
 type HealthDatabase = ReturnType<typeof createDatabase>;
 type DeliveryTable =
@@ -312,6 +308,10 @@ let memo: { at: number; report: HealthReport } | undefined;
 // canceled: it never settles and must not block the next one.
 let running: { at: number } | undefined;
 const runningProbeMilliseconds = 5_000;
+// A database that hangs gives no error. Without a time limit the request
+// would hang too, and the last good report would be served in the meantime.
+// Shorter than the limit above, so the failed report is there first.
+const probeDeadlineMilliseconds = 4_000;
 // A report older than this is not served in place of a probe. An isolate that
 // was idle for an hour must not repeat what was true an hour ago.
 const staleReportMilliseconds = 60_000;
@@ -340,7 +340,7 @@ async function currentReport(
   const probe = { at: nowMilliseconds };
   running = probe;
   try {
-    const report = await loadHealthReport(env, nowMilliseconds);
+    const report = await loadReportInTime(env, nowMilliseconds);
     // A slow probe must not replace the report of one that started later.
     if (!memo || memo.at <= nowMilliseconds) {
       memo = { at: nowMilliseconds, report };
@@ -348,6 +348,32 @@ async function currentReport(
     return report;
   } finally {
     if (running === probe) running = undefined;
+  }
+}
+
+async function loadReportInTime(
+  env: HealthBindings,
+  nowMilliseconds: number,
+): Promise<HealthReport> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<HealthReport>((resolve) => {
+    timer = setTimeout(() => {
+      console.error({ event: "health_check_timed_out" });
+      resolve(
+        failedReport(
+          new Date(nowMilliseconds).toISOString(),
+          probeDeadlineMilliseconds,
+        ),
+      );
+    }, probeDeadlineMilliseconds);
+  });
+  try {
+    return await Promise.race([
+      loadHealthReport(env, nowMilliseconds),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
