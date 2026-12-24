@@ -550,6 +550,45 @@ test("parent resolutions are accepted after other edits and in one frame", async
   );
 });
 
+// The resolution writes a new circle, so the memo goes to a copy that nobody
+// sees. The operator counts these; the line has no plan or member in it.
+for (const editFirst of [true, false])
+  test(`an edit that a resolution hides is logged, ${editFirst ? "edit" : "resolution"} first`, async (t) => {
+    const { plan, devices, sessions, syncBoth } = await twoDevices();
+    const lines: unknown[] = [];
+    t.mock.method(console, "warn", (line: unknown) => lines.push(line));
+    const memo = (wcID: number) => ({
+      type: "shared_plan.circle.memo.splice.v1" as const,
+      payload: { v: 1, wcID, index: 0, deleteCount: 0, text: "x" },
+    });
+    const root = devices[0].edit(9707);
+    devices[1].edit(9707);
+    devices[1].edit(9708);
+    await syncBoth();
+    devices[0].apply(combine(9707, root));
+    devices[1].apply(memo(9707));
+    devices[1].apply(memo(9708)); // Another circle: not hidden.
+    const order = editFirst ? ([1, 0] as const) : ([0, 1] as const);
+    for (const index of order)
+      assert.equal(
+        await plan.syncUntilQuiet(devices[index], sessions[index]),
+        null,
+      );
+    assert.deepEqual(lines, [
+      {
+        event: "shared_plan_edit_hidden",
+        editFirst: editFirst ? 1 : 0,
+        resolutionFirst: editFirst ? 0 : 1,
+      },
+    ]);
+    // An edit made after the resolution arrived is visible.
+    await syncBoth();
+    devices[1].apply(memo(9707));
+    await syncBoth();
+    assert.equal(lines.length, 1);
+    assert.equal(devices[0].document.circles["9707"]!.memo, "x");
+  });
+
 // The clients cannot show a plan in which two copies of one circle have the
 // same root, so one blocked device is the smaller damage.
 test("a second resolution that keeps the same root is refused", async () => {
@@ -612,6 +651,53 @@ test("an offline batch that received one of two other edits in the middle is acc
   assert.equal(await plan.syncUntilQuiet(devices[0], sessions[0]), null);
   for (const operationID of operationIDs)
     assert.equal(plan.serverHasOperation(operationID), true);
+});
+
+// Only forged bytes have this. Automerge would trap when it applies the change
+// without its predecessor, and a trap can damage the instance for other plans.
+test("a change that does not depend on its device's previous change is refused without a trap", async () => {
+  const { plan, devices, sessions } = await twoDevices();
+  const base = Automerge.getHeads(devices[0].document);
+  devices[0].edit(9852);
+  assert.equal(await plan.syncUntilQuiet(devices[0], sessions[0]), null);
+  devices[0].edit(9853);
+  const change = Automerge.decodeChange(
+    Automerge.getLastLocalChange(devices[0].document)!,
+  );
+  const before = plan.dumpStorage();
+  const forged = Automerge.encodeChange({ ...change, deps: base });
+  await plan.deliver(
+    devices[0],
+    sessions[0],
+    Automerge.encodeSyncMessage({
+      heads: [Automerge.decodeChange(forged).hash],
+      need: [],
+      have: [],
+      changes: [forged],
+    }),
+  );
+  assert.equal(sessions[0].lastError()?.code, "invalid_plan_operation");
+  assert.deepEqual(plan.dumpStorage(), before);
+});
+
+test("an error in a history replay persists nothing and lets the client retry", async () => {
+  const { plan, devices, sessions } = await twoDevices();
+  devices[1].edit(9854);
+  assert.equal(await plan.syncUntilQuiet(devices[1], sessions[1]), null);
+  const operationID = devices[0].edit(9855);
+  const before = plan.dumpStorage();
+  const applyChanges = automergeHandle.applyChanges!;
+  automergeHandle.applyChanges = () => {
+    automergeHandle.applyChanges = applyChanges;
+    throw new Error("Not a trap.");
+  };
+  const error = await plan.syncUntilQuiet(devices[0], sessions[0]);
+  assert.equal(automergeHandle.applyChanges, applyChanges);
+  assert.equal(error?.retryable, true);
+  assert.deepEqual(plan.dumpStorage(), before);
+  const resumed = await plan.connect(devices[0]);
+  assert.equal(await plan.syncUntilQuiet(devices[0], resumed), null);
+  assert.equal(plan.serverHasOperation(operationID), true);
 });
 
 test("a history replay that is not exact persists nothing and lets the client retry", async () => {
