@@ -111,6 +111,11 @@ function accepted(): Response {
   return new Response(null, { status: 200, headers: { "apns-id": "APNS-ID" } });
 }
 
+/** Fills the provider token cache: the token of `keyID` is issued at `at`. */
+async function issueProviderToken(keyID: string, at: number): Promise<void> {
+  await attempt("circle-update", keyID, accepted, at);
+}
+
 /** Silences and records the consumer's log lines. */
 function recordLogs(t: TestContext): () => Array<Record<string, unknown>> {
   const warn = t.mock.method(console, "warn", () => undefined);
@@ -125,8 +130,13 @@ for (const kind of kinds) {
   test(`${kind}: a stale provider token is replaced once and the push is sent`, async (t) => {
     const logs = recordLogs(t);
     const keyID = freshKeyID();
-    const result = await attempt(kind, keyID, (_, index) =>
-      index === 0 ? rejection(403, "ExpiredProviderToken") : accepted(),
+    await issueProviderToken(keyID, 1_001_000);
+    const result = await attempt(
+      kind,
+      keyID,
+      (_, index) =>
+        index === 0 ? rejection(403, "ExpiredProviderToken") : accepted(),
+      1_001_000 + 1_200_000,
     );
     assert.equal(result.sent.length, 2);
     assert.deepEqual(
@@ -150,32 +160,40 @@ for (const kind of kinds) {
     );
   });
 
-  test(`${kind}: a provider token that APNs keeps rejecting leaves the push to retry, and is not replaced again for 20 minutes`, async (t) => {
+  test(`${kind}: a provider token that APNs keeps rejecting leaves the push to retry, and changes at most once in 20 minutes`, async (t) => {
     const logs = recordLogs(t);
     const keyID = freshKeyID();
+    const issuedAt = 1_001_000;
     const always = () => rejection(403, "InvalidProviderToken");
+    const minutes = async (after: number) =>
+      attempt(kind, keyID, always, issuedAt + after * 60_000);
 
-    const first = await attempt(kind, keyID, always, 1_001_000);
-    assert.equal(first.sent.length, 2);
-    assert.notEqual(first.sent[0]!.authorization, first.sent[1]!.authorization);
+    // A new token is rejected at once. It is not replaced.
+    const first = await minutes(0);
+    assert.equal(first.sent.length, 1);
     // The push is not lost: the provider's credentials are not its fault.
     assert.deepEqual([first.acked, first.retried], [0, 1]);
     assert.equal(first.row.status, "retry");
     assert.equal(first.row.last_error, "InvalidProviderToken");
     assert.equal(first.deviceEnabled, 1);
 
-    // APNs answers 429 TooManyProviderTokenUpdates to a new token more than
-    // once in 20 minutes. Ten minutes later the replaced token stays.
-    const second = await attempt(kind, keyID, always, 1_001_000 + 600_000);
+    const second = await minutes(19);
     assert.equal(second.sent.length, 1);
-    assert.equal(second.sent[0]!.authorization, first.sent[1]!.authorization);
+    assert.equal(second.sent[0]!.authorization, first.sent[0]!.authorization);
     assert.equal(second.row.status, "retry");
 
-    // After 20 minutes a rejected token may be replaced again.
-    const third = await attempt(kind, keyID, always, 1_001_000 + 1_260_000);
+    const third = await minutes(20);
     assert.equal(third.sent.length, 2);
-    assert.equal(third.sent[0]!.authorization, first.sent[1]!.authorization);
-    assert.notEqual(third.sent[1]!.authorization, first.sent[1]!.authorization);
+    assert.equal(third.sent[0]!.authorization, first.sent[0]!.authorization);
+    assert.notEqual(third.sent[1]!.authorization, first.sent[0]!.authorization);
+    assert.equal(third.row.status, "retry");
+
+    // The replacement has the same minimum age.
+    const fourth = await minutes(39);
+    assert.equal(fourth.sent.length, 1);
+    assert.equal(fourth.sent[0]!.authorization, third.sent[1]!.authorization);
+    const fifth = await minutes(40);
+    assert.equal(fifth.sent.length, 2);
 
     const actions = logs()
       .filter((line) => line.event === "apns_response")
@@ -235,17 +253,56 @@ for (const kind of kinds) {
     assert.equal(result.deviceEnabled, 0);
   });
 
-  test(`${kind}: an unclear answer from the other environment does not disable the device`, async (t) => {
+  for (const [name, answer] of [
+    ["an unclear answer", () => rejection(503, "ServiceUnavailable")],
+    [
+      "no answer",
+      () => {
+        throw new TypeError(`cannot load https://host/3/device/${deviceToken}`);
+      },
+    ],
+  ] as const) {
+    test(`${kind}: ${name} from the other environment ends the delivery and keeps the device`, async (t) => {
+      const logs = recordLogs(t);
+      const result = await attempt(kind, freshKeyID(), (sent) =>
+        sent.host === productionHost
+          ? rejection(400, "BadDeviceToken")
+          : answer(),
+      );
+      assert.deepEqual(
+        result.sent.map((entry) => entry.host),
+        [productionHost, sandboxHost],
+      );
+      // Never a retry: that would send to the refused token again.
+      assert.deepEqual([result.acked, result.retried], [1, 0]);
+      assert.equal(result.row.status, "dead");
+      assert.equal(result.row.last_error, "BadDeviceToken");
+      assert.equal(result.deviceEnabled, 1);
+      assert.ok(
+        logs().some(
+          (line) =>
+            line.event === "apns_response" &&
+            line.reason === "BadDeviceToken" &&
+            line.environment === "production" &&
+            line.action === "dead",
+        ),
+      );
+      assert.ok(!JSON.stringify(logs()).includes(deviceToken));
+    });
+  }
+
+  test(`${kind}: a signing key that the other environment refuses leaves the first answer, and the device is disabled`, async (t) => {
     recordLogs(t);
     const result = await attempt(kind, freshKeyID(), (sent) =>
       sent.host === productionHost
         ? rejection(400, "BadDeviceToken")
-        : rejection(503, "ServiceUnavailable"),
+        : rejection(403, "BadEnvironmentKeyIdInToken"),
     );
     assert.equal(result.sent.length, 2);
-    assert.deepEqual([result.acked, result.retried], [0, 1]);
-    assert.equal(result.row.status, "retry");
-    assert.equal(result.deviceEnabled, 1);
+    assert.deepEqual([result.acked, result.retried], [1, 0]);
+    assert.equal(result.row.status, "dead");
+    assert.equal(result.row.last_error, "BadDeviceToken");
+    assert.equal(result.deviceEnabled, 0);
   });
 
   test(`${kind}: an unregistered token disables the device without a second request`, async (t) => {
@@ -316,17 +373,23 @@ for (const kind of kinds) {
 test("messages that run at once share one provider token, and one replacement after a rejection", async (t) => {
   recordLogs(t);
   const keyID = freshKeyID();
+  await issueProviderToken(keyID, 1_001_000);
   let first: string | undefined;
   // One queue batch: several messages in one isolate at the same time. APNs
   // rejects the first token that it sees and accepts any other.
   const results = await Promise.all(
     [...kinds, ...kinds, ...kinds].map((kind) =>
-      attempt(kind, keyID, (sent) => {
-        first ??= sent.authorization;
-        return sent.authorization === first
-          ? rejection(403, "ExpiredProviderToken")
-          : accepted();
-      }),
+      attempt(
+        kind,
+        keyID,
+        (sent) => {
+          first ??= sent.authorization;
+          return sent.authorization === first
+            ? rejection(403, "ExpiredProviderToken")
+            : accepted();
+        },
+        1_001_000 + 1_200_000,
+      ),
     ),
   );
   for (const result of results) {

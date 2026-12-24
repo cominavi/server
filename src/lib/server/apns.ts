@@ -72,19 +72,12 @@ type APNsEnvironment = "sandbox" | "production";
 type PushKind = "circle-update" | "shared-plan";
 
 let cachedProviderToken:
-  | {
-      key: string;
-      token: string;
-      issuedAt: number;
-      /** True when this token replaced one that APNs rejected. */
-      replacedRejected: boolean;
-    }
-  | undefined;
+  { key: string; token: string; issuedAt: number } | undefined;
 
 /**
- * APNs answers 429 TooManyProviderTokenUpdates to a new provider token more
- * than once in 20 minutes, so a token that replaced a rejected one is not
- * replaced again before that.
+ * Apple allows a new provider token at most once in 20 minutes (429
+ * TooManyProviderTokenUpdates), so a rejected token that is younger than
+ * this stays. The backoff of the deliveries outlasts the wait.
  */
 const minimumProviderTokenReplacementSeconds = 20 * 60;
 /**
@@ -950,15 +943,20 @@ function apnsHost(environment: APNsEnvironment): string {
  * Makes one APNs request and decides what happens to its deliveries.
  *
  * Two answers get one more request before the decision:
- * - 403 ExpiredProviderToken or InvalidProviderToken: the cached provider
- *   token is replaced and the request repeated. Any 403 that remains leaves
- *   the deliveries to retry, because the provider's credentials are not the
- *   notification's fault and marking them dead would lose every push while
- *   the credentials are wrong.
+ * - 403 ExpiredProviderToken or InvalidProviderToken: a cached provider
+ *   token that is at least 20 minutes old is replaced and the request
+ *   repeated. Any 403 that remains leaves the deliveries to retry, because
+ *   the provider's credentials are not the notification's fault and marking
+ *   them dead would lose every push while the credentials are wrong.
  * - 400 BadDeviceToken: Apple gives this answer to a token of the other
  *   environment too, and a device can register with the wrong one (the app
- *   derives it from a compile flag). The other host is asked once. The
- *   device is disabled only when that host also says the token is not valid.
+ *   derives it from a compile flag). The other host is asked once, and that
+ *   ends the delivery whatever it answers: Apple says not to retry after
+ *   BadDeviceToken, so this case never goes to retry. The device is disabled
+ *   when the other host also refuses the token, or refuses the provider
+ *   token (403: the signing key is not valid there, so the device cannot be
+ *   reached). After any other answer the device stays enabled for the next
+ *   notification.
  *
  * The plan and membership checks that the caller makes immediately before
  * this call are not repeated for the second request.
@@ -1015,25 +1013,32 @@ async function sendToAPNs(
   if (reason === "BadDeviceToken") {
     const other: APNsEnvironment =
       environment === "production" ? "sandbox" : "production";
-    const second = await fetcher(makeRequest(other, providerJWT));
-    if (second.ok) {
+    let second: Response | undefined;
+    try {
+      second = await fetcher(makeRequest(other, providerJWT));
+    } catch (error) {
+      logPushAttemptError(subject.kind, subject.deliveryID, error);
+    }
+    if (second?.ok) {
       log({ status, reason, environment }, "other_environment_accepted");
       return { action: "delivered", apnsID: second.headers.get("apns-id") };
     }
-    const secondReason = await apnsReason(second);
-    if (!isInvalidDeviceAnswer(second.status, secondReason)) {
-      // No verdict on the token (429, 5xx, a provider error).
-      log({ status, reason, environment }, "retry");
+    let action: "device_disabled" | "dead" = "dead";
+    if (second) {
+      const secondReason = await apnsReason(second);
+      if (
+        second.status === 403 ||
+        isInvalidDeviceAnswer(second.status, secondReason)
+      ) {
+        action = "device_disabled";
+      }
       log(
         { status: second.status, reason: secondReason, environment: other },
-        "retry",
+        action,
       );
-      return { action: "retry", reason };
     }
-    log(
-      { status: second.status, reason: secondReason, environment: other },
-      "device_disabled",
-    );
+    log({ status, reason, environment }, action);
+    return action === "dead" ? { action, reason } : { action, apnsID, reason };
   }
 
   if (isInvalidDeviceAnswer(status, reason)) {
@@ -1078,14 +1083,13 @@ async function replaceRejectedProviderToken(
     if (cachedProviderToken.token !== rejected)
       return cachedProviderToken.token;
     if (
-      cachedProviderToken.replacedRejected &&
       nowSeconds - cachedProviderToken.issuedAt <
-        minimumProviderTokenReplacementSeconds
+      minimumProviderTokenReplacementSeconds
     ) {
       return null;
     }
   }
-  return signProviderToken(bindings, nowSeconds, true);
+  return signProviderToken(bindings, nowSeconds);
 }
 
 /**
@@ -1115,8 +1119,9 @@ function logAPNsRejection(fields: {
 
 /**
  * An attempt that threw: the APNs request failed in transport, the provider
- * token could not be signed, or a D1 statement failed. The caller leaves the
- * deliveries to retry.
+ * token could not be signed, or a D1 statement failed. The message loses its
+ * bound query values and any device token: a transport error can quote the
+ * request URL, which contains the token.
  */
 function logPushAttemptError(
   kind: PushKind,
@@ -1128,10 +1133,10 @@ function logPushAttemptError(
     kind,
     deliveryID,
     errorType: error instanceof Error ? error.name : typeof error,
-    message: (error instanceof Error ? error.message : String(error)).slice(
-      0,
-      200,
-    ),
+    message: (error instanceof Error ? error.message : String(error))
+      .replace(/\nparams: [\s\S]*$/, "")
+      .replace(/[0-9a-f]{64,}/gi, "[token]")
+      .slice(0, 200),
   });
 }
 
@@ -1170,7 +1175,7 @@ async function providerToken(
   }
   if (providerTokenInFlight?.key === cacheKey)
     return providerTokenInFlight.token;
-  return signProviderToken(bindings, nowSeconds, false);
+  return signProviderToken(bindings, nowSeconds);
 }
 
 /**
@@ -1181,7 +1186,6 @@ async function providerToken(
 function signProviderToken(
   bindings: APNsBindings,
   nowSeconds: number,
-  replacedRejected: boolean,
 ): Promise<string> {
   const cacheKey = providerTokenCacheKey(bindings);
   const signing = (async () => {
@@ -1214,12 +1218,7 @@ function signProviderToken(
       ),
     );
     const token = `${signingInput}.${base64URL(signature)}`;
-    cachedProviderToken = {
-      key: cacheKey,
-      token,
-      issuedAt: nowSeconds,
-      replacedRejected,
-    };
+    cachedProviderToken = { key: cacheKey, token, issuedAt: nowSeconds };
     return token;
   })();
   const inFlight = { key: cacheKey, token: signing };
