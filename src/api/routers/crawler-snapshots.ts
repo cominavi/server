@@ -210,7 +210,7 @@ export const publishCrawlerRealtimeSnapshot = crawlerSnapshotProcedure
     operationId: "publishCrawlerRealtimeSnapshot",
     summary: "Publish a complete crawler realtime snapshot",
     description:
-      "Atomically activates a complete, content-addressed artwork snapshot under a monotonic generation and compare-and-swap base revision. Uses a dedicated crawler snapshot HMAC secret and is bounded to 16 MiB.",
+      "Atomically activates a complete, content-addressed artwork snapshot under a monotonic generation and compare-and-swap base revision. Uses a dedicated crawler snapshot HMAC secret and is bounded to 24 MiB.",
     tags: ["Internal Crawler"],
     inputStructure: "detailed",
     outputStructure: "detailed",

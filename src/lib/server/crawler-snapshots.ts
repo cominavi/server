@@ -128,7 +128,11 @@ const snapshotContentType =
 const catalogSourceDownloadPath =
   "/api/v2/internal/crawler/catalog-source-main";
 
-export const maximumCrawlerSnapshotPublicationBytes = 16 * 1024 * 1024;
+/**
+ * Bounds the signed body and the normalized object. A snapshot is about
+ * 1.6 kB per event, so 24 MiB holds about 15,900 events.
+ */
+export const maximumCrawlerSnapshotPublicationBytes = 24 * 1024 * 1024;
 export const maximumCrawlerSnapshotAuthorityBytes = 32 * 1024;
 export const maximumCrawlerCatalogSourceBytes = 256 * 1024 * 1024;
 const renderedSnapshotRetentionMilliseconds = 60 * 60 * 1_000;

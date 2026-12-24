@@ -176,7 +176,7 @@ complete `shinagaki`/`cover` state to
 `POST /api/v2/internal/crawler/realtime-snapshots`. This endpoint uses the
 separate `COMINAVI_CRAWLER_SNAPSHOT_SECRET`; the ordinary append-only webhook
 secret cannot replace a snapshot. It uses the same exact-byte HMAC headers,
-rejects bodies above 16 MiB, checks every WCID against the durable
+rejects bodies above 24 MiB, checks every WCID against the durable
 `catalog_stable_circles` authority, and stores normalized JSON as an immutable
 private `COMINAVI_CATALOGS` object. A publication may bind either the current
 catalog's `source_main_sha256` or the exact catalog SHA of its compare-and-swap

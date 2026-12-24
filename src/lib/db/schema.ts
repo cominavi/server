@@ -673,7 +673,7 @@ export const crawlerSnapshotVersions = sqliteTable(
     ),
     check(
       "crawler_snapshot_versions_check_9",
-      sql.raw("byte_count > 0 AND byte_count <= 16777216"),
+      sql.raw("byte_count > 0 AND byte_count <= 67108864"),
     ),
     check(
       "crawler_snapshot_versions_check_10",
