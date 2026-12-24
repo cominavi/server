@@ -13,6 +13,10 @@ import { sanitizeCatalogLinks } from "./catalog-import";
  * A circle is its WCID, the identity that plans, favourites and the crawler
  * use. Links are compared as the importer publishes them, so a change that the
  * importer removes does not count. `mailAddr` is not read.
+ *
+ * "No changed circle" is not "the same catalog": the map tables are in
+ * `otherTables`, and the images, which are most of the download, are in
+ * another file. `notCompared` in the result lists what a run did not look at.
  */
 export interface CatalogSourceDiff {
   old: CatalogSourceSummary;
@@ -46,7 +50,43 @@ export interface CatalogSourceDiff {
     removed: CircleSample[];
     changed: Record<ComparedField, FieldSample[]>;
   };
+  /**
+   * The tables that place a circle on a map, with the columns that the
+   * importer publishes. `differentRows` counts the rows that are in one file
+   * only, so a changed row counts twice.
+   */
+  otherTables: Record<OtherTable, OtherTableDiff>;
+  /** The image databases (circle cuts and map images), when both are given. */
+  images:
+    | { compared: false }
+    | { compared: true; same: boolean; oldSHA256: string; newSHA256: string };
+  /** True when no circle, no other table and no compared image differs. */
+  nothingDiffers: boolean;
+  /** What this run did not compare. Never empty. */
+  notCompared: string[];
 }
+
+export interface OtherTableDiff {
+  old: number;
+  new: number;
+  differentRows: number;
+}
+
+// The importer reads these columns (tools/catalog-import.ts, buildArtifact).
+const otherTableQueries = {
+  dates: "SELECT id, year, month, day, weekday FROM ComiketDateWC",
+  maps: "SELECT id, name, filename, x2, y2, w2, h2, rotate FROM ComiketMapWC",
+  areas:
+    "SELECT id, mapId, name, simpleName, x2, y2, w2, h2 FROM ComiketAreaWC",
+  blocks: "SELECT id, areaId, name FROM ComiketBlockWC",
+  floors: "SELECT id, name, day, mapId FROM ComiketFloorWC",
+  mappings: "SELECT day, blockId, mapId, areaId, floorId FROM ComiketMappingWC",
+  genres: "SELECT id, name, code, day FROM ComiketGenreWC",
+  layouts:
+    "SELECT blockId, spaceNo, xpos2, ypos2, layout, mapId, hallId FROM ComiketLayoutWC",
+} as const;
+export type OtherTable = keyof typeof otherTableQueries;
+const otherTables = Object.keys(otherTableQueries) as OtherTable[];
 
 export interface CatalogSourceSummary {
   sha256: string;
@@ -63,6 +103,7 @@ export const comparedFields = [
   "space",
   "genre",
   "name",
+  "kana",
   "penName",
   "bookName",
   "description",
@@ -96,6 +137,7 @@ export async function diffCatalogSources(
   oldPath: string,
   newPath: string,
   sampleLimit = 20,
+  images?: { oldPath: string; newPath: string },
 ): Promise<CatalogSourceDiff> {
   if (!Number.isSafeInteger(sampleLimit) || sampleLimit < 0) {
     throw new Error("The sample limit must be a non-negative integer.");
@@ -118,7 +160,35 @@ export async function diffCatalogSources(
       ofRemovedCircles: 0,
     },
     samples: { added: [], removed: [], changed: samplesPerField() },
+    otherTables: Object.fromEntries(
+      otherTables.map((table) => [
+        table,
+        diffRows(oldSide.otherRows[table], newSide.otherRows[table]),
+      ]),
+    ) as Record<OtherTable, OtherTableDiff>,
+    images: { compared: false },
+    nothingDiffers: false,
+    notCompared: [
+      "Columns that the importer does not publish (for example mailAddr, memo, rss).",
+      "Text is compared after a trim only. The importer also applies NFC and length limits, so a change of Unicode form alone shows as a change.",
+    ],
   };
+  if (images) {
+    const [oldSHA256, newSHA256] = [
+      await sha256OfFile(images.oldPath),
+      await sha256OfFile(images.newPath),
+    ];
+    diff.images = {
+      compared: true,
+      same: oldSHA256 === newSHA256,
+      oldSHA256,
+      newSHA256,
+    };
+  } else {
+    diff.notCompared.unshift(
+      "The image database (circle cuts and map images), which is most of the download. Give --old-image and --new-image, or compare the second half of the MD5 pair of the refresh job with that of the active version.",
+    );
+  }
   for (const [wcID, before] of oldSide.circles) {
     const after = newSide.circles.get(wcID);
     if (!after) {
@@ -161,13 +231,33 @@ export async function diffCatalogSources(
       diff.samples.added.push(circleSample(after));
     }
   }
+  diff.nothingDiffers =
+    diff.sameComiket &&
+    diff.circles.added + diff.circles.removed + diff.circles.changed === 0 &&
+    otherTables.every((table) => diff.otherTables[table].differentRows === 0) &&
+    (!diff.images.compared || diff.images.same);
   return diff;
+}
+
+// Rows that are in one of the two lists only. A row that occurs twice in one
+// list and once in the other counts once.
+function diffRows(oldRows: string[], newRows: string[]): OtherTableDiff {
+  const counts = new Map<string, number>();
+  for (const row of oldRows) counts.set(row, (counts.get(row) ?? 0) + 1);
+  for (const row of newRows) counts.set(row, (counts.get(row) ?? 0) - 1);
+  let differentRows = 0;
+  for (const count of counts.values()) differentRows += Math.abs(count);
+  return { old: oldRows.length, new: newRows.length, differentRows };
 }
 
 async function readSide(
   path: string,
   label: string,
-): Promise<{ summary: CatalogSourceSummary; circles: Map<number, Circle> }> {
+): Promise<{
+  summary: CatalogSourceSummary;
+  circles: Map<number, Circle>;
+  otherRows: Record<OtherTable, string[]>;
+}> {
   const sha256 = await sha256OfFile(path);
   const database = new DatabaseSync(path, { readOnly: true });
   try {
@@ -197,6 +287,7 @@ async function readSide(
         `SELECT extension.WCId AS wcID, circle.day,
                 circle.blockId AS blockID, circle.spaceNo, circle.spaceNoSub,
                 circle.genreId AS genreID, circle.circleName AS name,
+                circle.circleKana AS kana,
                 circle.penName, circle.bookName, circle.url AS website,
                 circle.description, extension.twitterURL, extension.pixivURL
          FROM ComiketCircleWC AS circle
@@ -212,6 +303,7 @@ async function readSide(
       spaceNoSub: number;
       genreID: number;
       name: string | null;
+      kana: string | null;
       penName: string | null;
       bookName: string | null;
       website: string | null;
@@ -249,6 +341,7 @@ async function readSide(
         ).padStart(2, "0")}${row.spaceNoSub === 0 ? "a" : "b"}`,
         genre: String(row.genreID),
         name: text(row.name),
+        kana: text(row.kana),
         penName: text(row.penName),
         bookName: text(row.bookName),
         description: text(row.description),
@@ -262,7 +355,23 @@ async function readSide(
       if (circle.description) summary.withDescription += 1;
       summary.circlesByDay[row.day] = (summary.circlesByDay[row.day] ?? 0) + 1;
     }
-    return { summary, circles };
+    const otherRows = Object.fromEntries(
+      otherTables.map((table) => [
+        table,
+        (
+          database.prepare(otherTableQueries[table]).all() as Array<
+            Record<string, unknown>
+          >
+        ).map((row) =>
+          JSON.stringify(
+            Object.values(row).map((value) =>
+              typeof value === "string" ? value.trim() : value,
+            ),
+          ),
+        ),
+      ]),
+    ) as Record<OtherTable, string[]>;
+    return { summary, circles, otherRows };
   } finally {
     database.close();
   }
@@ -306,51 +415,67 @@ async function sha256OfFile(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+const catalogDiffUsage =
+  "Usage: catalog:diff --old <main.sqlite> --new <main.sqlite> [--old-image <image.sqlite> --new-image <image.sqlite>] [--samples <count>]";
+
 export function parseCatalogDiffArguments(args: string[]): {
   oldPath: string;
   newPath: string;
   sampleLimit: number;
+  images?: { oldPath: string; newPath: string };
 } {
   const values = new Map<string, string>();
+  const keys = ["--old", "--new", "--old-image", "--new-image", "--samples"];
   // Some package-manager versions pass a bare "--" on to the script.
   const pairs = args.filter((value) => value !== "--");
   for (let index = 0; index < pairs.length; index += 2) {
     const key = pairs[index];
     const value = pairs[index + 1];
     if (
-      (key !== "--old" && key !== "--new" && key !== "--samples") ||
+      key === undefined ||
+      !keys.includes(key) ||
       value === undefined ||
       values.has(key)
     ) {
-      throw new Error(
-        "Usage: catalog:diff --old <main.sqlite> --new <main.sqlite> [--samples <count>]",
-      );
+      throw new Error(catalogDiffUsage);
     }
     values.set(key, value);
   }
   const oldPath = values.get("--old");
   const newPath = values.get("--new");
-  if (!oldPath || !newPath) {
-    throw new Error(
-      "Usage: catalog:diff --old <main.sqlite> --new <main.sqlite> [--samples <count>]",
-    );
+  const oldImage = values.get("--old-image");
+  const newImage = values.get("--new-image");
+  // One image file alone compares nothing.
+  if (
+    !oldPath ||
+    !newPath ||
+    (oldImage === undefined) !== (newImage === undefined)
+  ) {
+    throw new Error(catalogDiffUsage);
   }
   const samples = values.get("--samples");
   const sampleLimit = samples === undefined ? 20 : Number(samples);
   if (!Number.isSafeInteger(sampleLimit) || sampleLimit < 0) {
     throw new Error("--samples must be a non-negative integer.");
   }
-  return { oldPath, newPath, sampleLimit };
+  return {
+    oldPath,
+    newPath,
+    sampleLimit,
+    ...(oldImage !== undefined && newImage !== undefined
+      ? { images: { oldPath: oldImage, newPath: newImage } }
+      : {}),
+  };
 }
 
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const { oldPath, newPath, sampleLimit } = parseCatalogDiffArguments(
+  const { oldPath, newPath, sampleLimit, images } = parseCatalogDiffArguments(
     process.argv.slice(2),
   );
-  const diff = await diffCatalogSources(oldPath, newPath, sampleLimit);
+  const diff = await diffCatalogSources(oldPath, newPath, sampleLimit, images);
   process.stdout.write(`${JSON.stringify(diff, null, 2)}\n`);
   if (!diff.sameComiket) {
     process.stderr.write(

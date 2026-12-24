@@ -365,9 +365,14 @@ run gets another job or no job and removes them.
 `pnpm catalog:diff --old <main.sqlite> --new <main.sqlite>` shows what a
 publication would change: circles added and removed (by WCID), and the count
 and samples of each changed field (day, space, names, description, links, with
-the links as the importer publishes them). It reads two Circle.ms main
-databases, or two derived catalogs, and writes nothing. Use it on the file of
-the active version and the file of a `--download-only` run.
+the links as the importer publishes them). `otherTables` counts the different
+rows of the map tables (dates, maps, areas, blocks, floors, mappings, genres,
+layouts). The images are in another file: add `--old-image <image.sqlite>
+--new-image <image.sqlite>` to compare them by their bytes. Only
+`nothingDiffers: true` together with compared images means that a publication
+changes nothing; `notCompared` lists what a run did not look at. The tool reads
+Circle.ms databases, or derived catalogs, and writes nothing. Use it on the
+files of the active version and the files of a `catalog:download` run.
 
 A publication makes every installed app download the whole catalog again and
 makes the tag overlay unavailable until the collector publishes a new one.

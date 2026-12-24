@@ -71,10 +71,12 @@ export async function publishCatalog(
   options: CatalogPublisherOptions,
 ): Promise<string> {
   validatePublisherBaseURL(options.baseURL);
-  const assertNotFrozen = () =>
+  const assertNotFrozen = (beforeActivation = false) =>
     assertCatalogPublishAllowed(
       (options.now ?? (() => new Date()))(),
       options.ignorePublishFreeze === true,
+      undefined,
+      beforeActivation,
     );
   assertNotFrozen();
   const secret = options.leaseID
@@ -241,7 +243,7 @@ export async function publishCatalog(
   await renewLease(true);
   // The import and the uploads take minutes, so a freeze can start meanwhile.
   // Nothing before this request changes what an app downloads.
-  assertNotFrozen();
+  assertNotFrozen(true);
   await signedJSON(
     options,
     secret,

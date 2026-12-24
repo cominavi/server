@@ -27,6 +27,10 @@ import {
   parseCatalogImportArguments,
 } from "../tools/catalog-import";
 import {
+  createCatalogImageFixture,
+  createCatalogMainFixture,
+} from "./catalog-source-fixture";
+import {
   decompressGzipArchive,
   downloadPrivateSource,
   acquireCatalogRefreshRunLock,
@@ -772,6 +776,95 @@ test("a release that an earlier run owes is sent inside a publish freeze", async
   assert.equal(run.leaseIDs.length, 1);
 });
 
+test("a completion that an earlier run owes is sent inside a publish freeze", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    now: duringComiket109,
+    resumeACompletingState: true,
+  });
+  // The version is active already; only the job row waits for its end.
+  assert.equal(run.error, null);
+  assert.deepEqual(run.completions, [
+    { jobID: mismatchJobID, versionID: "c109-v1-fixture" },
+  ]);
+  assert.deepEqual(run.events, [
+    { processed: true, versionID: "c109-v1-fixture", replayed: true },
+  ]);
+  assert.deepEqual(run.leaseIDsOfFirstRun, []);
+});
+
+test("a freeze that starts during a publication holds back the activation only", async () => {
+  for (const freezeStarts of [true, false]) {
+    const directory = mkdtempSync(join(tmpdir(), "cominavi-freeze-test-"));
+    const originalFetch = globalThis.fetch;
+    const originalSecret = process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
+    process.env.COMINAVI_CATALOG_PUBLISH_SECRET = "m".repeat(32);
+    const actions: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      const { action } = JSON.parse(
+        new TextDecoder().decode(init?.body as ArrayBuffer),
+      ) as { action: string };
+      const upload = new URL(String(input)).pathname.endsWith("/multipart");
+      actions.push(upload ? `upload:${action}` : action);
+      if (action === "status") return Response.json({ state: "absent" });
+      if (action === "claim") return Response.json({ claimed: true });
+      if (upload) {
+        return Response.json({ alreadyComplete: true, uploadID: null });
+      }
+      return Response.json({});
+    };
+    // The first reading of the clock is the check before the first request.
+    let readings = 0;
+    const now = () => {
+      readings += 1;
+      return new Date(
+        freezeStarts && readings > 1
+          ? "2026-12-28T18:00:00+09:00"
+          : "2026-12-28T17:59:59+09:00",
+      );
+    };
+    try {
+      const mainPath = join(directory, "main.sqlite");
+      const imagePath = join(directory, "image.sqlite");
+      createCatalogMainFixture(mainPath);
+      createCatalogImageFixture(imagePath);
+      const error = await publishCatalog({
+        baseURL: "http://127.0.0.1:8787",
+        claimID: randomUUID(),
+        mainPath,
+        imagePath,
+        outputPath: join(directory, "derived.sqlite"),
+        statePath: join(directory, "state.json"),
+        now,
+      }).then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      assert.equal(readings, 2);
+      // Everything before the activation was sent in both cases.
+      assert.equal(actions.includes("stage"), true);
+      assert.equal(actions.includes("ingest"), true);
+      if (freezeStarts) {
+        assert.ok(error instanceof CatalogPublishFreezeError);
+        assert.match(String(error), /no version became active/);
+        assert.equal(actions.includes("publish"), false);
+      } else {
+        assert.equal(error, null);
+        assert.equal(actions.at(-1), "publish");
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalSecret === undefined) {
+        delete process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
+      } else {
+        process.env.COMINAVI_CATALOG_PUBLISH_SECRET = originalSecret;
+      }
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
 test("a manual publication inside a publish freeze sends nothing", async () => {
   const originalFetch = globalThis.fetch;
   const originalSecret = process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
@@ -921,6 +1014,8 @@ async function runRefreshWithSourceComiket(comiket: {
   sourceChangesDuringTheDownloads?: boolean;
   /** The run starts from the saved state of a lease that has the first job. */
   resumeAWorkingLease?: boolean;
+  /** The run starts from the saved state of a version that is published. */
+  resumeACompletingState?: boolean;
   /** The service sends the Comiket number of the job as text. */
   jobComiketNoIsText?: boolean;
   /** An editor in WAL mode changed the main file and left its log. */
@@ -946,6 +1041,7 @@ async function runRefreshWithSourceComiket(comiket: {
   pathsOfFirstRun: string[];
   releaseErrorCodes: string[];
   releases: Array<{ jobID: string; leaseID: string; errorCode: string }>;
+  completions: Array<{ jobID: string; versionID: string }>;
   attemptsOfFirstJob: number;
   leaseIDs: string[];
   leaseIDsOfFirstRun: string[];
@@ -997,6 +1093,7 @@ async function runRefreshWithSourceComiket(comiket: {
   const releases: Array<{ jobID: string; leaseID: string; errorCode: string }> =
     [];
   const leasedPairs = new Set<string>();
+  const completions: Array<{ jobID: string; versionID: string }> = [];
   const paths: string[] = [];
   const releaseErrorCodes: string[] = [];
   const leaseIDs: string[] = [];
@@ -1042,6 +1139,7 @@ async function runRefreshWithSourceComiket(comiket: {
       leaseID: string;
       jobID?: string;
       errorCode?: string;
+      versionID?: string;
     };
     if (command.action === "lease") {
       if (!jobOfLease.has(command.leaseID)) {
@@ -1106,11 +1204,29 @@ async function runRefreshWithSourceComiket(comiket: {
       }
       return Response.json({ accepted: true });
     }
+    if (command.action === "complete") {
+      completions.push({
+        jobID: command.jobID ?? "",
+        versionID: command.versionID ?? "",
+      });
+      return Response.json({ accepted: true });
+    }
     return Response.json({ error: "unexpected_command" }, { status: 400 });
   };
   try {
     const workRoot = join(directory, "work");
     mkdirSync(join(workRoot, otherJobID), { recursive: true });
+    if (comiket.resumeACompletingState) {
+      writeFileSync(
+        join(workRoot, "active-refresh.json"),
+        JSON.stringify({
+          leaseID: randomUUID(),
+          phase: "completing",
+          jobID: mismatchJobID,
+          versionID: "c109-v1-fixture",
+        }),
+      );
+    }
     if (comiket.resumeAWorkingLease) {
       mkdirSync(join(workRoot, mismatchJobID));
       writeFileSync(join(workRoot, mismatchJobID, "source-main.sqlite.gz"), "");
@@ -1246,6 +1362,7 @@ async function runRefreshWithSourceComiket(comiket: {
       pathsOfFirstRun,
       releaseErrorCodes,
       releases,
+      completions,
       attemptsOfFirstJob: attempts.get(mismatchJobID) ?? 0,
       leaseIDs,
       leaseIDsOfFirstRun,

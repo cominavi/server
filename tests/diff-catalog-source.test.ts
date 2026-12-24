@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,6 +8,7 @@ import {
   diffCatalogSources,
   parseCatalogDiffArguments,
 } from "../tools/diff-catalog-source";
+import { createCatalogMainFixture } from "./catalog-source-fixture";
 
 interface FixtureCircle {
   id: number;
@@ -17,6 +18,7 @@ interface FixtureCircle {
   spaceNo?: number;
   spaceNoSub?: number;
   name?: string;
+  kana?: string;
   description?: string | null;
   url?: string | null;
   twitterURL?: string | null;
@@ -34,10 +36,25 @@ function writeSource(
   database.exec(`
     CREATE TABLE ComiketInfoWC (comiketNo INTEGER, comiketName TEXT);
     CREATE TABLE ComiketBlockWC (comiketNo INTEGER, id INTEGER, name TEXT, areaId INTEGER);
+    CREATE TABLE ComiketDateWC (id INTEGER, year INTEGER, month INTEGER,
+      day INTEGER, weekday INTEGER);
+    CREATE TABLE ComiketMapWC (id INTEGER, name TEXT, filename TEXT,
+      x2 INTEGER, y2 INTEGER, w2 INTEGER, h2 INTEGER, rotate INTEGER);
+    CREATE TABLE ComiketAreaWC (id INTEGER, mapId INTEGER, name TEXT,
+      simpleName TEXT, x2 INTEGER, y2 INTEGER, w2 INTEGER, h2 INTEGER);
+    CREATE TABLE ComiketFloorWC (id INTEGER, name TEXT, day INTEGER,
+      mapId INTEGER);
+    CREATE TABLE ComiketMappingWC (day INTEGER, blockId INTEGER,
+      mapId INTEGER, areaId INTEGER, floorId INTEGER);
+    CREATE TABLE ComiketGenreWC (id INTEGER, name TEXT, code INTEGER,
+      day INTEGER);
+    CREATE TABLE ComiketLayoutWC (blockId INTEGER, spaceNo INTEGER,
+      xpos2 INTEGER, ypos2 INTEGER, layout INTEGER, mapId INTEGER,
+      hallId INTEGER);
     CREATE TABLE ComiketCircleWC (comiketNo INTEGER, id INTEGER, day INTEGER,
       blockId INTEGER, spaceNo INTEGER, spaceNoSub INTEGER, genreId INTEGER,
       circleName TEXT, penName TEXT, bookName TEXT, url TEXT, mailAddr TEXT,
-      description TEXT);
+      description TEXT, circleKana TEXT);
     CREATE TABLE ComiketCircleExtend (comiketNo INTEGER, id INTEGER,
       WCId INTEGER, twitterURL TEXT, pixivURL TEXT);
     INSERT INTO ComiketBlockWC VALUES (109, 1, 'ア', 1), (109, 2, 'イ', 1);
@@ -48,7 +65,7 @@ function writeSource(
       .run(comiketNo);
   }
   const circle = database.prepare(
-    "INSERT INTO ComiketCircleWC VALUES (?, ?, ?, ?, ?, ?, 100, ?, 'pen', '', ?, ?, ?)",
+    "INSERT INTO ComiketCircleWC VALUES (?, ?, ?, ?, ?, ?, 100, ?, 'pen', '', ?, ?, ?, ?)",
   );
   const extension = database.prepare(
     "INSERT INTO ComiketCircleExtend VALUES (?, ?, ?, ?, ?)",
@@ -65,6 +82,7 @@ function writeSource(
       row.url ?? "",
       row.mailAddr ?? "",
       row.description ?? "",
+      row.kana ?? "",
     );
     extension.run(
       comiketNo ?? 0,
@@ -115,6 +133,97 @@ test("two equal sources have no difference", async () => {
   assert.equal(diff.old.withXURL, 1);
   assert.equal(diff.old.withDescription, 1);
   assert.equal(diff.sameComiket, true);
+  assert.equal(diff.nothingDiffers, true);
+  // The result always says what it did not look at.
+  assert.deepEqual(diff.images, { compared: false });
+  assert.match(diff.notCompared[0]!, /image database/);
+});
+
+test("a changed reading of a circle name is a change", async () => {
+  const diff = await withSources(
+    [{ id: 1, wcID: 11, kana: "フルイ" }],
+    [{ id: 1, wcID: 11, kana: "アタラシイ" }],
+    diffCatalogSources,
+  );
+  assert.equal(diff.changedFields.kana, 1);
+  assert.equal(diff.circles.changed, 1);
+  assert.equal(diff.nothingDiffers, false);
+});
+
+test("a change outside the circles is reported for its table", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cominavi-catalog-diff-test-"));
+  try {
+    const oldPath = join(directory, "old.sqlite");
+    createCatalogMainFixture(oldPath);
+    const same = await diffCatalogSources(oldPath, oldPath);
+    assert.equal(same.nothingDiffers, true);
+    for (const table of Object.values(same.otherTables)) {
+      assert.equal(table.differentRows, 0);
+    }
+    assert.deepEqual(same.otherTables.genres, {
+      old: 2,
+      new: 2,
+      differentRows: 0,
+    });
+    const changes: Record<string, string> = {
+      layouts: "UPDATE ComiketLayoutWC SET xpos2 = xpos2 + 1",
+      mappings: "UPDATE ComiketMappingWC SET floorId = 2",
+      genres: "UPDATE ComiketGenreWC SET name = 'Renamed' WHERE id = 1",
+      maps: "UPDATE ComiketMapWC SET filename = 'east-2.png'",
+      areas: "UPDATE ComiketAreaWC SET w2 = 501",
+      blocks: "UPDATE ComiketBlockWC SET areaId = 2",
+      floors: "UPDATE ComiketFloorWC SET name = 'East, day 1'",
+      dates: "INSERT INTO ComiketDateWC VALUES (108, 2, 2026, 8, 16, 1)",
+    };
+    for (const [table, change] of Object.entries(changes)) {
+      const newPath = join(directory, `${table}.sqlite`);
+      copyFileSync(oldPath, newPath);
+      const database = new DatabaseSync(newPath);
+      database.exec(change);
+      database.close();
+      const diff = await diffCatalogSources(oldPath, newPath);
+      // No circle field shows these changes (a renamed block shows as a
+      // space), so only the table count can.
+      assert.equal(diff.nothingDiffers, false, table);
+      for (const [name, result] of Object.entries(diff.otherTables)) {
+        assert.equal(result.differentRows > 0, name === table, name);
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the image databases are compared by their bytes when both are given", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cominavi-catalog-diff-test-"));
+  try {
+    const main = join(directory, "main.sqlite");
+    createCatalogMainFixture(main);
+    const [first, copy, other] = ["a", "b", "c"].map((name) =>
+      join(directory, `${name}.image`),
+    ) as [string, string, string];
+    writeFileSync(first, "cuts");
+    writeFileSync(copy, "cuts");
+    writeFileSync(other, "new cuts");
+    const same = await diffCatalogSources(main, main, 0, {
+      oldPath: first,
+      newPath: copy,
+    });
+    assert.equal(same.images.compared && same.images.same, true);
+    assert.equal(same.nothingDiffers, true);
+    assert.equal(
+      same.notCompared.some((line) => /image database/.test(line)),
+      false,
+    );
+    const different = await diffCatalogSources(main, main, 0, {
+      oldPath: first,
+      newPath: other,
+    });
+    assert.equal(different.images.compared && different.images.same, false);
+    assert.equal(different.nothingDiffers, false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("circles are matched by WCID, not by the catalog-local ID", async () => {
@@ -280,6 +389,32 @@ test("the command needs both files and a usable sample count", () => {
     parseCatalogDiffArguments(["--new", "b", "--old", "a", "--samples", "0"])
       .sampleLimit,
     0,
+  );
+  assert.deepEqual(
+    parseCatalogDiffArguments([
+      "--old",
+      "a",
+      "--new",
+      "b",
+      "--old-image",
+      "c",
+      "--new-image",
+      "d",
+    ]).images,
+    { oldPath: "c", newPath: "d" },
+  );
+  // One image file alone compares nothing.
+  assert.throws(
+    () =>
+      parseCatalogDiffArguments([
+        "--old",
+        "a",
+        "--new",
+        "b",
+        "--new-image",
+        "d",
+      ]),
+    /Usage/,
   );
   assert.throws(() => parseCatalogDiffArguments(["--old", "a"]), /Usage/);
   assert.throws(

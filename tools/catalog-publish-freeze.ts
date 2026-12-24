@@ -42,15 +42,24 @@ export function activeCatalogPublishFreeze(
 
 export class CatalogPublishFreezeError extends Error {}
 
-/** Throws inside a freeze unless the operator chose to ignore it. */
+/**
+ * Throws inside a freeze unless the operator chose to ignore it.
+ * `beforeActivation` is the check of a publication that started before the
+ * freeze: its uploads were sent, and only the activation is held back.
+ */
 export function assertCatalogPublishAllowed(
   now: Date,
   ignoreFreeze: boolean,
   freezes: readonly CatalogPublishFreeze[] = catalogPublishFreezes,
+  beforeActivation = false,
 ): void {
   const freeze = activeCatalogPublishFreeze(now, freezes);
   if (!freeze || ignoreFreeze) return;
   throw new CatalogPublishFreezeError(
-    `Catalog publication is frozen for ${freeze.reason}, from ${freeze.from} until ${freeze.until}. Nothing was sent. A publication now makes every installed app download the whole catalog again. If it must happen, repeat the command with ${ignorePublishFreezeFlag}.`,
+    `Catalog publication is frozen for ${freeze.reason}, from ${freeze.from} until ${freeze.until}. ${
+      beforeActivation
+        ? "The files were uploaded, but no version became active."
+        : "Nothing was sent."
+    } A publication now makes every installed app download the whole catalog again. If it must happen, repeat the command with ${ignorePublishFreezeFlag}.`,
   );
 }

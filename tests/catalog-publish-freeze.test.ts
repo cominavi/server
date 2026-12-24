@@ -36,6 +36,14 @@ test("a publication inside a freeze needs the operator's explicit choice", () =>
       /--ignore-publish-freeze/.test(error.message) &&
       /Nothing was sent/.test(error.message),
   );
+  // A publication that started before the freeze has sent its uploads.
+  assert.throws(
+    () => assertCatalogPublishAllowed(inside, false, window, true),
+    (error: unknown) =>
+      error instanceof CatalogPublishFreezeError &&
+      /no version became active/.test(error.message) &&
+      !/Nothing was sent/.test(error.message),
+  );
   assert.doesNotThrow(() => assertCatalogPublishAllowed(inside, true, window));
   assert.doesNotThrow(() =>
     assertCatalogPublishAllowed(
@@ -65,9 +73,10 @@ test("the checked-in freeze covers the three days of Comiket 109", () => {
     activeCatalogPublishFreeze(new Date(value)) !== null;
   assert.equal(catalogPublishFreezes.length >= 1, true);
   assert.equal(frozen("2026-12-27T23:00:00+09:00"), false);
+  assert.equal(frozen("2026-12-28T17:59:59+09:00"), false);
   assert.equal(frozen("2026-12-28T18:00:00+09:00"), true);
   assert.equal(frozen("2026-12-29T08:00:00+09:00"), true);
   assert.equal(frozen("2026-12-30T12:00:00+09:00"), true);
-  assert.equal(frozen("2026-12-31T16:00:00+09:00"), true);
+  assert.equal(frozen("2026-12-31T16:59:59+09:00"), true);
   assert.equal(frozen("2026-12-31T17:00:00+09:00"), false);
 });
