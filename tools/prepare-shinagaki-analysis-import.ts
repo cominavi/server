@@ -47,6 +47,7 @@ interface AnalysisResult {
 }
 
 interface ProductionUpdate {
+  updateKind: string;
   stateKind: string;
   confidence: string;
   post: {
@@ -65,9 +66,11 @@ interface ProductionSnapshot {
 
 interface ProductionPostAuthority {
   authorHandle: string;
+  /** Of the menu updates only, like the circles. */
   confidences: Set<string>;
-  stateKinds: Set<string>;
   wcIDs: Set<number>;
+  /** The circles of each other update, such as an attendance. */
+  otherWCIDs: Set<number>[];
 }
 
 interface PreparedRecord {
@@ -743,13 +746,12 @@ function productionAuthority(
     const existing = posts.get(postID) ?? {
       authorHandle,
       confidences: new Set<string>(),
-      stateKinds: new Set<string>(),
       wcIDs: new Set<number>(),
+      otherWCIDs: [],
     };
     if (existing.authorHandle.toLowerCase() !== authorHandle.toLowerCase())
       fail(`Production post ${postID} has inconsistent author handles.`);
-    existing.confidences.add(String(update.confidence));
-    existing.stateKinds.add(String(update.stateKind));
+    const wcIDs = new Set<number>();
     for (const circle of update.circles) {
       if (
         !isRecord(circle) ||
@@ -757,8 +759,15 @@ function productionAuthority(
         circle.wcID <= 0
       )
         fail(`Production post ${postID} has an invalid WCID.`);
-      existing.wcIDs.add(circle.wcID);
+      wcIDs.add(circle.wcID);
     }
+    if (
+      update.updateKind === "shinagaki_published" &&
+      update.stateKind === "shinagaki"
+    ) {
+      existing.confidences.add(String(update.confidence));
+      existing.wcIDs = existing.wcIDs.union(wcIDs);
+    } else existing.otherWCIDs.push(wcIDs);
     posts.set(postID, existing);
   }
   return posts;
@@ -819,11 +828,21 @@ function validateIndexAndAuthority(
   if (
     authority.confidences.size !== 1 ||
     !authority.confidences.has("high") ||
-    !authority.stateKinds.has("shinagaki") ||
     authority.wcIDs.size === 0
   ) {
     fail(
       `Analysis post ${index.tweet_id} is not a high-confidence production Shinagaki post of a circle.`,
+    );
+  }
+  // An attendance is often less certain than the menu in the same post. Its
+  // confidence does not matter, but other circles put the menu in doubt.
+  if (
+    authority.otherWCIDs.some(
+      (wcIDs) => wcIDs.symmetricDifference(authority.wcIDs).size > 0,
+    )
+  ) {
+    fail(
+      `Analysis post ${index.tweet_id} has a menu and another update for different circles.`,
     );
   }
 }
