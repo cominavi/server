@@ -188,7 +188,8 @@ has no successor of its own: if someone presents it later, that is reuse and
 revokes the family. A family therefore never has more than one usable token.
 Logout, account deletion, an allowlist revocation and an auth-epoch change end
 the recovery too, because each of them consumes the successor or advances the
-epoch.
+epoch. A logout that is refused because its access token expired and its refresh
+token was already rotated still ends the family of that refresh token.
 
 The cost: a copy of a refresh token stays usable for up to the window after
 its owner rotated it, as long as the owner has not refreshed again. Whoever
@@ -198,10 +199,12 @@ the family. An owner who never comes back, or who comes back after that token
 expired, does not end it. For this reason no log or monitoring tool may store
 the body of a refresh request.
 
-Off switch: set `COMINAVI_REFRESH_RECOVERY_ENABLED` to `false` in
-`wrangler.jsonc` and deploy. An absent variable, any value other than `true`,
-and a window outside the limits also turn recovery off. A change in the
-Cloudflare dashboard is lost at the next deploy.
+Off switch: set `COMINAVI_REFRESH_RECOVERY_ENABLED` to the string `"false"` in
+`wrangler.jsonc` and deploy. Keep both variables there as valid strings: the
+test suite, which runs before each deploy, requires them. In the Worker, an
+absent variable, any value other than `"true"`, and a window outside the limits
+also mean off. A change in the Cloudflare dashboard is lost at the next deploy.
+Off stops new recoveries; it does not end a session that was already recovered.
 
 Each recovery and each family revocation writes one JSON line to Workers Logs
 and one Sentry log: `auth_refresh_recovered` or `auth_refresh_family_revoked`
@@ -210,7 +213,9 @@ lines never contain a token, a token hash or a family identifier. An
 `auth_refresh_recovered` line followed by `auth_refresh_family_revoked` with
 reason `no_successor` for the same user can mean that two parties presented
 tokens of one family. An abandoned request that reaches the server after its
-retry writes the same two lines, so one pair is not proof of theft.
+retry writes the same two lines, so one pair is not proof of theft. Many
+`auth_refresh_recovered` lines for one user inside one window are suspicious: a
+holder of a copied token can present it repeatedly without a revocation.
 
 ## Local server for the iOS app
 

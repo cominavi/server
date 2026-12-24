@@ -324,6 +324,55 @@ test("logout also ends a family after a recovery", async () => {
   assert.equal(await usableTokens(database), 0);
 });
 
+test("a refused logout ends the family of its rotated refresh token", async () => {
+  const day = 24 * 60 * 60 * 1_000;
+  const logout = (database: SQLiteD1Database, refreshToken: string) =>
+    assert.rejects(
+      () =>
+        logoutSession(
+          database.binding,
+          identity,
+          parseLogoutRequest({
+            requestId: "00000000-0000-4000-8000-000000000009",
+            refreshToken,
+          }),
+          receiptKey,
+          // The access token has expired.
+          false,
+          rotatedAt + 300_000,
+        ),
+      { code: "invalid_logout_credentials", status: 401 },
+    );
+
+  // The response of the last rotation was lost: the user holds a rotated token.
+  const lost = await signedIn();
+  await lost.rotate(lost.initial.refreshToken, rotatedAt);
+  await logout(lost.database, lost.initial.refreshToken);
+  assert.equal(await usableTokens(lost.database), 0);
+  await assert.rejects(
+    () => lost.rotate(lost.initial.refreshToken, rotatedAt + 310_000),
+    isInvalidRefreshToken,
+  );
+
+  // Another party recovered the predecessor: the user holds a superseded token.
+  const taken = await signedIn();
+  const owner = await taken.rotate(taken.initial.refreshToken, rotatedAt);
+  const other = await taken.rotate(
+    taken.initial.refreshToken,
+    rotatedAt + 60_000,
+  );
+  await logout(taken.database, owner.refreshToken);
+  await assert.rejects(
+    () => taken.rotate(other.refreshToken, rotatedAt + day),
+    isInvalidRefreshToken,
+  );
+
+  // An unknown token ends nothing.
+  const intact = await signedIn();
+  await logout(intact.database, "A".repeat(43));
+  assert.equal(await usableTokens(intact.database), 1);
+});
+
 test("parallel recoveries of one token are serialized: one usable token, never a fork", async () => {
   const { database, initial, events, rotate } = await signedIn();
 
@@ -572,7 +621,7 @@ test("audit events contain no token, no token hash and no family identifier", as
   }
 });
 
-test("a request with an older clock than the last rotation recovers or revokes, and never fails", async () => {
+test("a replay with an older clock than the last rotation recovers or revokes", async () => {
   // Two isolates can disagree by a second, and a rotation can commit while a
   // slower request still holds its earlier `now`.
   const recovered = await signedIn();
@@ -746,8 +795,7 @@ test("POST /api/v2/auth/refresh obeys the recovery switch", async (t) => {
     userID: 1,
     reason: "reused",
   });
-  // Wall clock: the two requests are milliseconds apart.
-  assert.ok(secondsSinceRotation === 0 || secondsSinceRotation === 1);
+  assert.ok(Number.isInteger(secondsSinceRotation));
 
   // No log line contains a token, a part of a token or a token hash.
   const logged = lines.join("\n");

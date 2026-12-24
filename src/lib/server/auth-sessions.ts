@@ -591,6 +591,20 @@ export async function logoutSession(
     )
     .get();
   if (!authority || (!accessTokenIsLive && authority.refreshIsLive !== 1)) {
+    if (authority) {
+      // A consumed token is no logout authority, but its owner wants out, and
+      // the client does not present it to the refresh route again. End its
+      // family here, so that no recovery and no other holder outlives this.
+      await db.run(sql`UPDATE auth_refresh_tokens
+        SET consumed_at = max(${now}, created_at)
+        WHERE consumed_at IS NULL
+          AND family_id = (
+            SELECT presented.family_id FROM auth_refresh_tokens AS presented
+            WHERE presented.token_hash = ${refreshHash}
+              AND presented.user_id = ${authority.id}
+              AND presented.auth_version = ${tokenIdentity.authVersion}
+          )`);
+    }
     throw invalidLogoutCredentials();
   }
 
