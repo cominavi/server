@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,7 +7,14 @@ import test from "node:test";
 import { createHomepageApp } from "../src/api/app";
 import { generateOpenAPIDocument } from "../src/api/openapi";
 import { normalizeShinagakiAnalysis } from "../src/lib/server/shinagaki-analysis";
-import { prepareShinagakiAnalysisImport } from "../tools/prepare-shinagaki-analysis-import";
+import { planShinagakiAnalysisImport } from "../tools/prepare-shinagaki-analysis-import";
+import {
+  addCatalog,
+  addCrawl,
+  shinagakiImportSchema,
+  writeLiveState,
+  writePackage,
+} from "./shinagaki-import-fixture";
 import { SQLiteD1Database } from "./sqlite-d1";
 
 const executionContext = {
@@ -243,9 +244,9 @@ test("the post route serves both generations of imported analyses with cache hea
   // Only the event's active import is read. A record of an older import, or
   // of another event, is never returned for this event.
   const olderRevision = "b".repeat(64);
+  addCatalog(database.native, 108, "c108-fixture", "d".repeat(64), [9001]);
+  addCrawl(database.native, 108, snapshotRevision, 2, "d".repeat(64));
   database.native.exec(`
-    INSERT INTO crawler_snapshot_versions VALUES (108, '${snapshotRevision}');
-    INSERT INTO catalog_stable_circles VALUES (108, 9001);
     INSERT INTO shinagaki_analysis_versions
       SELECT event_number, '${olderRevision}', schema_version,
              '${"c".repeat(64)}', source_index_sha256, source_snapshot_revision,
@@ -472,101 +473,55 @@ async function importedDatabase(): Promise<{
 }> {
   const directory = mkdtempSync(join(tmpdir(), "cominavi-analysis-api-"));
   try {
-    const extracted = join(directory, "extracted");
-    const results = join(extracted, "output/results");
-    mkdirSync(results, { recursive: true });
-    const archivePath = join(directory, "analysis.tar");
-    const snapshotPath = join(directory, "production.json");
-    const outputPath = join(directory, "import.sql");
-    writeFileSync(archivePath, "fixture archive bytes");
-    const posts = [
-      {
-        id: "2000000000000000201",
-        handle: "Alpha",
-        wcIDs: [9001],
-        model: "gpt-fixture",
-        result: c108Result(),
-      },
-      {
-        id: "2000000000000000202",
-        handle: "Alpha",
-        wcIDs: [9001],
-        model: "claude-sonnet-5-6",
-        result: c109Result(),
-      },
-      {
-        id: "2000000000000000203",
-        handle: "Beta",
-        // Both halves of one table.
-        wcIDs: [9003, 9002],
-        model: "claude-sonnet-5-6",
-        result: c109RejectedResult(),
-      },
-    ];
-    for (const post of posts) {
-      writeFileSync(
-        join(results, `${post.id}.json`),
-        JSON.stringify(post.result),
-      );
-    }
-    writeFileSync(
-      join(extracted, "output/index.jsonl"),
-      posts
-        .map((post) =>
-          JSON.stringify({
-            tweet_id: post.id,
-            tweet_url: `https://x.com/${post.handle}/status/${post.id}`,
-            author_handle: post.handle,
-            model: post.model,
-            status: post.result.status,
-            overall_confidence: post.result.overall_confidence,
-            product_count: post.result.products.length,
-            offer_count: post.result.offers.length,
-          }),
-        )
-        .join("\n") + "\n",
-    );
-    writeFileSync(
-      snapshotPath,
-      JSON.stringify({
-        publicationRevision: snapshotRevision,
-        publicationGeneration: 2,
-        updates: posts.map((post) => ({
-          stateKind: "shinagaki",
-          confidence: "high",
-          post: {
-            id: post.id,
-            author: { handle: post.handle },
-            media: [{ key: `${post.id}-media` }],
-          },
-          circles: post.wcIDs.map((wcID) => ({ wcID })),
-        })),
-      }),
-    );
-    const summary = await prepareShinagakiAnalysisImport({
-      archivePath,
-      extractedDirectory: extracted,
-      productionSnapshotPath: snapshotPath,
-      outputPath,
+    const options = writePackage(directory, {
       eventNumber: 109,
+      snapshotRevision,
+      snapshotGeneration: 2,
+      labels: [
+        {
+          postID: "2000000000000000201",
+          handle: "Alpha",
+          wcIDs: [9001],
+          model: "gpt-fixture",
+          result: c108Result(),
+        },
+        {
+          postID: menuPost,
+          handle: "Alpha",
+          wcIDs: [9001],
+          model: "claude-sonnet-5-6",
+          result: c109Result(),
+        },
+        {
+          postID: "2000000000000000203",
+          handle: "Beta",
+          // Both halves of one table.
+          wcIDs: [9003, 9002],
+          model: "claude-sonnet-5-6",
+          result: c109RejectedResult(),
+        },
+      ],
+    });
+    const catalog = "c".repeat(64);
+    const database = new SQLiteD1Database(shinagakiImportSchema);
+    addCatalog(
+      database.native,
+      109,
+      "c109-fixture",
+      catalog,
+      [9001, 9002, 9003],
+    );
+    addCrawl(database.native, 109, snapshotRevision, 2, catalog);
+    const { summary, importParts } = await planShinagakiAnalysisImport({
+      ...options,
+      liveStatePath: writeLiveState(
+        database.native,
+        109,
+        join(directory, "live.json"),
+      ),
       importedAt: 1_798_000_000,
     });
-    const database = new SQLiteD1Database(`
-      CREATE TABLE crawler_snapshot_versions (
-        event_number INTEGER NOT NULL,
-        revision TEXT NOT NULL,
-        PRIMARY KEY (event_number, revision)
-      );
-      CREATE TABLE catalog_stable_circles (
-        comiket_no INTEGER NOT NULL,
-        wc_id INTEGER NOT NULL,
-        PRIMARY KEY (comiket_no, wc_id)
-      );
-      INSERT INTO crawler_snapshot_versions VALUES (109, '${snapshotRevision}');
-      INSERT INTO catalog_stable_circles VALUES (109, 9001), (109, 9002), (109, 9003);
-      ${readFileSync("migrations/0010_shinagaki_analysis.sql", "utf8")}
-    `);
-    database.native.exec(readFileSync(outputPath, "utf8"));
+    database.native.exec(importParts.join(""));
     return { database, revision: summary.revision };
   } finally {
     rmSync(directory, { recursive: true, force: true });

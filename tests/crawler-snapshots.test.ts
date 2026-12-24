@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { createHomepageApp } from "../src/api/app";
@@ -11,6 +13,9 @@ import {
   type CrawlerRealtimeSnapshot,
 } from "../src/lib/server/crawler-snapshots";
 import { generateOpenAPIDocument } from "../src/api/openapi";
+import { loadPostShinagakiAnalysis } from "../src/lib/server/shinagaki-analysis";
+import { planShinagakiAnalysisImport } from "../tools/prepare-shinagaki-analysis-import";
+import { writeLiveState, writePackage } from "./shinagaki-import-fixture";
 import { SQLiteD1Database } from "./sqlite-d1";
 
 const snapshotSecret = "snapshot-secret-is-independent-and-long-enough";
@@ -928,6 +933,101 @@ test("OpenAPI documents dedicated snapshot authority and convergence fields", as
   assert.match(JSON.stringify(updates), /publicationRevision/);
   assert.match(JSON.stringify(updates), /publicationGeneration/);
   assert.match(JSON.stringify(updates), /resetRequired/);
+});
+
+test("imported labels stay visible through every later publication", async (t) => {
+  const database = setup();
+  database.native.exec(
+    readFileSync("migrations/0010_shinagaki_analysis.sql", "utf8"),
+  );
+  seedCatalog(database);
+  const bucket = new MemoryBucket();
+  const directory = mkdtempSync(join(tmpdir(), "cominavi-label-publications-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const post = "2090000000000000001";
+  const event = (await fixturePublication()).snapshot.events[0]!;
+  let base = "none";
+  const publish = async (generation: number, events = [event]) => {
+    const publication = await fixturePublication({
+      generation,
+      observedAt: new Date(1_798_000_000_000 + generation * 60_000)
+        .toISOString()
+        .replace(".000Z", "Z"),
+      events,
+    });
+    publication.baseRevision = base;
+    const result = await publishCrawlerSnapshot(
+      database.binding,
+      bucket.binding,
+      auth(publication, `snapshot:c108:g${generation}:labels`),
+    );
+    assert.equal(result.generation, generation);
+    base = result.revision;
+    return base;
+  };
+  const plan = async (snapshotRevision: string, snapshotGeneration: number) =>
+    planShinagakiAnalysisImport({
+      ...writePackage(join(directory, String(snapshotGeneration)), {
+        eventNumber: 108,
+        snapshotRevision,
+        snapshotGeneration,
+        labels: [
+          {
+            postID: post,
+            handle: "circle101",
+            model: "claude-fixture",
+            wcIDs: [101],
+            result: {
+              status: "complete",
+              overall_confidence: 0.9,
+              event: {},
+              circle: {},
+              products: [{ id: "product_001", price_jpy: 500 }],
+              offers: [],
+              conflicts: [],
+            },
+          },
+        ],
+      }),
+      liveStatePath: writeLiveState(
+        database.native,
+        108,
+        join(directory, "live.json"),
+      ),
+    });
+
+  const first = await publish(1);
+  await publish(2);
+  // The package of crawl 1 can still go live after crawl 2.
+  const imported = await plan(first, 1);
+  assert.equal(imported.refusal, undefined);
+  database.native.exec(imported.importParts.join(""));
+  const served = () => loadPostShinagakiAnalysis(database.binding, 108, post);
+  const before = await served();
+  assert.equal(before.analysis?.products[0]?.priceJPY, 500);
+
+  for (let generation = 3; generation <= 29; generation += 1) {
+    await publish(generation);
+    assert.deepEqual(await served(), before);
+  }
+  // Also when the post moves to another circle, or leaves the feed.
+  await publish(30, [
+    {
+      ...event,
+      circles: [
+        { comiketNo: 108, wcID: 202, circleID: 2, circleName: "Circle 202" },
+      ],
+    },
+  ]);
+  assert.deepEqual(await served(), before);
+  await publish(31, []);
+  assert.deepEqual(await served(), before);
+  assert.deepEqual(
+    database.rows(
+      "SELECT COUNT(*) AS count FROM crawler_snapshot_versions UNION ALL SELECT COUNT(*) FROM shinagaki_analysis_records",
+    ),
+    [{ count: 31 }, { count: 1 }],
+  );
 });
 
 async function fixturePublication(
