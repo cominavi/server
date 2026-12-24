@@ -381,10 +381,21 @@ export function createHomepageApp(
         authenticatedCrawlerRequest,
       );
     } catch (error) {
-      if (!(
-        error instanceof ServiceError || error instanceof AuthenticationError
-      )) {
-        reportUnhandledAPIError(error, { path: ["crawlerSnapshots.publish"] });
+      const procedure = "internal.crawler.realtimeSnapshots.publish";
+      if (
+        error instanceof ServiceError ||
+        error instanceof AuthenticationError
+      ) {
+        if (error.status >= 500) {
+          console.warn({
+            event: "api_upstream_error",
+            procedure,
+            status: error.status,
+            code: error.code,
+          });
+        }
+      } else {
+        reportUnhandledAPIError(error, { path: [procedure] });
       }
       return apiErrorResponse(error);
     }

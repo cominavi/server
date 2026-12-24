@@ -260,14 +260,15 @@ async function publishAuthenticatedSnapshot(
   authenticated: AuthenticatedCrawlerRawRequest,
   validateInput?: (value: unknown) => void,
 ) {
-  const { idempotencyKey, payloadSHA256, rawBody } = authenticated;
-  const byteCount = rawBody.byteLength;
+  const { idempotencyKey, payloadSHA256 } = authenticated;
+  const byteCount = authenticated.rawBody.byteLength;
   const publication = await parseCrawlerSnapshotPublication(
-    rawBody,
+    authenticated.rawBody,
     validateInput,
   );
   // The callers keep `authenticated` until the response. Nothing reads the
-  // body again, and it is as large as the snapshot.
+  // body again, and it is as large as the snapshot. A local variable would
+  // keep it too, because this function waits for the publication.
   authenticated.rawBody = new Uint8Array(0);
   const result = await publishParsedCrawlerSnapshot(
     env.COMINAVI_DB,
@@ -308,7 +309,10 @@ export async function publishCrawlerRealtimeSnapshotResponse(
   );
   return Response.json(publicationResultSchema.parse(result), {
     status: result.duplicate ? 200 : 202,
-    headers: { "X-Content-Type-Options": "nosniff" },
+    headers: {
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
 }
 

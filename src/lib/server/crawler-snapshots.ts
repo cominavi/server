@@ -370,6 +370,7 @@ export async function publishParsedCrawlerSnapshot(
       bucket,
       publication,
       replay,
+      authenticated.byteCount,
       nowMilliseconds,
     );
     return { ...replay, duplicate: true };
@@ -1120,6 +1121,7 @@ async function ensureReceiptObject(
   bucket: R2Bucket,
   publication: CrawlerSnapshotPublication,
   receipt: StoredPublicationResult,
+  byteCount: number,
   nowMilliseconds: number,
 ): Promise<void> {
   if (
@@ -1129,7 +1131,7 @@ async function ensureReceiptObject(
   ) {
     throw snapshotUnavailable("The snapshot receipt payload is inconsistent.");
   }
-  const bytes = canonicalCrawlerSnapshotBytes(publication.snapshot);
+  const bytes = canonicalCrawlerSnapshotBytes(publication.snapshot, byteCount);
   const objectSHA256 = await sha256Hex(bytes);
   const objectKey = snapshotObjectKey(receipt.eventNumber, receipt.revision);
   const version = await createDatabase(database)
