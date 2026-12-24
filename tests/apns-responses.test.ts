@@ -38,7 +38,12 @@ interface Attempt {
   acked: number;
   retried: number;
   sent: Sent[];
-  row: { status: string; last_error: string | null; attempt_count: number };
+  row: {
+    status: string;
+    last_error: string | null;
+    attempt_count: number;
+    apns_id: string | null;
+  };
   deviceEnabled: number;
 }
 
@@ -51,8 +56,9 @@ async function attempt(
   keyID: string,
   answer: (sent: Sent, index: number) => Response | Promise<Response>,
   nowMilliseconds = 1_001_000,
+  database = seededDatabase(),
+  signingKey = privateKey,
 ): Promise<Attempt> {
-  const database = seededDatabase();
   const sent: Sent[] = [];
   let acked = 0;
   let retried = 0;
@@ -73,7 +79,7 @@ async function attempt(
       COMINAVI_DB: database.binding,
       COMINAVI_APNS_KEY_ID: keyID,
       COMINAVI_APNS_TEAM_ID: "TEAMID",
-      COMINAVI_APNS_PRIVATE_KEY: privateKey,
+      COMINAVI_APNS_PRIVATE_KEY: signingKey,
     },
     (async (input: RequestInfo | URL) => {
       const request = input as Request;
@@ -95,7 +101,8 @@ async function attempt(
     retried,
     sent,
     row: database.rows(
-      `SELECT status, last_error, attempt_count FROM ${table} WHERE id = 1`,
+      `SELECT status, last_error, attempt_count, apns_id
+       FROM ${table} WHERE id = 1`,
     )[0] as Attempt["row"],
     deviceEnabled: database.rows(
       "SELECT enabled FROM push_devices WHERE id = 1",
@@ -225,8 +232,10 @@ for (const kind of kinds) {
       result.sent.map((entry) => entry.host),
       [productionHost, sandboxHost],
     );
+    assert.equal(result.sent[1]!.authorization, result.sent[0]!.authorization);
     assert.deepEqual([result.acked, result.retried], [1, 0]);
     assert.equal(result.row.status, "delivered");
+    assert.equal(result.row.apns_id, "APNS-ID");
     assert.equal(result.deviceEnabled, 1);
     assert.ok(
       logs().some(
@@ -255,6 +264,7 @@ for (const kind of kinds) {
 
   for (const [name, answer] of [
     ["an unclear answer", () => rejection(503, "ServiceUnavailable")],
+    ["a refused provider token", () => rejection(403, "InvalidProviderToken")],
     [
       "no answer",
       () => {
@@ -285,6 +295,14 @@ for (const kind of kinds) {
             line.reason === "BadDeviceToken" &&
             line.environment === "production" &&
             line.action === "dead",
+        ),
+      );
+      assert.ok(
+        logs().some(
+          (line) =>
+            (line.event === "apns_response" &&
+              line.environment === "sandbox") ||
+            line.event === "push_attempt_error",
         ),
       );
       assert.ok(!JSON.stringify(logs()).includes(deviceToken));
@@ -368,7 +386,197 @@ for (const kind of kinds) {
       ),
     );
   });
+  for (const [status, reason] of [
+    [410, "ExpiredToken"],
+    [400, "DeviceTokenNotForTopic"],
+  ] as const) {
+    test(`${kind}: ${status} ${reason} disables the device after one request`, async (t) => {
+      recordLogs(t);
+      const result = await attempt(kind, freshKeyID(), () =>
+        rejection(status, reason),
+      );
+      assert.equal(result.sent.length, 1);
+      assert.deepEqual([result.acked, result.retried], [1, 0]);
+      assert.equal(result.row.status, "dead");
+      assert.equal(result.deviceEnabled, 0);
+    });
+  }
+
+  for (const [status, reason] of [
+    [429, "TooManyRequests"],
+    [429, "TooManyProviderTokenUpdates"],
+    [500, "InternalServerError"],
+  ] as const) {
+    test(`${kind}: ${status} ${reason} is logged and retried`, async (t) => {
+      const logs = recordLogs(t);
+      const result = await attempt(kind, freshKeyID(), () =>
+        rejection(status, reason),
+      );
+      assert.equal(result.sent.length, 1);
+      assert.deepEqual([result.acked, result.retried], [0, 1]);
+      assert.equal(result.row.status, "retry");
+      assert.equal(result.deviceEnabled, 1);
+      assert.deepEqual(
+        logs()
+          .filter((line) => line.event === "apns_response")
+          .map((line) => [line.status, line.reason, line.action]),
+        [[status, reason, "retry"]],
+      );
+    });
+  }
+
+  test(`${kind}: 403 Forbidden ends the delivery and keeps the device`, async (t) => {
+    recordLogs(t);
+    const result = await attempt(kind, freshKeyID(), () =>
+      rejection(403, "Forbidden"),
+    );
+    // Apple says not to retry after this reason.
+    assert.equal(result.sent.length, 1);
+    assert.deepEqual([result.acked, result.retried], [1, 0]);
+    assert.equal(result.row.status, "dead");
+    assert.equal(result.deviceEnabled, 1);
+  });
+
+  test(`${kind}: a token that the app registers during the request stays enabled`, async (t) => {
+    recordLogs(t);
+    const database = seededDatabase();
+    const result = await attempt(
+      kind,
+      freshKeyID(),
+      () => {
+        database.native.exec(
+          `UPDATE push_devices SET token = '${"d".repeat(64)}' WHERE id = 1`,
+        );
+        return rejection(410, "Unregistered");
+      },
+      1_001_000,
+      database,
+    );
+    assert.equal(result.row.status, "dead");
+    assert.equal(result.deviceEnabled, 1);
+  });
+
+  test(`${kind}: the row and the log of a failed attempt contain no device token`, async (t) => {
+    const logs = recordLogs(t);
+    const result = await attempt(kind, freshKeyID(), () => {
+      throw new TypeError(
+        `cannot load /3/device/${deviceToken}\nparams: bound-value`,
+      );
+    });
+    assert.equal(result.row.status, "retry");
+    assert.equal(result.row.last_error, "cannot load /3/device/[token]");
+    assert.doesNotMatch(JSON.stringify(logs()), /b{64}|bound-value/);
+  });
 }
+
+test("a provider token is used for less than 50 minutes", async (t) => {
+  recordLogs(t);
+  const keyID = freshKeyID();
+  const tokenAt = async (minutes: number) =>
+    (
+      await attempt(
+        "circle-update",
+        keyID,
+        accepted,
+        1_001_000 + minutes * 60_000,
+      )
+    ).sent[0]!.authorization;
+  const first = await tokenAt(0);
+  assert.equal(await tokenAt(49), first);
+  assert.notEqual(await tokenAt(50), first);
+});
+
+test("a batch in a new isolate signs one provider token", async (t) => {
+  recordLogs(t);
+  const keyID = freshKeyID();
+  const results = await Promise.all(
+    Array.from({ length: 20 }, (_, index) =>
+      attempt(kinds[index % 2]!, keyID, accepted),
+    ),
+  );
+  assert.equal(
+    new Set(results.map((result) => result.sent[0]!.authorization)).size,
+    1,
+  );
+});
+
+test("a rejection of the older token uses the token that replaced it", async (t) => {
+  recordLogs(t);
+  const keyID = freshKeyID();
+  const minutes = (value: number) => 1_001_000 + value * 60_000;
+  await issueProviderToken(keyID, minutes(0));
+  let replacement = "";
+  const result = await attempt(
+    "circle-update",
+    keyID,
+    async (_, index) => {
+      if (index > 0) return accepted();
+      // The cache gets a new token while this answer is under way.
+      const other = await attempt("shared-plan", keyID, accepted, minutes(50));
+      replacement = other.sent[0]!.authorization;
+      return rejection(403, "ExpiredProviderToken");
+    },
+    minutes(49),
+  );
+  assert.equal(result.sent.length, 2);
+  assert.equal(result.sent[1]!.authorization, replacement);
+  assert.equal(result.row.status, "delivered");
+});
+
+test("a signing that fails does not stay for the next push", async (t) => {
+  recordLogs(t);
+  const keyID = freshKeyID();
+  const failed = await attempt(
+    "circle-update",
+    keyID,
+    accepted,
+    1_001_000,
+    seededDatabase(),
+    "not a key",
+  );
+  assert.equal(failed.sent.length, 0);
+  assert.equal(failed.row.status, "retry");
+  const next = await attempt("circle-update", keyID, accepted);
+  assert.equal(next.row.status, "delivered");
+});
+
+test("a change with attempts left survives the older changes of its group", async (t) => {
+  recordLogs(t);
+  const database = seededDatabase();
+  const event = "d".repeat(64);
+  database.native.exec(`
+    UPDATE shared_plan_notification_deliveries SET attempt_count = 7;
+    INSERT INTO shared_plan_events (
+      id, plan_id, actor_user_id, event_type, i18n_key, payload_version,
+      payload_json, created_at, source_kind, source_id, membership_epoch
+    ) SELECT '${event}', plan_id, NULL, event_type, i18n_key, 1,
+             payload_json, 1, 'conflict', '${event}', 1
+      FROM shared_plan_events;
+    INSERT INTO shared_plan_notification_deliveries (
+      id, event_id, user_id, device_id, urgency, status, attempt_count,
+      available_at, created_at, updated_at
+    ) VALUES (2, '${event}', 1, 1, 'conflict', 'pending', 0, 1, 1, 1);
+  `);
+  const result = await attempt(
+    "shared-plan",
+    freshKeyID(),
+    () => rejection(403, "InvalidProviderToken"),
+    1_001_000,
+    database,
+  );
+  assert.equal(result.sent.length, 1);
+  assert.deepEqual([result.acked, result.retried], [0, 1]);
+  assert.deepEqual(
+    database.rows(
+      `SELECT id, status, attempt_count, available_at
+       FROM shared_plan_notification_deliveries ORDER BY id`,
+    ),
+    [
+      { id: 1, status: "dead", attempt_count: 8, available_at: 1 },
+      { id: 2, status: "retry", attempt_count: 1, available_at: 1_001 + 30 },
+    ],
+  );
+});
 
 test("messages that run at once share one provider token, and one replacement after a rejection", async (t) => {
   recordLogs(t);

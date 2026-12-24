@@ -247,7 +247,10 @@ A group of one names the change and its circle; a larger group is one summary
 
 Transient failures retry with backoff and a dead-letter queue. Expired
 processing leases are put back into retry after a Worker termination. APNs responses
-that prove a token is invalid disable that device. The two-minute scheduled
+that prove a token is invalid disable that device. `BadDeviceToken` can also
+mean a token of the other environment, so the other APNs host is asked once
+before that; it is never retried. A rejected provider token is replaced when it
+is at least 20 minutes old, and the deliveries wait in retry. The two-minute scheduled
 handler recovers due D1 deliveries that were committed before a queue publish
 failed.
 

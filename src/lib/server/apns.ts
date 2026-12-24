@@ -20,6 +20,7 @@ import {
   userFavorites,
   users,
 } from "../db/schema";
+import { describeError } from "./error-description";
 import { pushWindows } from "./plan-notifications";
 import {
   circleUpdatePushText,
@@ -77,7 +78,8 @@ let cachedProviderToken:
 /**
  * Apple allows a new provider token at most once in 20 minutes (429
  * TooManyProviderTokenUpdates), so a rejected token that is younger than
- * this stays. The backoff of the deliveries outlasts the wait.
+ * this stays. The backoff of a delivery (8 attempts, about 1 hour) outlasts
+ * the wait.
  */
 const minimumProviderTokenReplacementSeconds = 20 * 60;
 /**
@@ -236,7 +238,7 @@ export async function processPushQueueMessage(
            WHERE id = (
              SELECT device_id FROM ${notificationDeliveries}
              WHERE id = ${deliveryID}
-           )`,
+           ) AND ${refusedRegistration(delivery)}`,
         sql`
           UPDATE ${notificationDeliveries}
           SET status = 'dead', apns_id = ${apnsID}, last_error = ${reason},
@@ -259,7 +261,7 @@ export async function processPushQueueMessage(
       message,
       bindings.COMINAVI_DB,
       delivery,
-      error instanceof Error ? error.message : "push_transport_error",
+      attemptErrorText(error),
       now,
     );
   }
@@ -304,7 +306,6 @@ async function processSharedPlanPush(
     return;
   }
   const ids = claimed.map((row) => row.id);
-  const attempts = Math.max(...claimed.map((row) => row.attemptCount));
   const delivery = await loadSharedPlanDelivery(database, leader.id);
   if (!delivery) {
     await finishSharedPlanDeliveries(
@@ -419,7 +420,7 @@ async function processSharedPlanPush(
            WHERE id = (
              SELECT device_id FROM ${sharedPlanNotificationDeliveries}
              WHERE id = ${leader.id}
-           )`,
+           ) AND ${refusedRegistration(delivery)}`,
         sql`
           UPDATE ${sharedPlanNotificationDeliveries}
           SET status = 'dead', apns_id = ${apnsID}, last_error = ${reason},
@@ -430,14 +431,7 @@ async function processSharedPlanPush(
       return;
     }
     if (outcome.action === "retry") {
-      await retrySharedPlanDeliveries(
-        message,
-        database,
-        ids,
-        attempts,
-        reason,
-        now,
-      );
+      await retrySharedPlanDeliveries(message, database, claimed, reason, now);
       return;
     }
     await finishSharedPlanDeliveries(database, ids, "dead", now, reason);
@@ -447,9 +441,8 @@ async function processSharedPlanPush(
     await retrySharedPlanDeliveries(
       message,
       database,
-      ids,
-      attempts,
-      error instanceof Error ? error.message : "push_transport_error",
+      claimed,
+      attemptErrorText(error),
       now,
     );
   }
@@ -933,6 +926,18 @@ function makeAPNsRequest(
   });
 }
 
+/**
+ * The device row still has the token that APNs refused. The app can register
+ * a new token in the same row while the request is under way.
+ */
+function refusedRegistration(sent: {
+  token: string;
+  apns_environment: APNsEnvironment;
+}): SQL {
+  return sql`token = ${sent.token}
+    AND apns_environment = ${sent.apns_environment}`;
+}
+
 function apnsHost(environment: APNsEnvironment): string {
   return environment === "production"
     ? "https://api.push.apple.com"
@@ -945,18 +950,18 @@ function apnsHost(environment: APNsEnvironment): string {
  * Two answers get one more request before the decision:
  * - 403 ExpiredProviderToken or InvalidProviderToken: a cached provider
  *   token that is at least 20 minutes old is replaced and the request
- *   repeated. Any 403 that remains leaves the deliveries to retry, because
- *   the provider's credentials are not the notification's fault and marking
- *   them dead would lose every push while the credentials are wrong.
+ *   repeated. Any 403 that remains, except Forbidden, leaves the deliveries
+ *   to retry, because the provider's credentials are not the notification's
+ *   fault and marking them dead would lose every push while the credentials
+ *   are wrong.
  * - 400 BadDeviceToken: Apple gives this answer to a token of the other
  *   environment too, and a device can register with the wrong one (the app
  *   derives it from a compile flag). The other host is asked once, and that
  *   ends the delivery whatever it answers: Apple says not to retry after
- *   BadDeviceToken, so this case never goes to retry. The device is disabled
- *   when the other host also refuses the token, or refuses the provider
- *   token (403: the signing key is not valid there, so the device cannot be
- *   reached). After any other answer the device stays enabled for the next
- *   notification.
+ *   BadDeviceToken. The device is disabled when the other host also refuses
+ *   the token, or when the signing key is not valid there, because the
+ *   device can then not be reached. After any other answer the device stays
+ *   enabled for the next notification.
  *
  * The plan and membership checks that the caller makes immediately before
  * this call are not repeated for the second request.
@@ -1005,9 +1010,11 @@ async function sendToAPNs(
   const apnsID = response.headers.get("apns-id");
 
   if (status === 403) {
-    log({ status, reason, environment }, "retry");
+    // Apple says not to retry after Forbidden.
+    const action = reason === "Forbidden" ? "dead" : "retry";
+    log({ status, reason, environment }, action);
     reportProviderAuthFailure(reason, now);
-    return { action: "retry", reason };
+    return { action, reason };
   }
 
   if (reason === "BadDeviceToken") {
@@ -1027,7 +1034,7 @@ async function sendToAPNs(
     if (second) {
       const secondReason = await apnsReason(second);
       if (
-        second.status === 403 ||
+        secondReason === "BadEnvironmentKeyIdInToken" ||
         isInvalidDeviceAnswer(second.status, secondReason)
       ) {
         action = "device_disabled";
@@ -1119,9 +1126,7 @@ function logAPNsRejection(fields: {
 
 /**
  * An attempt that threw: the APNs request failed in transport, the provider
- * token could not be signed, or a D1 statement failed. The message loses its
- * bound query values and any device token: a transport error can quote the
- * request URL, which contains the token.
+ * token could not be signed, or a D1 statement failed.
  */
 function logPushAttemptError(
   kind: PushKind,
@@ -1132,12 +1137,17 @@ function logPushAttemptError(
     event: "push_attempt_error",
     kind,
     deliveryID,
-    errorType: error instanceof Error ? error.name : typeof error,
-    message: (error instanceof Error ? error.message : String(error))
-      .replace(/\nparams: [\s\S]*$/, "")
-      .replace(/[0-9a-f]{64,}/gi, "[token]")
-      .slice(0, 200),
+    errorType: describeError(error).errorType,
+    message: attemptErrorText(error).slice(0, 200),
   });
+}
+
+/**
+ * The text of a failed attempt for the log and the delivery row, without
+ * device tokens: a transport error can quote the request URL.
+ */
+function attemptErrorText(error: unknown): string {
+  return describeError(error).message.replace(/[0-9a-f]{64,}/gi, "[token]");
 }
 
 /**
@@ -1329,19 +1339,34 @@ async function finishDelivery(
     .run();
 }
 
+/**
+ * Each delivery has its own attempts: a new change claims the older ones of
+ * its group again, so they can use up theirs while it had only one.
+ */
 async function retrySharedPlanDeliveries(
   message: Message<PushQueueMessage>,
   database: D1Database,
-  ids: readonly number[],
-  attempts: number,
+  claimed: ReadonlyArray<{ id: number; attemptCount: number }>,
   reason: string,
   now: number,
 ): Promise<void> {
-  if (attempts >= 8) {
-    await finishSharedPlanDeliveries(database, ids, "dead", now, reason);
+  const exhausted = claimed.filter((row) => row.attemptCount >= 8);
+  const open = claimed.filter((row) => row.attemptCount < 8);
+  if (exhausted.length > 0) {
+    await finishSharedPlanDeliveries(
+      database,
+      exhausted.map((row) => row.id),
+      "dead",
+      now,
+      reason,
+    );
+  }
+  if (open.length === 0) {
     message.ack();
     return;
   }
+  const ids = open.map((row) => row.id);
+  const attempts = Math.max(...open.map((row) => row.attemptCount));
   logPushFailure("shared_plan", "retry", reason, ids.length);
   const delay = Math.min(3_600, 15 * 2 ** Math.min(attempts, 8));
   await createDatabase(database)
