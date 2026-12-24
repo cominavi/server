@@ -512,7 +512,7 @@ test("the way back restores the earlier labels, also when there were none", asyn
   );
   assert.equal(
     firstFiles.wayBackPath,
-    join(target.directory, "first/way-back.sql"),
+    join(target.directory, "first/way-back/way-back.sql"),
   );
   database.exec(partsOf(firstFiles));
   const before = live();
@@ -643,7 +643,7 @@ test("the import is written in small files that can run again", async (t) => {
     "part-02.sql",
     "part-03.sql",
     "part-04.sql",
-    "way-back.sql",
+    "way-back",
   ]);
   const parts = files.partPaths.map((path) => readFileSync(path, "utf8"));
   for (const part of parts) {

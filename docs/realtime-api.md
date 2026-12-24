@@ -151,7 +151,8 @@ pnpm exec wrangler d1 execute COMINAVI_DB --local --json \
 pnpm shinagaki:prepare --event-number 109 --archive package.tar --extracted package/ \
   --production-snapshot updates.json --live-state live.json \
   --left-out left-out.txt --never-show never-show.txt
-# 3. The same command with --write --output import-1/ writes part-01.sql, ... and way-back.sql.
+# 3. The same command with --write --output import-1/ writes part-01.sql, ... and way-back/way-back.sql.
+#    Do this directly before the import: the files do not see a later change of the lists.
 #    Run the parts in their order. Stop at the first error.
 pnpm exec wrangler d1 execute COMINAVI_DB --local --file import-1/part-01.sql
 ```

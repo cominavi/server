@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -409,8 +409,10 @@ export async function writeShinagakiAnalysisImport(
   const partPaths = plan.importParts.map((_, index) =>
     join(directory, `part-${String(index + 1).padStart(width, "0")}.sql`),
   );
-  const wayBackPath = join(directory, "way-back.sql");
+  // Not beside the parts: a loop over all files must not undo the import.
+  const wayBackPath = join(directory, "way-back", "way-back.sql");
   try {
+    await mkdir(dirname(wayBackPath));
     await writeFile(wayBackPath, plan.wayBackSQL, "utf8");
     for (const [index, path] of partPaths.entries())
       await writeFile(path, plan.importParts[index]!, "utf8");
