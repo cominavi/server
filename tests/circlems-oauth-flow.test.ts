@@ -19,7 +19,7 @@ const verifier = "v".repeat(43);
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const requestId = "22222222-2222-4222-8222-222222222222";
 const clientInstanceID = "44444444-4444-4444-8444-444444444444";
-const completionLifetimeSeconds = 24 * 60 * 60;
+const completionLifetimeSeconds = 2 * 60 * 60;
 
 test("Circle.ms PKCE start, callback, and completion never expose provider credentials", async () => {
   const database = setup();
@@ -301,7 +301,7 @@ test("completion expiry after claim rolls back every authoritative auth row", as
   );
 });
 
-test("a lost completion request can be repeated for one day, by its own app only", async () => {
+test("a lost completion request can be repeated for two hours, by its own app only", async () => {
   const begin = async () => {
     const database = setup();
     const configured = bindings(database);
