@@ -683,9 +683,17 @@ test("an import is never written into a directory that exists", async (t) => {
   writeFileSync(partPaths[0]!, "kept");
   await assert.rejects(writeShinagakiAnalysisImport(plan, directory), /EEXIST/);
   assert.equal(readFileSync(partPaths[0]!, "utf8"), "kept");
+
+  // A write error leaves no half set.
+  const broken = [...plan.importParts, 1 as unknown as string];
+  const other = join(target.directory, "broken");
+  await assert.rejects(
+    writeShinagakiAnalysisImport({ ...plan, importParts: broken }, other),
+  );
+  assert.equal(existsSync(other), false);
 });
 
-test("a post of a text-only publication can have a label", async (t) => {
+test("the media of a post do not matter for its label", async (t) => {
   const target = fixture(t);
   const labels = [label("101")];
   const plan = await target.plan(labels, { update: { media: [] } });

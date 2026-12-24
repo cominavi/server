@@ -209,8 +209,8 @@ requests while it runs, so choose a quiet time.
 
 One archive imports once per event (`source_archive_sha256` is unique), so a
 later import needs a new tar. A post that the snapshot attaches to several
-circles with high confidence is accepted, and so is a post without media: a
-publication can be text only.
+circles with high confidence is accepted. The tool does not look at the media
+of a post.
 
 ## Crawler ingress
 
