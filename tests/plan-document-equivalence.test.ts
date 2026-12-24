@@ -214,7 +214,9 @@ function randomOperation(
         wcID,
         index,
         deleteCount,
-        text: random.pick(["東", "西A", "🙂", "", "x y"]),
+        // One UTF-16 unit for each code point: the old code counted units. See
+        // the memo tests in plan-document.test.ts for the other characters.
+        text: random.pick(["東", "西A", "☔\uFE0F", "", "x y"]),
       },
     };
   }

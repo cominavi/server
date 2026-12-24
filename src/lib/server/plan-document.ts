@@ -540,15 +540,16 @@ export function applyPlanOperation(
         Number.MAX_SAFE_INTEGER,
       );
       const text = requiredString(payload.text, maximumMemoBytes);
-      const length = Array.from(active.memo).length;
-      if (index > length || deleteCount > length - index)
-        throw invalidOperation();
+      const characters = Array.from(active.memo);
+      const end = index + deleteCount;
+      if (end > characters.length) throw invalidOperation();
       if (deleteCount === 0 && text.length === 0) throw invalidOperation();
+      // The payload counts Unicode code points. Automerge counts UTF-16 units.
       Automerge.splice(
         draft,
         ["circles", circleKey, "memo"],
-        index,
-        deleteCount,
+        characters.slice(0, index).join("").length,
+        characters.slice(index, end).join("").length,
         text,
       );
       break;

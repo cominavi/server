@@ -9,6 +9,7 @@ import {
   type PlanDocument,
   type PlanOperation,
   validatePlanMutation,
+  PlanDocumentError,
 } from "../src/lib/server/plan-document";
 import { sha256Hex } from "../src/lib/server/auth-sessions";
 import { planSyncErrorEnvelope } from "../src/lib/server/sync-protocol";
@@ -585,6 +586,193 @@ test("memo splice uses Unicode-scalar nonzero indexes and rejects repeated-chara
     validatePlanMutation(repeatedBase, wrongIndex, context()),
     (error: unknown) => hasCode(error, "invalid_plan_operation"),
   );
+});
+
+/** Stores an operation as iOS does, without the code of the server. */
+function storeOperation(
+  draft: PlanDocument,
+  operationID: string,
+  operation: PlanOperation,
+): void {
+  const operations = draft.operations as Record<string, unknown>;
+  operations[operationID] = {};
+  const entry = operations[operationID] as Record<string, unknown>;
+  entry.type = operation.type;
+  entry.actorUserID = operation.actorUserID;
+  entry.payload = {};
+  const payload = entry.payload as Record<string, unknown>;
+  for (const [field, value] of Object.entries(operation.payload))
+    payload[field] =
+      typeof value === "number" ? new Automerge.Int(value) : value;
+}
+
+/** Writes a memo edit as iOS does, without the code of the server. */
+function writeMemo(
+  document: Automerge.Doc<PlanDocument>,
+  operationID: string,
+  payload: { index: number; deleteCount: number; text: string },
+  utf16: { start: number; deleteCount: number },
+): Automerge.Doc<PlanDocument> {
+  return Automerge.change(
+    Automerge.clone(document, { actor: actorID }),
+    { message: `operation:${operationID}` },
+    (draft) => {
+      Automerge.splice(
+        draft,
+        ["circles", "9001", "memo"],
+        utf16.start,
+        utf16.deleteCount,
+        payload.text,
+      );
+      storeOperation(draft, operationID, {
+        type: "shared_plan.circle.memo.splice.v1",
+        actorUserID: userID,
+        payload: { v: 1, wcID: 9001, ...payload },
+      });
+    },
+  );
+}
+
+async function documentWithMemo(text: string) {
+  const circle = await documentWithCircle();
+  if (!text) return circle;
+  const written = writeMemo(
+    circle,
+    operationUUID(20),
+    { index: 0, deleteCount: 0, text },
+    { start: 0, deleteCount: 0 },
+  );
+  return (await validatePlanMutation(circle, written, context())).document;
+}
+
+const memoSamples = {
+  "an empty memo": "",
+  "no emoji": "東A2",
+  "emoji in the middle and two together": "a🙏b🙏🙏c",
+  "a family": "x👨‍👩‍👧‍👦y",
+  flags: "🇯🇵🇰🇷z",
+  "a skin tone": "a👍🏽b",
+  "emoji of one unit": "☔️❤️c",
+  "a rare kanji": "𠮷田さん",
+  "combining marks": "e\u0301か\u3099a",
+};
+
+for (const [name, memo] of Object.entries(memoSamples))
+  test(`every memo edit is accepted at its code point position: ${name}`, async () => {
+    const base = await documentWithMemo(memo);
+    const characters = Array.from(memo);
+    for (let index = 0; index <= characters.length; index += 1)
+      for (const deleteCount of [0, 1, 2, characters.length - index])
+        for (const text of ["", "x", "🙏"]) {
+          if (index + deleteCount > characters.length) continue;
+          if (deleteCount === 0 && text === "") continue;
+          const before = characters.slice(0, index).join("");
+          const deleted = characters.slice(index, index + deleteCount).join("");
+          const after = characters.slice(index + deleteCount).join("");
+          const written = writeMemo(
+            base,
+            operationUUID(21),
+            { index, deleteCount, text },
+            { start: before.length, deleteCount: deleted.length },
+          );
+          const accepted = await validatePlanMutation(base, written, context());
+          assert.equal(
+            accepted.document.circles["9001"]?.memo,
+            before + text + after,
+          );
+        }
+  });
+
+test("each memo edit of one frame uses the memo after the edit before it", async () => {
+  const base = await documentWithMemo("🙏ab");
+  let written = base;
+  const edits = [
+    // 🙏ab -> 🙏ab😀 -> 𠮷🙏ab😀 -> 𠮷🙏b😀 -> 𠮷🙏b😀c
+    [
+      { index: 3, deleteCount: 0, text: "😀" },
+      { start: 4, deleteCount: 0 },
+    ],
+    [
+      { index: 0, deleteCount: 0, text: "𠮷" },
+      { start: 0, deleteCount: 0 },
+    ],
+    [
+      { index: 2, deleteCount: 1, text: "" },
+      { start: 4, deleteCount: 1 },
+    ],
+    [
+      { index: 4, deleteCount: 0, text: "c" },
+      { start: 7, deleteCount: 0 },
+    ],
+  ] as const;
+  edits.forEach(([payload, utf16], position) => {
+    written = writeMemo(written, operationUUID(21 + position), payload, utf16);
+  });
+  const accepted = await validatePlanMutation(base, written, context());
+  assert.equal(accepted.operations.length, edits.length);
+  assert.equal(accepted.document.circles["9001"]?.memo, "𠮷🙏b😀c");
+});
+
+test("a memo edit at another position than its payload names is refused", async () => {
+  // Three code points, four UTF-16 units.
+  const base = await documentWithMemo("🙏ab");
+  for (const [payload, utf16, supportCode] of [
+    // The position in UTF-16 units.
+    [
+      { index: 2, deleteCount: 0, text: "x" },
+      { start: 2, deleteCount: 0 },
+    ],
+    [
+      { index: 2, deleteCount: 1, text: "" },
+      { start: 2, deleteCount: 1 },
+    ],
+    // More text goes than the payload names.
+    [
+      { index: 0, deleteCount: 1, text: "" },
+      { start: 0, deleteCount: 3 },
+    ],
+    // After the end, also when the position is inside the UTF-16 length.
+    [
+      { index: 4, deleteCount: 0, text: "x" },
+      { start: 4, deleteCount: 0 },
+    ],
+    [
+      { index: 5, deleteCount: 0, text: "x" },
+      { start: 4, deleteCount: 0 },
+    ],
+    [
+      { index: 2, deleteCount: 2, text: "" },
+      { start: 3, deleteCount: 1 },
+    ],
+    [
+      { index: 0, deleteCount: 4, text: "" },
+      { start: 0, deleteCount: 4 },
+    ],
+    [
+      { index: 1_000_000, deleteCount: 1, text: "x" },
+      { start: 4, deleteCount: 0 },
+    ],
+    [
+      { index: -1, deleteCount: 0, text: "x" },
+      { start: 4, deleteCount: 0 },
+      "SP-OP-202",
+    ],
+    [
+      { index: 0, deleteCount: -1, text: "x" },
+      { start: 0, deleteCount: 0 },
+      "SP-OP-202",
+    ],
+  ] as const) {
+    const written = writeMemo(base, operationUUID(21), payload, utf16);
+    await assert.rejects(
+      validatePlanMutation(base, written, context()),
+      (error: unknown) =>
+        error instanceof PlanDocumentError &&
+        error.code === "invalid_plan_operation" &&
+        error.details?.supportCode === (supportCode ?? "SP-OP-302"),
+      JSON.stringify(payload),
+    );
+  }
 });
 
 test("operation-only, content-only, mismatched payload, and foreign actors fail closed", async () => {
