@@ -29,6 +29,7 @@ import {
   addCatalog,
   addCrawl,
   type FixtureLabel,
+  type FixtureUpdate,
   shinagakiImportSchema,
   writeLiveState,
   writePackage,
@@ -683,9 +684,17 @@ test("an import is never written into a directory that exists", async (t) => {
   writeFileSync(partPaths[0]!, "kept");
   await assert.rejects(writeShinagakiAnalysisImport(plan, directory), /EEXIST/);
   assert.equal(readFileSync(partPaths[0]!, "utf8"), "kept");
+
+  // A write error leaves no half set.
+  const broken = [...plan.importParts, 1 as unknown as string];
+  const other = join(target.directory, "broken");
+  await assert.rejects(
+    writeShinagakiAnalysisImport({ ...plan, importParts: broken }, other),
+  );
+  assert.equal(existsSync(other), false);
 });
 
-test("a post of a text-only publication can have a label", async (t) => {
+test("the media of a post do not matter for its label", async (t) => {
   const target = fixture(t);
   const labels = [label("101")];
   const plan = await target.plan(labels, { update: { media: [] } });
@@ -697,6 +706,53 @@ test("a post of a text-only publication can have a label", async (t) => {
   await assert.rejects(
     target.plan([label("101", { wcIDs: [] })]),
     /post 101 is not a/,
+  );
+});
+
+test("the menu update alone decides the confidence and the circles", async (t) => {
+  const target = fixture(t);
+  const labels = [label("101", { wcIDs: [9002, 9001] })];
+  const attendance = {
+    updateKind: "attendance_attending",
+    stateKind: "attendance",
+    confidence: "medium",
+  };
+  const plan = (otherUpdates: PackageOverrides["otherUpdates"], update = {}) =>
+    target.plan(labels, { otherUpdates, update });
+
+  const cover = { updateKind: "cover_published", stateKind: "cover" };
+  assert.equal((await plan([attendance, cover])).refusal, undefined);
+  for (const wcIDs of [[9001], [9001, 9002, 9003], [9001, 9003], [9003]]) {
+    const other = { ...attendance, wcIDs };
+    for (const updates of [
+      [attendance, other],
+      [other, attendance],
+    ])
+      await assert.rejects(
+        plan(updates),
+        /post 101 has a menu and another update for different circles/,
+      );
+  }
+  // The attendance cannot replace a menu, or make an uncertain one certain.
+  for (const update of [
+    { confidence: "medium" },
+    { stateKind: "cover" },
+    { updateKind: "cover_published" },
+  ])
+    await assert.rejects(
+      plan([{ ...attendance, confidence: "high" }], update),
+      /post 101 is not a/,
+    );
+  await assert.rejects(plan([{ confidence: "medium" }]), /post 101 is not a/);
+
+  // Two menus: the label belongs to the first circle of both.
+  const both = await target.plan([label("101", { wcIDs: [9002] })], {
+    otherUpdates: [{ wcIDs: [9001] }, { ...attendance, wcIDs: [9001, 9002] }],
+  });
+  target.database.exec(both.importParts.join(""));
+  assert.deepEqual(
+    rows(target.database, "SELECT wc_id FROM shinagaki_analysis_records"),
+    [{ wc_id: 9001 }],
   );
 });
 
@@ -916,7 +972,8 @@ interface PackageOverrides {
   snapshotRevision?: string;
   snapshotGeneration?: number;
   manifest?: Record<string, unknown>;
-  update?: { stateKind?: string; confidence?: string; media?: unknown[] };
+  update?: FixtureUpdate;
+  otherUpdates?: FixtureUpdate[];
   leftOut?: string;
   neverShow?: string;
 }

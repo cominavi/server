@@ -20,6 +20,15 @@ export const shinagakiImportSchema = [
   .map((path) => readFileSync(path, "utf8"))
   .join("\n");
 
+export interface FixtureUpdate {
+  updateKind?: string;
+  stateKind?: string;
+  confidence?: string;
+  media?: unknown[];
+  /** Without them, the update has the circles of the label. */
+  wcIDs?: number[];
+}
+
 export interface FixtureLabel {
   postID: string;
   handle: string;
@@ -100,8 +109,10 @@ export function writePackage(
     snapshotGeneration: number;
     labels: FixtureLabel[];
     manifest?: Record<string, unknown>;
-    /** Replaces fields of every update of the snapshot file. */
-    update?: { stateKind?: string; confidence?: string; media?: unknown[] };
+    /** Replaces fields of the menu update of every post. */
+    update?: FixtureUpdate;
+    /** More updates of every post, as fields that differ from a menu. */
+    otherUpdates?: FixtureUpdate[];
     leftOut?: string;
     neverShow?: string;
   },
@@ -148,16 +159,22 @@ export function writePackage(
     JSON.stringify({
       publicationRevision: snapshotRevision,
       publicationGeneration: snapshotGeneration,
-      updates: labels.map((label) => ({
-        stateKind: input.update?.stateKind ?? "shinagaki",
-        confidence: input.update?.confidence ?? "high",
-        post: {
-          id: label.postID,
-          author: { handle: label.handle },
-          media: input.update?.media ?? [{ key: `${label.postID}-media` }],
-        },
-        circles: label.wcIDs.map((wcID) => ({ wcID })),
-      })),
+      updates: labels.flatMap((label) =>
+        [input.update ?? {}, ...(input.otherUpdates ?? [])].map(
+          (update: FixtureUpdate) => ({
+            updateKind: "shinagaki_published",
+            stateKind: "shinagaki",
+            confidence: "high",
+            ...update,
+            post: {
+              id: label.postID,
+              author: { handle: label.handle },
+              media: update.media ?? [{ key: `${label.postID}-media` }],
+            },
+            circles: (update.wcIDs ?? label.wcIDs).map((wcID) => ({ wcID })),
+          }),
+        ),
+      ),
     }),
   );
   writeFileSync(join(directory, "left-out.txt"), input.leftOut ?? "9 9\n");
