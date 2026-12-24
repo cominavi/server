@@ -4,6 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  activeCondition,
   comparableLabel,
   compareLabels,
   fail,
@@ -99,14 +100,26 @@ export interface ShinagakiAnalysisImportOptions {
   liveStatePath: string;
   eventNumber: number;
   importedAt?: number;
-  /** Permits labels that are, or can be, older than the live ones. */
+  /** Permits older labels, and a package from an earlier crawl. */
   allowOlder?: boolean;
+  /** Permits changed labels when one of the two does not state its time. */
+  allowUnknownAge?: boolean;
+  /** Permits exactly this number of posts to lose their label. */
+  allowRemoved?: number;
+}
+
+interface ImportRisk {
+  text: string;
+  flag: string;
+  permitted: boolean;
 }
 
 export interface ShinagakiAnalysisImportPlan {
   summary: ShinagakiAnalysisImportSummary;
   live: LiveState;
   changes: LabelChanges;
+  /** What needs a flag, also when the flag was given. */
+  risks: ImportRisk[];
   /** Why the import must not be written; undefined when it can be. */
   refusal?: string;
   importSQL: string;
@@ -176,6 +189,7 @@ export async function planShinagakiAnalysisImport(
     eventNumber,
     manifest,
     snapshotRevision: productionSnapshot.publicationRevision,
+    snapshotGeneration: productionSnapshot.publicationGeneration,
     live,
   });
   const productionPosts = productionAuthority(productionSnapshot);
@@ -276,7 +290,7 @@ export async function planShinagakiAnalysisImport(
     modelCount: models.size,
     records,
     counts,
-    condition: importCondition(live, revision),
+    condition: importCondition(live, revision, importedAt),
   });
   let maximumStatementBytes = 0;
   for (const statement of statements) {
@@ -290,13 +304,14 @@ export async function planShinagakiAnalysisImport(
   }
   const importSQL = `${statements.join("\n")}\n`;
   const changes = compareLabels(live.labels, labels);
-  const refusal = refusalOf({
-    live,
-    changes,
-    revision,
-    packageCrawlGeneration,
-    allowOlder: options.allowOlder ?? false,
-  });
+  const risks = importRisks(options, live, changes, packageCrawlGeneration);
+  const open = risks.filter((risk) => !risk.permitted);
+  const refusal =
+    live.activeImport?.revision === revision
+      ? "This package is live already. There is nothing to import."
+      : open.length > 0
+        ? `Refused: ${open.map((risk) => `${risk.text} (${risk.flag} permits this)`).join("; ")}.`
+        : undefined;
 
   return {
     summary: {
@@ -313,9 +328,10 @@ export async function planShinagakiAnalysisImport(
     },
     live,
     changes,
+    risks,
     ...(refusal === undefined ? {} : { refusal }),
     importSQL,
-    wayBackSQL: wayBackSQL(live, revision),
+    wayBackSQL: wayBackSQL(live, revision, importedAt),
   };
 }
 
@@ -352,12 +368,16 @@ export function describeShinagakiAnalysisImport(
   const changedPosts = new Set(
     changes.priceChanges.map((change) => change.postID),
   ).size;
+  const priceCount = changes.priceChanges.reduce(
+    (total, { from, to }) => total + Math.min(from.length, to.length),
+    0,
+  );
   const lines = [
     `Target: ${event}, catalog ${live.catalogVersion}`,
     live.activeImport
-      ? `Live labels: ${live.activeImport.recordCount} posts, import ${live.activeImport.revision}`
+      ? `Live labels: ${live.activeImport.recordCount} posts from crawl ${live.activeImport.crawlGeneration}, import ${live.activeImport.revision}`
       : "Live labels: none",
-    `Package: ${summary.recordCount} posts, import ${summary.revision}`,
+    `Package: ${summary.recordCount} posts from crawl ${summary.sourceSnapshotGeneration}, import ${summary.revision}`,
     ...Object.entries(summary.models).map(
       ([model, count]) => `  ${count} from ${model}`,
     ),
@@ -374,11 +394,16 @@ export function describeShinagakiAnalysisImport(
     `  removed    ${changes.removed.length}`,
     `  unchanged  ${changes.unchanged.length}`,
     `Older than the live label of the same model: ${changes.older.length}`,
+    `Older than the live label of another model: ${changes.olderOtherModel}`,
     `Age not known: ${changes.unknownAge.length}`,
-    `Prices changed: ${changes.priceChanges.length} items in ${changedPosts} posts`,
+    `Prices changed: ${priceCount} items in ${changedPosts} posts`,
     ...firstOf(changes.priceChanges, priceChangeLine),
     `Items of replaced posts: ${changes.itemsAdded} only in the package, ${changes.itemsRemoved} only in the live labels`,
   ];
+  for (const risk of plan.risks)
+    lines.push(
+      `${risk.permitted ? "PERMITTED" : "REFUSED"} (${risk.flag}): ${risk.text}`,
+    );
   for (const [title, posts] of [
     ["Removed posts", changes.removed],
     ["Older labels", changes.older],
@@ -445,6 +470,7 @@ function validateTarget(input: {
   eventNumber: number;
   manifest: PackageManifest;
   snapshotRevision: string;
+  snapshotGeneration: number;
   live: LiveState;
 }): number {
   const { eventNumber, manifest, snapshotRevision, live } = input;
@@ -471,39 +497,51 @@ function validateTarget(input: {
     fail(
       `The package was made for crawl snapshot ${manifest.snapshotRevision} (${crawlOf(manifest.snapshotRevision)}), but the target is ${target}.`,
     );
+  if (crawl.generation !== input.snapshotGeneration)
+    fail(
+      `--production-snapshot states crawl ${input.snapshotGeneration}, but the target has this snapshot as crawl ${crawl.generation}.`,
+    );
   return crawl.generation;
 }
 
-function refusalOf(input: {
-  live: LiveState;
-  changes: LabelChanges;
-  revision: string;
-  packageCrawlGeneration: number;
-  allowOlder: boolean;
-}): string | undefined {
-  const { live, changes } = input;
-  if (live.activeImport?.revision === input.revision)
-    return "This package is live already. There is nothing to import.";
-  if (input.allowOlder) return undefined;
-  const reasons: string[] = [];
+function importRisks(
+  options: ShinagakiAnalysisImportOptions,
+  live: LiveState,
+  changes: LabelChanges,
+  packageCrawlGeneration: number,
+): ImportRisk[] {
+  const { older, removed, unknownAge } = changes;
+  const risks: ImportRisk[] = [];
+  const allowOlder = options.allowOlder ?? false;
   if (
     live.activeImport &&
-    input.packageCrawlGeneration < live.activeImport.crawlGeneration
+    packageCrawlGeneration < live.activeImport.crawlGeneration
   )
-    reasons.push(
-      `the package is from crawl ${input.packageCrawlGeneration}, the live labels are from crawl ${live.activeImport.crawlGeneration}`,
-    );
-  if (changes.older.length > 0)
-    reasons.push(
-      `${changes.older.length} labels are older than the live label of the same post and model`,
-    );
-  if (changes.unknownAge.length > 0)
-    reasons.push(
-      `${changes.unknownAge.length} labels replace a different label of the same model, and the tool cannot tell which one is newer (labeling.labeled_at is missing)`,
-    );
-  return reasons.length === 0
-    ? undefined
-    : `Refused: ${reasons.join("; ")}. Pass --allow-older to import them anyway.`;
+    risks.push({
+      text: `the package is from crawl ${packageCrawlGeneration}, the live labels are from crawl ${live.activeImport.crawlGeneration}`,
+      flag: "--allow-older",
+      permitted: allowOlder,
+    });
+  if (older.length > 0)
+    risks.push({
+      text: `${older.length} labels are older than the live label of the same post and model`,
+      flag: "--allow-older",
+      permitted: allowOlder,
+    });
+  if (unknownAge.length > 0)
+    risks.push({
+      text: `${unknownAge.length} labels replace a different label of the same model, and the tool cannot tell which one is newer (labeling.labeled_at is missing)`,
+      flag: "--allow-unknown-age",
+      permitted: options.allowUnknownAge ?? false,
+    });
+  // The usual sign of an old package: equal labels, but fewer of them.
+  if (removed.length > 0)
+    risks.push({
+      text: `${removed.length} posts lose their label`,
+      flag: `--allow-removed ${removed.length}`,
+      permitted: options.allowRemoved === removed.length,
+    });
+  return risks;
 }
 
 function parseIndex(contents: string): Map<string, AnalysisIndexEntry> {
@@ -768,6 +806,12 @@ function analysisImportStatements(input: {
   statements.push(
     guard,
     `INSERT INTO shinagaki_analysis_heads (event_number,revision,updated_at) SELECT version.event_number,version.revision,${input.importedAt} FROM shinagaki_analysis_versions AS version WHERE version.event_number=${input.eventNumber} AND version.revision=${quote(input.revision)} AND version.record_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.complete_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='complete') AND version.partial_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='partial') AND version.insufficient_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='insufficient') AND version.product_count=(SELECT SUM(record.product_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.offer_count=(SELECT SUM(record.offer_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.conflict_record_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.conflict_count>0) AND version.conflict_count=(SELECT SUM(record.conflict_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.result_json_bytes=(SELECT SUM(length(CAST(record.result_json AS BLOB))) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) ON CONFLICT(event_number) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at;`,
+    // The activation changes nothing when a row is missing. Say so.
+    guardStatement(
+      input.eventNumber,
+      activeCondition(input.eventNumber, input.revision),
+      "the rows of this import are not complete, the earlier labels stay live",
+    ),
   );
   return statements;
 }
@@ -815,8 +859,14 @@ const valueFlags = [
   "--event-number",
   "--imported-at",
   "--output",
+  "--allow-removed",
 ];
-const switches = ["--print-live-query", "--allow-older", "--write"];
+const switches = [
+  "--print-live-query",
+  "--allow-older",
+  "--allow-unknown-age",
+  "--write",
+];
 
 export type ShinagakiAnalysisImportCommand =
   | { action: "print-live-query"; eventNumber: number }
@@ -865,6 +915,9 @@ export function parseShinagakiAnalysisImportArguments(
       "--archive, --extracted, --production-snapshot, --live-state, and --event-number are required.",
     );
   }
+  const allowRemoved = values.get("--allow-removed");
+  if (allowRemoved !== undefined && !/^[1-9][0-9]*$/.test(allowRemoved))
+    fail("--allow-removed needs the number of posts that lose their label.");
   if (flags.has("--write") && !outputPath) fail("--write needs --output.");
   return {
     action: "prepare",
@@ -875,6 +928,10 @@ export function parseShinagakiAnalysisImportArguments(
       liveStatePath,
       eventNumber: Number(eventNumber),
       allowOlder: flags.has("--allow-older"),
+      allowUnknownAge: flags.has("--allow-unknown-age"),
+      ...(allowRemoved === undefined
+        ? {}
+        : { allowRemoved: Number(allowRemoved) }),
       ...(values.has("--imported-at")
         ? { importedAt: Number(values.get("--imported-at")) }
         : {}),

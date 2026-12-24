@@ -57,6 +57,8 @@ export interface LabelChanges {
   unchanged: string[];
   /** Replaced posts whose label comes from another model than the live one. */
   otherModel: string[];
+  /** How many of those labels are older than the live one. */
+  olderOtherModel: number;
   /** Replaced posts of the same model whose live label is newer. */
   older: string[];
   /** The same, but one of the two labels does not state its time. */
@@ -203,6 +205,7 @@ export function compareLabels(
     removed: [],
     unchanged: [],
     otherModel: [],
+    olderOtherModel: 0,
     older: [],
     unknownAge: [],
     priceChanges: [],
@@ -228,22 +231,44 @@ export function compareLabels(
       continue;
     }
     changes.replaced.push(postID);
-    if (!sameModel) changes.otherModel.push(postID);
-    else if (present.resultSHA256 !== label.resultSHA256) {
+    const older =
+      present.labeledAt !== null &&
+      label.labeledAt !== null &&
+      label.labeledAt < present.labeledAt;
+    if (!sameModel) {
+      changes.otherModel.push(postID);
+      if (older) changes.olderOtherModel += 1;
+    } else if (present.resultSHA256 !== label.resultSHA256) {
       if (present.labeledAt === null || label.labeledAt === null)
         changes.unknownAge.push(postID);
-      else if (label.labeledAt < present.labeledAt) changes.older.push(postID);
+      else if (older) changes.older.push(postID);
     }
-    for (const [item, from] of Object.entries(present.prices)) {
-      const to = label.prices[item];
-      if (to === undefined) changes.itemsRemoved += from.length;
-      else if (JSON.stringify(from) !== JSON.stringify(to))
+    for (const item of new Set([
+      ...Object.keys(present.prices),
+      ...Object.keys(label.prices),
+    ])) {
+      // A name can repeat (variants), so equal prices cancel each other first.
+      const from = without(present.prices[item], label.prices[item]);
+      const to = without(label.prices[item], present.prices[item]);
+      if (from.length > 0 && to.length > 0)
         changes.priceChanges.push({ postID, item, from, to });
+      changes.itemsAdded += Math.max(0, to.length - from.length);
+      changes.itemsRemoved += Math.max(0, from.length - to.length);
     }
-    for (const [item, to] of Object.entries(label.prices))
-      if (present.prices[item] === undefined) changes.itemsAdded += to.length;
   }
   return changes;
+}
+
+function without(
+  prices: (number | null)[] = [],
+  others: (number | null)[] = [],
+): (number | null)[] {
+  const rest = [...others];
+  return prices.filter((price) => {
+    const index = rest.indexOf(price);
+    if (index >= 0) rest.splice(index, 1);
+    return index < 0;
+  });
 }
 
 /**
@@ -260,15 +285,27 @@ export function guardStatement(
 }
 
 /** True while the target is as it was checked, also after this import. */
-export function importCondition(live: LiveState, revision: string): string {
-  return `(SELECT active_version_id FROM catalog_events WHERE comiket_no=${live.eventNumber}) IS ${quote(live.catalogVersion)} AND ${headIsOneOf(live, revision)}`;
+export function importCondition(
+  live: LiveState,
+  revision: string,
+  importedAt: number,
+): string {
+  return `(SELECT active_version_id FROM catalog_events WHERE comiket_no=${live.eventNumber}) IS ${quote(live.catalogVersion)} AND ${headIsOneOf(live, revision, importedAt)}`;
+}
+
+export function activeCondition(eventNumber: number, revision: string): string {
+  return `(SELECT revision FROM shinagaki_analysis_heads WHERE event_number=${eventNumber}) IS ${quote(revision)}`;
 }
 
 /**
  * The SQL that makes the present labels live again. An import never changes or
  * deletes the rows of another import, so moving the head back restores them.
  */
-export function wayBackSQL(live: LiveState, revision: string): string {
+export function wayBackSQL(
+  live: LiveState,
+  revision: string,
+  importedAt: number,
+): string {
   const { eventNumber, activeImport } = live;
   const lines = [
     `-- Way back from Shinagaki analysis ${revision} for C${eventNumber}.`,
@@ -277,7 +314,7 @@ export function wayBackSQL(live: LiveState, revision: string): string {
       : `-- C${eventNumber} had no labels before that import: this removes all of them from the API.`,
     guardStatement(
       eventNumber,
-      headIsOneOf(live, revision),
+      headIsOneOf(live, revision, importedAt),
       "another import is live",
     ),
   ];
@@ -298,12 +335,21 @@ export function wayBackSQL(live: LiveState, revision: string): string {
   return `${lines.join("\n")}\n`;
 }
 
-function headIsOneOf(live: LiveState, revision: string): string {
-  const head = `(SELECT revision FROM shinagaki_analysis_heads WHERE event_number=${live.eventNumber})`;
-  const present = live.activeImport
-    ? quote(live.activeImport.revision)
+/**
+ * The time belongs to the check: the same package can go live a second time
+ * after another import, and then an old file must not act on it.
+ */
+function headIsOneOf(
+  live: LiveState,
+  revision: string,
+  importedAt: number,
+): string {
+  const { eventNumber, activeImport } = live;
+  const head = `(SELECT revision || ' ' || updated_at FROM shinagaki_analysis_heads WHERE event_number=${eventNumber})`;
+  const present = activeImport
+    ? quote(`${activeImport.revision} ${activeImport.updatedAt}`)
     : "NULL";
-  return `(${head} IS ${present} OR ${head} IS ${quote(revision)})`;
+  return `(${head} IS ${present} OR ${head} IS ${quote(`${revision} ${importedAt}`)})`;
 }
 
 function labelPrices(products: unknown[], offers: unknown[]): LabelPrices {

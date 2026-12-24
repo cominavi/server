@@ -128,7 +128,7 @@ test("Shinagaki analysis import binds raw results to production WCIDs and activa
     .split("\n")
     .filter((line) => !line.includes(",'102',"))
     .join("\n");
-  second.database.exec(partial);
+  assert.throws(() => second.database.exec(partial), /constraint failed/);
   assert.equal(second.head(), undefined);
 });
 
@@ -168,6 +168,10 @@ test("a package for another event or catalog is refused, and the error names bot
       error.message.includes("c".repeat(64)) &&
       error.message.includes("a catalog that the target does not know") &&
       error.message.includes(catalogVersion),
+  );
+  await assert.rejects(
+    target.plan(labels, { snapshotGeneration: 99 }),
+    /states crawl 99, but the target has this snapshot as crawl 1/,
   );
 
   // The catalog of the event was replaced after the package was made.
@@ -229,8 +233,15 @@ test("a label older than the live label of the same post and model needs --allow
   assert.deepEqual(refused.changes.older, ["101"]);
   assert.deepEqual(refused.changes.unknownAge, []);
   assert.deepEqual(refused.changes.otherModel, ["104"]);
+  assert.equal(refused.changes.olderOtherModel, 1);
   assert.match(refused.refusal ?? "", /1 labels are older/);
   assert.match(refused.refusal ?? "", /--allow-older/);
+  // The flag for another risk does not help.
+  assert.match(
+    (await target.plan(next, { allowUnknownAge: true, allowRemoved: 1 }))
+      .refusal ?? "",
+    /--allow-older/,
+  );
   const output = join(target.directory, "refused.sql");
   await assert.rejects(writeShinagakiAnalysisImport(refused, output), /older/);
   assert.deepEqual(sqlFiles(target.directory), []);
@@ -250,6 +261,18 @@ test("a label older than the live label of the same post and model needs --allow
   assert.deepEqual(unknown.changes.older, []);
   assert.deepEqual(unknown.changes.unknownAge, ["105"]);
   assert.match(unknown.refusal ?? "", /cannot tell which one is newer/);
+  const unknownLabels = [
+    ...next.slice(0, 4),
+    label("105", { labeledAt: at(13), products: [900] }),
+  ];
+  assert.match(
+    (await target.plan(unknownLabels, { allowOlder: true })).refusal ?? "",
+    /--allow-unknown-age/,
+  );
+  assert.equal(
+    (await target.plan(unknownLabels, { allowUnknownAge: true })).refusal,
+    undefined,
+  );
 
   await assert.rejects(
     target.plan([label("101", { labeledAt: "yesterday" })]),
@@ -270,17 +293,40 @@ test("a package from an earlier crawl than the live labels needs --allow-older",
     ).importSQL,
   );
   // The labels are equal, so only the crawl shows that this package is old.
-  const old = await target.plan([label("101")]);
-  assert.deepEqual(old.changes.unchanged, ["101"]);
-  assert.deepEqual(old.changes.removed, ["102"]);
+  const labels = [label("101"), label("102")];
+  const old = await target.plan(labels);
+  assert.deepEqual(old.changes.unchanged, ["101", "102"]);
   assert.match(
     old.refusal ?? "",
     /from crawl 1, the live labels are from crawl 2/,
   );
-  assert.equal(
-    (await target.plan([label("101")], { allowOlder: true })).refusal,
-    undefined,
-  );
+  // The report still says so when the flag permits it.
+  addCrawl(target.database, 109, "c".repeat(64), 3, catalogSHA256);
+  const permitted = await target.plan(labels, { allowOlder: true });
+  assert.equal(permitted.refusal, undefined);
+  const report = describeShinagakiAnalysisImport(permitted);
+  assert.match(report, /PERMITTED \(--allow-older\): .*crawl 1.*crawl 2/);
+  assert.match(report, /package is from crawl 1, the target serves crawl 3/);
+  assert.match(report, /Live labels: 2 posts from crawl 2,/);
+});
+
+test("a package that takes labels away needs their exact number", async (t) => {
+  const target = fixture(t);
+  const labels = [label("101"), label("102"), label("103")];
+  target.database.exec((await target.plan(labels)).importSQL);
+  // An old package of the same crawl: equal labels, but fewer.
+  const plan = (allowRemoved?: number) =>
+    target.plan(
+      [label("101")],
+      allowRemoved === undefined
+        ? { allowOlder: true, allowUnknownAge: true }
+        : { allowRemoved },
+    );
+  for (const refused of [await plan(), await plan(1), await plan(3)]) {
+    assert.deepEqual(refused.changes.removed, ["102", "103"]);
+    assert.match(refused.refusal ?? "", /2 posts lose .*--allow-removed 2/);
+  }
+  assert.equal((await plan(2)).refusal, undefined);
 });
 
 test("the report counts what an import changes before a file exists", async (t) => {
@@ -307,6 +353,7 @@ test("the report counts what an import changes before a file exists", async (t) 
     removed: ["103"],
     unchanged: ["101"],
     otherModel: ["102"],
+    olderOtherModel: 0,
     older: [],
     unknownAge: [],
     priceChanges: [
@@ -319,7 +366,7 @@ test("the report counts what an import changes before a file exists", async (t) 
   const report = describeShinagakiAnalysisImport(plan);
   for (const line of [
     `Target: C109, catalog ${catalogVersion}`,
-    `Live labels: 3 posts, import ${first.summary.revision}`,
+    `Live labels: 3 posts from crawl 1, import ${first.summary.revision}`,
     "  new        1",
     "  replaced   1 (1 by a label of another model)",
     "  removed    1",
@@ -327,6 +374,7 @@ test("the report counts what an import changes before a file exists", async (t) 
     "Prices changed: 2 items in 1 posts",
     '  102 "item 本1": 500 -> 600',
     '  102 "item 本2": 700 -> no price',
+    "REFUSED (--allow-removed 1): 1 posts lose their label",
     "Removed posts:",
     "  103",
   ])
@@ -391,12 +439,35 @@ test("items are compared by their printed name, also when a name repeats", async
     }),
   ]);
   assert.deepEqual(changes.priceChanges, [
-    { postID: "101", item: "item グッズ", from: [300, 800], to: [400, 800] },
+    { postID: "101", item: "item グッズ", from: [300], to: [400] },
     { postID: "101", item: "item __proto__", from: [100], to: [200] },
   ]);
   // The item without a name got another id, so it is not the same item.
   assert.equal(changes.itemsAdded, 1);
   assert.equal(changes.itemsRemoved, 1);
+
+  // One more variant with the same name is a new item, not a new price.
+  const variants = await target.plan([
+    label("101", {
+      ...named([
+        ["新刊", 500],
+        ["新刊", 500],
+        ["グッズ", 300],
+        ["グッズ", 900],
+        ["グッズ", 950],
+        ["__proto__", 100],
+      ]),
+    }),
+  ]);
+  assert.deepEqual(variants.changes.priceChanges, [
+    { postID: "101", item: "item グッズ", from: [800], to: [900, 950] },
+  ]);
+  assert.equal(variants.changes.itemsAdded, 2);
+  assert.equal(variants.changes.itemsRemoved, 1);
+  assert.match(
+    describeShinagakiAnalysisImport(variants),
+    /Prices changed: 1 items in 1 posts/,
+  );
 });
 
 test("the way back restores the earlier labels, also when there were none", async (t) => {
@@ -460,6 +531,26 @@ test("the way back restores the earlier labels, also when there were none", asyn
   assert.equal(target.head(), undefined);
 });
 
+test("an old file does not act on a later import of the same package", async (t) => {
+  const target = fixture(t);
+  const flags = { allowOlder: true, allowUnknownAge: true };
+  const first = await target.plan([label("101")]);
+  target.database.exec(first.importSQL);
+  const other = await target.plan([label("101", { products: [900] })], flags);
+  target.database.exec(other.importSQL);
+  const again = await target.plan([label("101")], flags);
+  assert.equal(again.summary.revision, first.summary.revision);
+  target.database.exec(again.importSQL);
+  // The first way back leads to no labels at all.
+  assert.throws(
+    () => target.database.exec(first.wayBackSQL),
+    /constraint failed/,
+  );
+  assert.equal(target.head(), again.summary.revision);
+  target.database.exec(again.wayBackSQL);
+  assert.equal(target.head(), other.summary.revision);
+});
+
 test("the way back refuses when the earlier labels are not complete", async (t) => {
   const target = fixture(t);
   const first = await target.plan([label("101", { model: "text" })]);
@@ -493,13 +584,13 @@ test("the SQL stops when the target changed after the check", async (t) => {
   // Another import becomes live while the rows of this one are written.
   const next = await target.plan(
     [label("101", { products: [700] }), label("102")],
-    { allowOlder: true },
+    { allowUnknownAge: true },
   );
   const statements = next.importSQL.trim().split("\n");
-  database.exec(statements.slice(0, -2).join("\n"));
+  database.exec(statements.slice(0, -3).join("\n"));
   database.exec("DELETE FROM shinagaki_analysis_heads");
   assert.throws(
-    () => database.exec(statements.slice(-2).join("\n")),
+    () => database.exec(statements.slice(-3).join("\n")),
     /constraint failed/,
   );
   assert.equal(target.head(), undefined);
@@ -583,12 +674,31 @@ test("the import command never guesses the event and writes only with --write", 
       liveStatePath: "l.json",
       eventNumber: 109,
       allowOlder: false,
+      allowUnknownAge: false,
     },
   });
   const written = parse(["--write", ...paths, "--allow-older", ...event]);
   assert.ok(written.action === "prepare");
   assert.equal(written.outputPath, "o.sql");
   assert.equal(written.options.allowOlder, true);
+  assert.equal(written.options.allowUnknownAge, false);
+  const flagged = parse([
+    ...paths,
+    ...event,
+    "--allow-unknown-age",
+    "--allow-removed",
+    "12",
+  ]);
+  assert.ok(flagged.action === "prepare");
+  assert.equal(flagged.outputPath, undefined);
+  assert.equal(flagged.options.allowOlder, false);
+  assert.equal(flagged.options.allowUnknownAge, true);
+  assert.equal(flagged.options.allowRemoved, 12);
+  for (const count of ["all", "0", "1.5"])
+    assert.throws(
+      () => parse([...paths, ...event, "--allow-removed", count]),
+      /number of posts/,
+    );
   assert.deepEqual(parse(["--print-live-query", ...event]), {
     action: "print-live-query",
     eventNumber: 109,
@@ -615,6 +725,12 @@ interface PackageOverrides {
   snapshotRevision?: string;
   snapshotGeneration?: number;
   manifest?: Record<string, unknown>;
+}
+
+interface ImportFlags {
+  allowOlder?: boolean;
+  allowUnknownAge?: boolean;
+  allowRemoved?: number;
 }
 
 function fixture(t: TestContext) {
@@ -651,14 +767,18 @@ function fixture(t: TestContext) {
       labels: FixtureLabel[],
       {
         allowOlder,
+        allowUnknownAge,
+        allowRemoved,
         ...overrides
-      }: PackageOverrides & { allowOlder?: boolean } = {},
+      }: PackageOverrides & ImportFlags = {},
     ): Promise<ShinagakiAnalysisImportPlan> =>
       planShinagakiAnalysisImport({
         ...packageOf(labels, overrides),
         liveStatePath: liveState(),
         importedAt: 1_798_000_000 + count,
         ...(allowOlder === undefined ? {} : { allowOlder }),
+        ...(allowUnknownAge === undefined ? {} : { allowUnknownAge }),
+        ...(allowRemoved === undefined ? {} : { allowRemoved }),
       }),
     head: () =>
       rows(database, "SELECT revision FROM shinagaki_analysis_heads")[0]

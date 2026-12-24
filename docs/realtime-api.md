@@ -163,21 +163,36 @@ whose price changes. The tool refuses:
 - a package for another event or another crawl snapshot than its snapshot file,
   or whose catalog is not the active catalog of the target;
 - a label whose `labeling.labeled_at` (RFC 3339) is before that of the live
-  label of the same post and model, a changed label when one of the two times
-  is missing, and a package from an earlier crawl than the live labels.
-  `--allow-older` permits these three.
+  label of the same post and model, or a package from an earlier crawl than the
+  live labels, without `--allow-older`;
+- a changed label of the same model when one of the two times is missing,
+  without `--allow-unknown-age`;
+- a package that takes the label from a live post, without
+  `--allow-removed <count>` with the exact number.
+
+The report names each of these cases, also when a flag permits it. While the
+active crawl is still on the former catalog after a catalog change, no package
+passes: publish a crawl on the new catalog and package again.
 
 The SQL checks the target again, before its first row and before the
-activation. When the live labels or the catalog changed after step 1, it stops
-with `CHECK constraint failed` and changes nothing that a client sees; start
-again at step 1. The rows of earlier imports stay in the database, so the
-way-back file only moves the event back to them, or to no labels after a first
-import. It stops in the same way when another import is live.
+activation. When the live labels or the catalog changed after step 1, or a row
+is missing at the end, it stops with `CHECK constraint failed` and the labels
+that clients see do not change; start again at step 1. The rows of earlier
+imports stay in the database, so the way-back file only moves the event back to
+them, or to no labels after a first import. It stops in the same way when
+another import is live.
+
+The statements may run in several files, in their order, each one again after a
+failure. The guard before the activation, the activation, and the guard after it
+must stay together in the last file.
 
 A new crawl publication needs no new import. The labels belong to the post, a
 publication never deletes an earlier snapshot, and the foreign key of an import
-names the snapshot of its package, not the active one. Import again only for new
-or changed labels, or when a post moved to another circle. The package may be
+names the snapshot of its package, not the active one. Import again for new or
+changed labels, when a post moved to another circle, and when a label must no
+longer be served: the route does not look at the active snapshot, so the label
+of a post that left the feed stays until an import without it. The way-back file
+of that import, or an older package, serves the label again. The package may be
 from an earlier crawl than the active one. `wrangler d1 execute --remote --file`
 makes the database unavailable for all requests while it runs, so choose a quiet
 time.
