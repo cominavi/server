@@ -422,6 +422,8 @@ export const logoutAuthenticationSession = predecessorTokenProcedure
       parsed,
       context.env.COMINAVI_PROVIDER_CREDENTIAL_KEY_V1,
       accessTokenIsLive,
+      Date.now(),
+      reportRefreshAuditEvent,
     );
   });
 

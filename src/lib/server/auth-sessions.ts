@@ -72,6 +72,8 @@ export type RefreshRevocationReason =
   | "successor_revoked"
   /** The successor is unused, but the recovery window has passed. */
   | "outside_window"
+  /** A logout presented the consumed token without other authority. */
+  | "refused_logout"
   /** Another request changed the family between the read and the write. */
   | "lost_race";
 
@@ -543,6 +545,7 @@ export async function logoutSession(
   receiptKey: string,
   accessTokenIsLive: boolean,
   nowMilliseconds = Date.now(),
+  audit: (event: RefreshAuditEvent) => void = () => {},
 ): Promise<{ receipt: LogoutReceipt }> {
   const now = Math.floor(nowMilliseconds / 1_000);
   const refreshHash = await sha256Hex(input.refreshToken);
@@ -595,7 +598,7 @@ export async function logoutSession(
       // A consumed token is no logout authority, but its owner wants out, and
       // the client does not present it to the refresh route again. End its
       // family here, so that no recovery and no other holder outlives this.
-      await db.run(sql`UPDATE auth_refresh_tokens
+      const revoked = await db.run(sql`UPDATE auth_refresh_tokens
         SET consumed_at = max(${now}, created_at)
         WHERE consumed_at IS NULL
           AND family_id = (
@@ -604,6 +607,14 @@ export async function logoutSession(
               AND presented.user_id = ${authority.id}
               AND presented.auth_version = ${tokenIdentity.authVersion}
           )`);
+      // The client repeats a refused logout; only the first one ends anything.
+      if ((revoked.meta.changes ?? 0) > 0) {
+        audit({
+          event: "auth_refresh_family_revoked",
+          userID: authority.id,
+          reason: "refused_logout",
+        });
+      }
     }
     throw invalidLogoutCredentials();
   }

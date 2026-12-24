@@ -326,6 +326,7 @@ test("logout also ends a family after a recovery", async () => {
 
 test("a refused logout ends the family of its rotated refresh token", async () => {
   const day = 24 * 60 * 60 * 1_000;
+  const audited: RefreshAuditEvent[] = [];
   const logout = (database: SQLiteD1Database, refreshToken: string) =>
     assert.rejects(
       () =>
@@ -340,6 +341,7 @@ test("a refused logout ends the family of its rotated refresh token", async () =
           // The access token has expired.
           false,
           rotatedAt + 300_000,
+          (event) => audited.push(event),
         ),
       { code: "invalid_logout_credentials", status: 401 },
     );
@@ -349,6 +351,15 @@ test("a refused logout ends the family of its rotated refresh token", async () =
   await lost.rotate(lost.initial.refreshToken, rotatedAt);
   await logout(lost.database, lost.initial.refreshToken);
   assert.equal(await usableTokens(lost.database), 0);
+  // The client repeats the command. The second one ends nothing.
+  await logout(lost.database, lost.initial.refreshToken);
+  assert.deepEqual(audited, [
+    {
+      event: "auth_refresh_family_revoked",
+      userID: 1,
+      reason: "refused_logout",
+    },
+  ]);
   await assert.rejects(
     () => lost.rotate(lost.initial.refreshToken, rotatedAt + 310_000),
     isInvalidRefreshToken,
@@ -371,6 +382,7 @@ test("a refused logout ends the family of its rotated refresh token", async () =
   const intact = await signedIn();
   await logout(intact.database, "A".repeat(43));
   assert.equal(await usableTokens(intact.database), 1);
+  assert.equal(audited.length, 2);
 });
 
 test("parallel recoveries of one token are serialized: one usable token, never a fork", async () => {
