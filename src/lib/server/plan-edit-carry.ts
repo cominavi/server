@@ -4,6 +4,7 @@ import {
   applyPlanOperation,
   canonicalJSON,
   changeAncestry,
+  forkPlanDocument,
   freePlanDocument,
   isParentResolution,
   PlanDocumentError,
@@ -31,13 +32,14 @@ type Change = Pick<
  * clients ask about these two as they do about any other two edits.
  *
  * `known` is the ledger before this frame. Only a pair of an edit and a
- * resolution that is new since then is looked at.
+ * resolution that is new since then is looked at. The result is on a handle of
+ * its own, or null when there is nothing to repeat.
  */
 export async function carryLateEdits(
   document: Document,
   known: PlanDocument["operations"],
   maximumOperations: number,
-): Promise<{ document: Document; carried: number }> {
+): Promise<Document | null> {
   const operations = Object.entries(document.operations);
   const isNew = (operationID: string) => !Object.hasOwn(known, operationID);
   const resolutions = operations.filter(([, operation]) =>
@@ -60,7 +62,7 @@ export async function carryLateEdits(
         ? [{ operationID, operation, candidates }]
         : [];
   });
-  if (edits.length === 0) return { document, carried: 0 };
+  if (edits.length === 0) return null;
 
   const history = Automerge.getChangesMetaSince(document, []);
   const position = new Map(history.map(({ hash }, index) => [hash, index]));
@@ -157,9 +159,10 @@ export async function carryLateEdits(
       (left, right) => position.get(left.hash)! - position.get(right.hash)!,
     );
   if (late.length === 0 || operations.length + late.length > maximumOperations)
-    return { document, carried: 0 };
+    return null;
 
-  let working = document;
+  // A fork, because applyChanges moves the handle that it writes to.
+  let working = forkPlanDocument(document);
   let carried = 0;
   // One branch serves a whole offline batch, because each edit of it depends
   // on the one before.
@@ -232,10 +235,15 @@ export async function carryLateEdits(
       branchChanges.add(added.hash);
       carried += 1;
     }
+  } catch (error) {
+    freePlanDocument(working);
+    throw error;
   } finally {
     freePlanDocument(branch);
   }
-  return { document: working, carried };
+  if (carried > 0) return working;
+  freePlanDocument(working);
+  return null;
 }
 
 function replacesParentOf(
@@ -297,7 +305,8 @@ function repeatPayload(
     case "shared_plan.need.fulfilled_quantity.v1": {
       if (need?.presence.state !== "active") return null;
       // The copy can have a purchase that this member did not know. Count
-      // both, as the clients merge concurrent purchases.
+      // both. The clients ask a person about two concurrent purchases. Here
+      // they cannot, because the resolution wrote one value (open point).
       const before = Number(handle.get(target, "fulfilledQuantity", seen) ?? 0);
       const quantity =
         need.fulfilledQuantity + Number(payload.fulfilledQuantity) - before;

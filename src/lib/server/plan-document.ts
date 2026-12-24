@@ -429,29 +429,43 @@ export async function validatePlanMutation(
       freePlanDocument(document);
   }
 
-  let working = validationWorking;
-  if (context.carryLateEdits)
-    ({ document: working } = await carryLateEdits(
-      working,
+  const finish = async (document: Automerge.Doc<PlanDocument>) => {
+    validateDocumentStructure(
+      document,
+      context.planID,
+      context.comiketNo,
+      false,
+    );
+    const saved = Automerge.save(document);
+    if (saved.byteLength > maximumSavedDocumentBytes)
+      throw new PlanDocumentError("plan_document_limit");
+    const conflicts = await newlyIntroducedConflicts(
+      current,
+      document,
+      context.suppressRegisterConflicts,
+    );
+    const heads = sortedHeads(document);
+    return { document, operations, conflicts, heads, saved };
+  };
+  if (context.carryLateEdits) {
+    // On a handle of its own: when the repeats break a limit, the frame itself
+    // is still correct and is stored without them.
+    const repeated = await carryLateEdits(
+      validationWorking,
       current.operations,
       maximumOperations,
-    ));
-  validateDocumentStructure(working, context.planID, context.comiketNo, false);
-  const saved = Automerge.save(working);
-  if (saved.byteLength > maximumSavedDocumentBytes)
-    throw new PlanDocumentError("plan_document_limit");
-  const conflicts = await newlyIntroducedConflicts(
-    current,
-    working,
-    context.suppressRegisterConflicts,
-  );
-  return {
-    document: working,
-    operations,
-    conflicts,
-    heads: sortedHeads(working),
-    saved,
-  };
+    );
+    if (repeated)
+      try {
+        const result = await finish(repeated);
+        freePlanDocument(validationWorking);
+        return result;
+      } catch (error) {
+        freePlanDocument(repeated);
+        if (!(error instanceof PlanDocumentError)) throw error;
+      }
+  }
+  return finish(validationWorking);
 }
 
 export async function detectPlanConflicts(

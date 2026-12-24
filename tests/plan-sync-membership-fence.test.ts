@@ -915,6 +915,56 @@ test("an offline batch on a replaced copy is repeated in order, once", async () 
   }
 });
 
+for (const limit of ["memo", "marks"] as const)
+  test(`a frame whose repeat breaks a limit is stored without the repeat: ${limit}`, async () => {
+    const { plan, sessions, syncBoth, first, second, root } =
+      await circleAddedTwice();
+    assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+    assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+    first.apply(combine(lateWcID, root));
+    const edit = (device: typeof first, count: number, name: string) => {
+      if (limit === "memo")
+        device.apply({
+          type: "shared_plan.circle.memo.splice.v1",
+          payload: {
+            v: 1,
+            wcID: lateWcID,
+            index: 0,
+            deleteCount: 0,
+            text: name.repeat(40_000),
+          },
+        });
+      else
+        for (let index = 0; index < count; index += 1)
+          device.apply({
+            type: "shared_plan.circle.communication.set.v1",
+            payload: {
+              v: 1,
+              wcID: lateWcID,
+              key: `so1.${name}${index}`,
+              value: true,
+            },
+          });
+    };
+    edit(first, 60, "a");
+    edit(second, 10, "b");
+    const own = Object.keys(second.document.operations);
+    await syncBoth();
+    for (const operationID of own)
+      assert.equal(plan.serverHasOperation(operationID), true);
+    // The circle and the resolution of the first device, and its edits.
+    const { circles, operations } = first.document;
+    assert.equal(
+      Object.keys(operations).length,
+      own.length + 2 + (limit === "memo" ? 1 : 60),
+    );
+    const circle = circles[lateWcID]!;
+    assert.equal(circle.memo.length, limit === "memo" ? 40_000 : 0);
+    first.edit(9790);
+    second.edit(9791);
+    await syncBoth();
+  });
+
 test("a late edit of a replaced need stays visible", async () => {
   const { plan, devices, sessions, syncBoth } = await twoDevices({
     carryEdits: "true",
