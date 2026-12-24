@@ -1,6 +1,8 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
+import { logCirclemsCallbackFailure } from "../../../lib/server/circlems-callback-log";
 import { finishCirclemsOAuthCallback } from "../../../lib/server/circlems-oauth-flow";
+import { ServiceError } from "../../../lib/server/service-error";
 
 export const prerender = false;
 
@@ -9,12 +11,17 @@ export const GET: APIRoute = async ({ request }) => {
   const code = searchParams.get("code");
   const state = searchParams.get("state");
   if (!code || !state) {
+    // An OAuth provider sends no code when the person refuses the access.
+    logCirclemsCallbackFailure(
+      new ServiceError("circlems_callback_without_code", 400, "No code."),
+    );
     return callbackRedirect(false);
   }
   try {
     const completionCode = await finishCirclemsOAuthCallback(env, state, code);
     return callbackRedirect(true, completionCode);
-  } catch {
+  } catch (error) {
+    logCirclemsCallbackFailure(error);
     return callbackRedirect(false);
   }
 };

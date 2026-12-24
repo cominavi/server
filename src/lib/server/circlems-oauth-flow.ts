@@ -526,7 +526,8 @@ async function completeCirclemsOAuth(
   const now = Math.floor(nowMilliseconds / 1_000);
   const codeHash = await sha256Hex(input.completionCode);
   let row = await loadCompletion(bindings.COMINAVI_DB, codeHash);
-  if (!row || row.purpose !== purpose) throw unavailableFlow();
+  if (!row) throw refusedCompletionCode(purpose, "unknown");
+  if (row.purpose !== purpose) throw unavailableFlow();
   if (
     row.request_id !== input.requestId ||
     row.client_instance_id !== input.clientInstanceID
@@ -555,7 +556,9 @@ async function completeCirclemsOAuth(
     now,
   );
   if (replay) return replay;
-  if (row.completion_expires_at <= now) throw unavailableFlow();
+  if (row.completion_expires_at <= now) {
+    throw refusedCompletionCode(purpose, "expired");
+  }
   if (
     row.completion_request_id &&
     row.completion_payload_hash !== payloadHash
@@ -1115,6 +1118,19 @@ function randomPublicID(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+}
+
+/**
+ * The app before 1.0.2 keeps a refused flow for 30 days and cannot start another
+ * sign-in, so a refusal leaves a log line. The scheduled cleanup deletes expired
+ * codes, and an expired code is "unknown" after that.
+ */
+function refusedCompletionCode(
+  purpose: Purpose,
+  reason: "expired" | "unknown",
+): ServiceError {
+  console.warn({ event: "circlems_completion_refused", purpose, reason });
+  return unavailableFlow();
 }
 
 async function resetCompletionClaim(

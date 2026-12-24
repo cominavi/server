@@ -100,6 +100,21 @@ export function circlemsAuthorizationURL(
   return url;
 }
 
+export class CirclemsTokenError extends Error {
+  constructor(
+    readonly code: "circlems_token_rejected" | "circlems_token_invalid",
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Sends the code one time for each callback. It is not repeated here: after a
+ * timeout Circle.ms can have spent it. A person who opens the callback URL again
+ * sends it again; the tokens of the failed attempt were never stored.
+ */
 export async function exchangeCirclemsAuthorizationCode(
   code: string,
   environment: CirclemsOAuthEnvironment,
@@ -132,14 +147,24 @@ export async function exchangeCirclemsTokenForEnvironment(
     }),
     signal: AbortSignal.timeout(15_000),
   });
+  // A cut or slow body throws here and keeps its own error name.
+  const text = await response.text();
   let body: unknown;
   try {
-    body = await response.json();
+    body = JSON.parse(text);
   } catch {
-    throw new Error("Circle.ms returned an invalid token response.");
+    throw new CirclemsTokenError(
+      "circlems_token_invalid",
+      response.status,
+      "Circle.ms returned an invalid token response.",
+    );
   }
   if (!response.ok || !isTokenSuccessResponse(body)) {
-    throw new Error("Circle.ms rejected the authorization code.");
+    throw new CirclemsTokenError(
+      "circlems_token_rejected",
+      response.status,
+      "Circle.ms rejected the authorization code.",
+    );
   }
   return body;
 }
