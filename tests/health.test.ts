@@ -392,7 +392,7 @@ test("a burst after the memo window starts one probe and gets the last settled r
   assert.equal(bucket.heads.length, 5);
 });
 
-// The limit makes a regression fail here; without it the test waits for ever.
+// The limit makes a regression fail here at once.
 test(
   "a database that hangs gives 503 in time and ends the last good report",
   { timeout: 5_000 },

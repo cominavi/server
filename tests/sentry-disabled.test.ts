@@ -5,7 +5,7 @@ import { createHomepageApp } from "../src/api/app";
 // The suite runs requests through the real app, which has the DSN of the
 // production Sentry project. Nothing of that may leave the machine: test
 // events look like production errors and trip the alerts.
-test("a request through the app sends nothing to Sentry outside a deployed build", async (t) => {
+test("a failing request sends nothing to Sentry in the test suite", async (t) => {
   const outgoing: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
     outgoing.push(input instanceof Request ? input.url : String(input));
@@ -18,12 +18,12 @@ test("a request through the app sends nothing to Sentry outside a deployed build
     passThroughOnException() {},
     props: {},
   } as unknown as ExecutionContext;
-  const app = createHomepageApp(() => {
-    throw new Error("a page that fails");
-  });
+  const app = createHomepageApp(() => new Response("astro"));
 
+  // Without bindings this procedure throws, which is a defect that the app
+  // reports. With Sentry on, an error event and a transaction would leave.
   const response = await app.fetch(
-    new Request("https://cominavi.net/a-page-that-fails"),
+    new Request("https://cominavi.net/api/v2/events/109/updates"),
     {} as Cloudflare.Env,
     context,
   );
