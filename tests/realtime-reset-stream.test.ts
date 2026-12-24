@@ -614,6 +614,24 @@ test("a render that R2 refuses to store is still served", async () => {
   assert.equal(fixture.bucket.renderedKeys().length, 1);
 });
 
+test("a reader that loses the write to another isolate streams the stored render", async () => {
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents(), { prerender: false });
+  const expected = await fetchGeneralFeed(fixture, firstLaunch);
+  const put = fixture.bucket.binding.put;
+  fixture.bucket.binding.put = (async (key: string, ...rest: [Uint8Array]) => {
+    await put(key, ...rest);
+    throw new Error("Reduce your concurrent request rate for the same object.");
+  }) as typeof put;
+  fixture.bucket.reads.length = 0;
+  const served = await fetchFeed(fixture, firstLaunch);
+  assert.equal(isStreamed(served), true);
+  assert.equal(served.text, expected.text);
+  assert.equal(snapshotReads(fixture.bucket.reads), 1);
+  // The first look for the render, and the read of the stored one.
+  assert.equal(renderedWrites(fixture.bucket.reads), 2);
+});
+
 const renderedWrites = (keys: string[]) =>
   keys.filter((key) => key.startsWith("crawler-realtime-rendered/")).length;
 const snapshotReads = (keys: string[]) =>
@@ -641,45 +659,67 @@ test("a render that hangs blocks the other readers only until its slot expires",
   const fixture = createFixture();
   await publishSnapshot(fixture, defaultEvents(), { prerender: false });
   const expected = await fetchGeneralFeed(fixture, firstLaunch);
+  fixture.bucket.reads.length = 0;
+  // Each read of the snapshot waits until the test resumes it.
+  const resumes: Array<() => void> = [];
   let entered = () => {};
-  let resume = () => {};
-  const rendering = new Promise<void>((resolve) => (entered = resolve));
+  const nextRender = () => new Promise<void>((resolve) => (entered = resolve));
   fixture.bucket.beforeGet = (key) => {
     if (!key.startsWith("crawler-realtime/")) return;
-    fixture.bucket.beforeGet = undefined;
     entered();
-    return new Promise<void>((resolve) => (resume = resolve));
+    return new Promise<void>((resolve) => resumes.push(resolve));
   };
   // A failed assertion must not leave work that later tests wait for.
-  context.after(() => resume());
+  context.after(() => {
+    fixture.bucket.beforeGet = undefined;
+    for (const resume of resumes) resume();
+  });
+  const rendering = nextRender();
   const hanging = openFeed(fixture, firstLaunch);
   await rendering;
   // Only the clock moves; the polling timers stay real.
   const now = Date.now();
   let offset = 0;
   context.mock.method(Date, "now", () => now + offset);
-  let settled = false;
+  let settled = 0;
+  let polls = 0;
   const setTimer = globalThis.setTimeout;
-  const polling = new Promise<void>((resolve) => {
-    context.mock.method(globalThis, "setTimeout", ((
-      callback: () => void,
-      delay?: number,
-    ) => {
-      if (delay === 100) resolve();
-      return setTimer(callback, delay);
-    }) as typeof setTimeout);
+  context.mock.method(globalThis, "setTimeout", ((
+    callback: () => void,
+    delay?: number,
+  ) => {
+    if (delay === 100) polls += 1;
+    return setTimer(callback, delay);
+  }) as typeof setTimeout);
+  const pollsReach = async (count: number) => {
+    // Bounded, because a waiter that gives up stops polling.
+    for (let tries = 0; polls < count && tries < 400; tries += 1) {
+      await new Promise((resolve) => setTimer(resolve, 5));
+    }
+    assert.ok(polls >= count, "the readers still wait");
+  };
+  const waiting = Array.from({ length: 4 }, async () => {
+    const response = await openFeed(fixture, firstLaunch);
+    settled += 1;
+    return response.text();
   });
-  const waiting = openFeed(fixture, firstLaunch).then((response) => {
-    settled = true;
-    return response;
-  });
-  await polling;
-  assert.equal(settled, false);
+  await pollsReach(4);
+  assert.equal(settled, 0);
+  // One waiter takes the slot. The others wait longer than one slot for it.
+  const takenOver = nextRender();
   offset = 8_001;
-  assert.equal(await (await waiting).text(), expected.text);
+  await takenOver;
+  await pollsReach(polls + 6);
+  assert.equal(settled, 0);
+  assert.equal(snapshotReads(fixture.bucket.reads), 2);
+  resumes[1]!();
+  for (const text of await Promise.all(waiting)) {
+    assert.equal(text, expected.text);
+  }
   // The first request can still finish after it lost the slot.
-  resume();
+  resumes[0]!();
   assert.equal(await (await hanging).text(), expected.text);
+  assert.equal(snapshotReads(fixture.bucket.reads), 2);
 });
 
 test("a failure of the streamed path is logged once, without bound values", async (context) => {

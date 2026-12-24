@@ -1,3 +1,5 @@
+import * as Sentry from "@sentry/cloudflare";
+
 import {
   activeCrawlerSnapshotStillCurrent,
   loadActiveSnapshotVersionRow,
@@ -122,7 +124,7 @@ async function ensureRenderedSnapshot(
   bucket: R2Bucket,
   row: SnapshotVersionRow,
   identity: RenderedSnapshotIdentity,
-): Promise<StoredRenderedSnapshot | null> {
+): Promise<RenderedSnapshot | null> {
   const giveUpAt = Date.now() + renderWaitMilliseconds;
   for (;;) {
     while (renderSlotIsTaken()) {
@@ -155,11 +157,16 @@ async function ensureRenderedSnapshot(
         event: "realtime_reset_store_failed",
         ...describeError(error),
       });
-      const { bytes, ...metadata } = rendered;
-      return {
-        ...metadata,
-        body: new Response(bytes as Uint8Array<ArrayBuffer>).body!,
-      };
+      // Another isolate usually won the write; then its object is the source.
+      const stored = await hasRenderedSnapshot(
+        bucket,
+        identity,
+        row.updateCount,
+      ).catch(() => false);
+      if (stored) return null;
+      // Nothing else shows that each cache miss renders the snapshot again.
+      if (shouldReportRealtimeResetFailure()) Sentry.captureException(error);
+      return rendered;
     }
   } finally {
     if (renderSlotOwner === owner) renderSlotOwner = null;
@@ -203,7 +210,8 @@ export async function serveRealtimeReset(
       revision: row.revision,
       publicationCursor: row.publicationCursor,
     };
-    let stored = await openRenderedSnapshot(bucket, identity, row.updateCount);
+    let stored: StoredRenderedSnapshot | RenderedSnapshot | null =
+      await openRenderedSnapshot(bucket, identity, row.updateCount);
     if (!stored) {
       // One request parses the snapshot at most once on this path.
       if (rebuilt) return null;
@@ -322,7 +330,9 @@ export async function serveRealtimeReset(
             (beforeJSON && snapshot.updateCount > 0 ? "," : ""),
         ),
       ];
-      if (snapshot.updateCount > 0) parts.push(snapshot.body);
+      if (snapshot.updateCount > 0) {
+        parts.push("bytes" in snapshot ? snapshot.bytes : snapshot.body);
+      }
       parts.push(
         encoder.encode(
           (afterJSON && (beforeJSON || snapshot.updateCount > 0) ? "," : "") +
@@ -346,7 +356,7 @@ export async function serveRealtimeReset(
       return new Response(body, { status: 200, headers });
     } finally {
       // R2 keeps an unread body open until the request ends.
-      if (!bodyStreamed) {
+      if (!bodyStreamed && "body" in snapshot) {
         await snapshot.body.cancel().catch(() => undefined);
       }
     }
