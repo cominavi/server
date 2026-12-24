@@ -72,6 +72,8 @@ const borrowedHandle = Object.fromEntries(
 const planID = "11111111-1111-4111-8111-111111111111";
 const ownerPublicID = "00000000000000000000000000000001";
 const editorPublicID = "00000000000000000000000000000002";
+const friendPublicID = "00000000000000000000000000000003";
+const strangerPublicID = "00000000000000000000000000000004";
 
 test("an open socket cannot carry an edit made while removed across a reinstatement", async () => {
   const plan = await planFixture();
@@ -738,7 +740,8 @@ async function contestedPlan(name: string, combined: boolean) {
   await syncBoth();
   const values = (device: Device) => {
     const [target, key] = register(device.document, needID);
-    return Object.values(Automerge.getConflicts(target, key) ?? { value });
+    const shown = (target as Record<string, unknown>)[key];
+    return Object.values(Automerge.getConflicts(target, key) ?? { shown });
   };
   assert.deepEqual(values(first), combined ? [value] : [value, value]);
 
@@ -822,6 +825,200 @@ test("a removed member cannot write the shown value again", async () => {
   const error = await plan.syncUntilQuiet(first, sessions[0]);
   assert.equal(error?.code, "membership_revoked");
   assert.equal(plan.serverHasOperation(operationID), false);
+});
+
+const personWcID = 9801;
+const buyer = (needID: string, buyerUserID: string, quantity: number) => ({
+  type: "shared_plan.need.buyer_allocation.v1" as const,
+  payload: { v: 1, wcID: personWcID, needID, buyerUserID, quantity },
+});
+const need = (needID: string, requesterUserID: string, extra = {}) => ({
+  type: "shared_plan.need.create.v1" as const,
+  payload: {
+    v: 1,
+    wcID: personWcID,
+    needID,
+    requesterUserID,
+    wantedQuantity: 2,
+    ...extra,
+  },
+});
+
+/** A plan in which the friend has an item and a claim, and then leaves. */
+async function planWithFriend() {
+  const fixture = await twoDevices();
+  const { plan, syncBoth } = fixture;
+  const [first, second] = fixture.devices;
+  plan.addPeople();
+  const [needID, friendNeedID] = [crypto.randomUUID(), crypto.randomUUID()];
+  first.edit(personWcID);
+  first.apply(need(needID, editorPublicID));
+  first.apply(need(friendNeedID, friendPublicID));
+  first.apply(buyer(needID, friendPublicID, 1));
+  await syncBoth();
+  return { ...fixture, first, second, needID, friendNeedID };
+}
+
+test("an edit that names a person who left is accepted, with one read", async () => {
+  const { plan, sessions, syncBoth, first, second, needID, friendNeedID } =
+    await planWithFriend();
+  await plan.removeFriend();
+  // Edits that name nobody, or a member, need no read.
+  first.edit(9802);
+  first.apply(buyer(needID, editorPublicID, 1));
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  assert.equal(plan.pastMemberReads(), 0);
+
+  // One offline batch: a new claim, no claim, and an item that is kept.
+  const operationIDs = [
+    first.apply(buyer(needID, friendPublicID, 2)),
+    first.apply(buyer(needID, friendPublicID, 0)),
+    first.apply({
+      type: "shared_plan.need.delete.v1",
+      payload: { v: 1, wcID: personWcID, needID: friendNeedID },
+    }),
+    first.apply(need(friendNeedID, friendPublicID)),
+    first.edit(9803),
+  ];
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  for (const operationID of operationIDs)
+    assert.equal(plan.serverHasOperation(operationID), true);
+  assert.equal(plan.pastMemberReads(), 1);
+  // The plan stays editable for both.
+  await syncBoth();
+  second.edit(9804);
+  await syncBoth();
+});
+
+test("an answer about the claim of a person who left is accepted", async () => {
+  const { plan, syncBoth, sessions, first, second, needID } =
+    await planWithFriend();
+  first.apply(buyer(needID, friendPublicID, 2));
+  second.apply(buyer(needID, friendPublicID, 3));
+  await syncBoth();
+  const claims = (device: Device) =>
+    device.document.circles[personWcID]!.needs[needID]!.buyerAllocations;
+  const values = () =>
+    Object.values(Automerge.getConflicts(claims(first), friendPublicID) ?? {});
+  assert.equal(values().length, 2);
+  await plan.removeFriend();
+  // The value that is shown, so this is also an equal write.
+  const shown = Number(claims(first)[friendPublicID]);
+  const operationID = first.apply(buyer(needID, friendPublicID, shown));
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  assert.equal(plan.serverHasOperation(operationID), true);
+  await syncBoth();
+  for (const device of [first, second]) {
+    assert.equal(Number(claims(device)[friendPublicID]), shown);
+    assert.equal(
+      Automerge.getConflicts(claims(device), friendPublicID),
+      undefined,
+    );
+  }
+});
+
+test("a person who was never in this plan cannot be named", async () => {
+  for (const personID of [strangerPublicID, "f".repeat(32)]) {
+    for (const write of [
+      (needID: string) => buyer(needID, personID, 1),
+      () => need(crypto.randomUUID(), personID),
+    ]) {
+      const { plan, sessions, first, needID } = await planWithFriend();
+      const operationID = first.apply(write(needID));
+      const error = await plan.syncUntilQuiet(first, sessions[0]);
+      assert.equal(error?.code, "invalid_plan_operation");
+      assert.equal(plan.serverHasOperation(operationID), false);
+    }
+  }
+});
+
+test("a person whose account was deleted cannot be named", async () => {
+  const { plan, sessions, first, needID } = await planWithFriend();
+  await plan.removeFriend();
+  plan.deleteFriendAccount();
+  const operationID = first.apply(buyer(needID, friendPublicID, 2));
+  const error = await plan.syncUntilQuiet(first, sessions[0]);
+  assert.equal(error?.code, "invalid_plan_operation");
+  assert.equal(plan.serverHasOperation(operationID), false);
+});
+
+test("only the person who wants an item can name it, also after that person left", async () => {
+  const { plan, sessions, first } = await planWithFriend();
+  await plan.removeFriend();
+  const operationID = first.apply(
+    need(crypto.randomUUID(), friendPublicID, {
+      itemName: "Book",
+      unitPrice: 5,
+    }),
+  );
+  const error = await plan.syncUntilQuiet(first, sessions[0]);
+  assert.equal(error?.code, "invalid_plan_operation");
+  assert.equal(plan.serverHasOperation(operationID), false);
+  assert.equal(plan.pastMemberReads(), 0);
+});
+
+test("a person who left cannot write, and an old replica stays refused after reinstatement", async () => {
+  const { plan, sessions, first, second, needID } = await planWithFriend();
+  await plan.revokeEditor({ fence: false });
+  // The own claim of the person who left.
+  const removed = first.apply(buyer(needID, editorPublicID, 1));
+  const error = await plan.syncUntilQuiet(first, sessions[0]);
+  assert.equal(error?.code, "membership_revoked");
+  await plan.disconnect(sessions[1]);
+  const offline = second.apply(buyer(needID, editorPublicID, 1));
+  await plan.reinstateEditor();
+  const refused = await plan.syncUntilQuiet(second, await plan.connect(second));
+  assert.equal(refused?.code, "unregistered_plan_actor");
+  for (const operationID of [removed, offline])
+    assert.equal(plan.serverHasOperation(operationID), false);
+});
+
+test("a person who left gets no notification about an edit that names them", async () => {
+  const { plan, sessions, first, needID } = await planWithFriend();
+  assert.deepEqual(plan.notificationRecipients(), [1, 2, 3]);
+  await plan.removeFriend();
+  plan.clearNotifications();
+  first.apply(buyer(needID, friendPublicID, 2));
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  assert.deepEqual(plan.notificationRecipients(), [1, 2]);
+});
+
+test("the named person can leave while the frame is checked", async () => {
+  const { plan, sessions, first, needID } = await planWithFriend();
+  const operationID = first.apply(buyer(needID, friendPublicID, 2));
+  plan.beforeNextConfirmation(() => plan.removeFriend());
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  assert.equal(plan.serverHasOperation(operationID), true);
+  assert.equal(plan.pastMemberReads(), 1);
+});
+
+test("a writer who is removed while the frame is checked writes nothing", async () => {
+  const { plan, sessions, first, needID } = await planWithFriend();
+  await plan.removeFriend();
+  const operationID = first.apply(buyer(needID, friendPublicID, 2));
+  plan.beforeNextConfirmation(() => plan.revokeEditor({ fence: false }));
+  const error = await plan.syncUntilQuiet(first, sessions[0]);
+  assert.equal(error?.code, "unregistered_plan_actor");
+  assert.equal(plan.serverHasOperation(operationID), false);
+});
+
+test("a failed read of the people who left lets the client retry", async () => {
+  const { plan, sessions, first, needID } = await planWithFriend();
+  await plan.removeFriend();
+  const before = plan.storedBytes();
+  const operationID = first.apply(buyer(needID, friendPublicID, 2));
+  plan.onNextPastMemberRead(() => {
+    throw new Error("D1_ERROR");
+  });
+  const error = await plan.syncUntilQuiet(first, sessions[0]);
+  assert.equal(error?.code, "sync_temporarily_unavailable");
+  assert.equal(error?.retryable, true);
+  assert.deepEqual(plan.storedBytes(), before);
+  assert.equal(
+    await plan.syncUntilQuiet(first, await plan.connect(first)),
+    null,
+  );
+  assert.equal(plan.serverHasOperation(operationID), true);
 });
 
 // An isolate has 128 MB, and a WebAssembly handle keeps its memory until the
@@ -1179,6 +1376,20 @@ async function planFixture(
   let failTransaction = false;
   let revisions = 0;
   let alarm: number | null = null;
+  let beforeConfirmation: (() => Promise<void>) | undefined;
+  // The read of the people who left, in loadPlanPastMemberPublicIDs.
+  let pastMemberReads = 0;
+  let onPastMemberRead: (() => void) | undefined;
+  const prepare = d1.binding.prepare.bind(d1.binding);
+  d1.binding.prepare = (query) => {
+    if (/^select .* from "shared_plan_members"/.test(query)) {
+      pastMemberReads += 1;
+      const hook = onPastMemberRead;
+      onPastMemberRead = undefined;
+      hook?.();
+    }
+    return prepare(query);
+  };
   const ctx = {
     storage: {
       sql: {
@@ -1215,6 +1426,9 @@ async function planFixture(
         }
       },
       getAlarm: async () => {
+        const hook = beforeConfirmation;
+        beforeConfirmation = undefined;
+        await hook?.();
         if (revisions > 0) {
           d1.native.exec("UPDATE shared_plans SET revision = revision + 1");
           revisions--;
@@ -1303,13 +1517,13 @@ async function planFixture(
     "X-ComiNavi-Comiket-No": "108",
     ...extra,
   });
-  const membership = async (revoked: boolean) => {
+  const membership = async (revoked: boolean, publicID = editorPublicID) => {
     requestNumber += 1;
     await setPlanMemberRevoked(
       d1.binding,
       { subject: ownerPublicID, userID: 1, authVersion: 1 },
       planID,
-      editorPublicID,
+      publicID,
       { requestID: `fence-request-${requestNumber}`, baseRevision: revision },
       revoked,
       1_000_000 + requestNumber * 1_000,
@@ -1422,6 +1636,50 @@ async function planFixture(
     },
 
     drain,
+
+    /** The friend is a member; the stranger is a member of another plan only. */
+    addPeople(): void {
+      d1.native.exec(`
+        INSERT INTO users (id, public_id, display_name) VALUES
+          (3, '${friendPublicID}', 'Friend'), (4, '${strangerPublicID}', 'Stranger');
+        INSERT INTO shared_plans (
+          id, comiket_no, name, owner_user_id, revision, created_at, updated_at
+        ) VALUES ('22222222-2222-4222-8222-222222222222', 108, 'Other', 4, 1, 1000, 1000);
+        INSERT INTO shared_plan_members (
+          plan_id, user_id, role, joined_at, revoked_at, updated_at
+        ) VALUES ('${planID}', 3, 'editor', 1000, NULL, 1000),
+                 ('22222222-2222-4222-8222-222222222222', 4, 'owner', 1000, 1000, 1000);
+      `);
+    },
+    removeFriend: () => membership(true, friendPublicID),
+    deleteFriendAccount(): void {
+      d1.native.exec(`
+        DELETE FROM shared_plan_members WHERE user_id = 3;
+        DELETE FROM users WHERE id = 3;
+      `);
+    },
+    pastMemberReads: () => pastMemberReads,
+    onNextPastMemberRead(hook: () => void): void {
+      onPastMemberRead = hook;
+    },
+    beforeNextConfirmation(hook: () => Promise<void>): void {
+      beforeConfirmation = hook;
+    },
+    clearNotifications(): void {
+      storage.exec("DELETE FROM local_notification_audiences_v2");
+    },
+    notificationRecipients(): number[] {
+      const rows = storage
+        .prepare(
+          "SELECT recipients_json AS json FROM local_notification_audiences_v2",
+        )
+        .all();
+      const recipients = rows.flatMap(
+        ({ json }) => JSON.parse(String(json)) as Array<{ userID: number }>,
+      );
+      return [...new Set(recipients.map(({ userID }) => userID))].sort();
+    },
+
     inject(fault: "storage" | "churn") {
       if (fault === "storage") failTransaction = true;
       else revisions = 3;

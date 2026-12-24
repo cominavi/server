@@ -14,6 +14,7 @@ import {
 } from "./sync-protocol";
 import {
   hasPlanSyncAuthority,
+  loadPlanPastMemberPublicIDs,
   loadPlanSyncAuthoritySnapshot,
   loadPlanSyncMembershipEpoch,
   type PlanSyncAuthoritySnapshot,
@@ -842,6 +843,20 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
     actorBinding: PlanActorAuthority;
     outbox: PreparedNotificationOutbox;
   }> {
+    let pastMembers: ReadonlySet<string> | undefined;
+    const loadPastMemberPublicIDs = async () => {
+      if (!pastMembers) {
+        // A failed read says nothing about the edit: in this stage the client
+        // gets an error that it can retry.
+        metrics.stage = "authority";
+        pastMembers = await loadPlanPastMemberPublicIDs(
+          this.env.COMINAVI_DB,
+          attachment.planID,
+        );
+        metrics.stage = "validation";
+      }
+      return pastMembers;
+    };
     for (let attempt = 0; attempt < 3; attempt += 1) {
       metrics.stage = "authority";
       metrics.attempt = attempt + 1;
@@ -867,6 +882,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         activeMemberPublicIDs: new Set(
           snapshot.members.map((member) => member.userPublicID),
         ),
+        loadPastMemberPublicIDs,
         membershipEpoch: snapshot.membershipEpoch,
         suppressRegisterConflicts:
           this.env.COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED !== "true",
