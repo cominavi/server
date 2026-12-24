@@ -621,6 +621,165 @@ for (const kind of ["parent resolutions", "circles after a removal"] as const)
 
 // The clients cannot show a plan in which two copies of one circle have the
 // same root, so one blocked device is the smaller damage.
+// cominavi/server#72. A resolution writes a new circle or need, so an edit
+// that its device had not received goes to an object that nothing shows.
+const lateWcID = 9780;
+const lateEdits: Record<
+  string,
+  {
+    edit(needID: string): Pick<PlanOperation, "type" | "payload">;
+    shown(document: PlanDocument, needID: string): unknown;
+    expected: unknown;
+  }
+> = {
+  "a purchase mark": {
+    edit: (needID) => ({
+      type: "shared_plan.need.fulfilled_quantity.v1",
+      payload: { v: 1, wcID: lateWcID, needID, fulfilledQuantity: 2 },
+    }),
+    shown: (document, needID) =>
+      document.circles[lateWcID]!.needs[needID]!.fulfilledQuantity,
+    expected: 2,
+  },
+  "a wanted quantity": {
+    edit: (needID) => ({
+      type: "shared_plan.need.wanted_quantity.v1",
+      payload: { v: 1, wcID: lateWcID, needID, wantedQuantity: 5 },
+    }),
+    shown: (document, needID) =>
+      document.circles[lateWcID]!.needs[needID]!.wantedQuantity,
+    expected: 5,
+  },
+  "a buyer": {
+    edit: (needID) => ({
+      type: "shared_plan.need.buyer_allocation.v1",
+      payload: {
+        v: 1,
+        wcID: lateWcID,
+        needID,
+        buyerUserID: ownerPublicID,
+        quantity: 1,
+      },
+    }),
+    shown: (document, needID) =>
+      document.circles[lateWcID]!.needs[needID]!.buyerAllocations[
+        ownerPublicID
+      ],
+    expected: 1,
+  },
+  "a deleted purchase": {
+    edit: (needID) => ({
+      type: "shared_plan.need.delete.v1",
+      payload: { v: 1, wcID: lateWcID, needID },
+    }),
+    shown: (document, needID) =>
+      document.circles[lateWcID]!.needs[needID]!.presence.state,
+    expected: "removed",
+  },
+  "a new purchase": {
+    edit: () => ({
+      type: "shared_plan.need.create.v1",
+      payload: {
+        v: 1,
+        wcID: lateWcID,
+        needID: "22222222-2222-4222-8222-222222222222",
+        requesterUserID: editorPublicID,
+        wantedQuantity: 3,
+        itemName: "Late",
+        unitPrice: 500,
+      },
+    }),
+    shown: (document) =>
+      document.circles[lateWcID]!.needs["22222222-2222-4222-8222-222222222222"]
+        ?.wantedQuantity,
+    expected: 3,
+  },
+  "a memo": {
+    edit: () => ({
+      type: "shared_plan.circle.memo.splice.v1",
+      payload: {
+        v: 1,
+        wcID: lateWcID,
+        index: 0,
+        deleteCount: 0,
+        text: "Late",
+      },
+    }),
+    shown: (document) => document.circles[lateWcID]!.memo,
+    expected: "Late",
+  },
+  "a sold-out mark": {
+    edit: () => ({
+      type: "shared_plan.circle.communication.set.v1",
+      payload: { v: 1, wcID: lateWcID, key: "so1.a", value: true },
+    }),
+    shown: (document) =>
+      document.circles[lateWcID]!.communicationState["so1.a"],
+    expected: true,
+  },
+};
+
+/**
+ * Two members added one circle. The first keeps its own copy; the second put a
+ * purchase in the other copy. Nobody has combined them yet.
+ */
+async function circleAddedTwice() {
+  const fixture = await twoDevices({ carryEdits: "true" });
+  const [first, second] = fixture.devices;
+  const root = first.edit(lateWcID);
+  second.edit(lateWcID);
+  const needID = crypto.randomUUID();
+  second.apply({
+    type: "shared_plan.need.create.v1",
+    payload: {
+      v: 1,
+      wcID: lateWcID,
+      needID,
+      requesterUserID: editorPublicID,
+      wantedQuantity: 2,
+    },
+  });
+  return { ...fixture, first, second, root, needID };
+}
+
+for (const [name, late] of Object.entries(lateEdits))
+  for (const editFirst of [false, true])
+    test(`a late edit of a replaced copy stays visible: ${name}, ${editFirst ? "edit" : "resolution"} stored first`, async () => {
+      const { plan, sessions, syncBoth, first, second, root, needID } =
+        await circleAddedTwice();
+      // The first device receives the copy of the second. The second has not
+      // received the copy of the first when it edits.
+      assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+      const known = second.document;
+      assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+      assert.equal(second.document, known);
+      const resolution = first.apply(combine(lateWcID, root));
+      const edit = second.apply(late.edit(needID));
+      const order = editFirst ? [1, 0] : [0, 1];
+      for (const index of order)
+        assert.equal(
+          await plan.syncUntilQuiet(
+            [first, second][index]!,
+            sessions[index as 0 | 1],
+          ),
+          null,
+        );
+      await syncBoth();
+      for (const operationID of [resolution, edit])
+        assert.equal(plan.serverHasOperation(operationID), true);
+      for (const device of [first, second]) {
+        assert.equal(
+          Automerge.getConflicts(device.document.circles, String(lateWcID)),
+          undefined,
+        );
+        assert.equal(late.shown(device.document, needID), late.expected);
+      }
+      // The plan stays editable for both.
+      first.edit(9790);
+      second.edit(9791);
+      await syncBoth();
+    });
+
 test("a second resolution that keeps the same root is refused", async () => {
   const { plan, devices, sessions, syncBoth } = await twoDevices();
   const root = devices[0].edit(9706);
@@ -969,6 +1128,7 @@ async function planFixture(
     /** The saved document that the object finds in its storage. */
     stored?: Uint8Array;
     registerConflicts?: string;
+    carryEdits?: string;
   } = {},
 ) {
   const d1 = new SQLiteD1Database(d1Schema);
@@ -1050,6 +1210,7 @@ async function planFixture(
       options.requireGeneration ?? false,
     ),
     COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED: options.registerConflicts,
+    COMINAVI_SHARED_PLAN_CARRY_EDITS_ENABLED: options.carryEdits,
     COMINAVI_PUSH_QUEUE: {
       send: async () => {
         queued += 1;
