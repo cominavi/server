@@ -12,6 +12,12 @@ import {
   setPlanMemberRevoked,
   transferPlanOwnership,
 } from "../../lib/server/shared-plans";
+import {
+  allowedByRateLimiter,
+  clientRateLimitKey,
+  userRateLimitKey,
+  type RateLimiterBinding,
+} from "../../lib/server/rate-limit";
 import { ServiceError } from "../../lib/server/service-error";
 import { authenticatedProcedure, publicProcedure } from "../core";
 import {
@@ -90,7 +96,11 @@ export const previewSharedPlanInvitation = publicProcedure
   .input(z.object({ params: z.object({ token: invitationTokenSchema }) }))
   .output(invitationPreviewSchema)
   .handler(async ({ context, input }) => {
-    await enforceInvitationRateLimit(context.request, context.env);
+    await enforceInvitationRateLimit(
+      context.env.COMINAVI_INVITE_RATE_LIMITER,
+      clientRateLimitKey(context.request),
+      "invitation_preview",
+    );
     return previewInvitation(
       context.env.COMINAVI_DB,
       input.params.token,
@@ -117,7 +127,14 @@ export const acceptSharedPlanInvitation = authenticatedProcedure
   )
   .output(planMutationResultSchema)
   .handler(async ({ context, input }) => {
-    await enforceInvitationRateLimit(context.request, context.env);
+    // The caller is signed in, so the limit is per user and has its own
+    // binding. An address limit here would let one shared IPv4 address
+    // (carrier NAT, a hotspot) lock a whole group out of joining.
+    await enforceInvitationRateLimit(
+      context.env.COMINAVI_ACCOUNT_RATE_LIMITER,
+      userRateLimitKey(context.identity.userID),
+      "invitation_accept",
+    );
     return planMutationResultSchema.parse(
       await acceptInvitation(
         context.env.COMINAVI_DB,
@@ -347,11 +364,11 @@ export const plansRouter = {
 };
 
 async function enforceInvitationRateLimit(
-  request: Request,
-  env: Cloudflare.Env,
+  limiter: RateLimiterBinding,
+  key: string,
+  scope: string,
 ): Promise<void> {
-  const key = request.headers.get("CF-Connecting-IP") ?? "local";
-  if (!(await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
+  if (!(await allowedByRateLimiter(limiter, key, scope))) {
     throw new ServiceError(
       "rate_limited",
       429,

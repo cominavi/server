@@ -4,6 +4,11 @@ import {
   validateGoogleNonce,
 } from "./google-entry-grants";
 import {
+  allowedByRateLimiter,
+  clientRateLimitKey,
+  type RateLimiterBinding,
+} from "./rate-limit";
+import {
   findRedeemableInvite,
   type AllowlistProvider,
 } from "./sign-in-allowlist";
@@ -28,9 +33,7 @@ const providers = {
 
 export interface EntryPageBindings {
   COMINAVI_DB: D1Database;
-  COMINAVI_INVITE_RATE_LIMITER: {
-    limit(options: { key: string }): Promise<{ success: boolean }>;
-  };
+  COMINAVI_INVITE_RATE_LIMITER: RateLimiterBinding;
 }
 
 export async function handleEntryPageGET(
@@ -90,8 +93,11 @@ async function allowedByRateLimit(
   request: Request,
   env: EntryPageBindings,
 ): Promise<boolean> {
-  const key = request.headers.get("CF-Connecting-IP") ?? "local";
-  return (await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success;
+  return allowedByRateLimiter(
+    env.COMINAVI_INVITE_RATE_LIMITER,
+    clientRateLimitKey(request),
+    "sign_in_entry_page",
+  );
 }
 
 const securityHeaders = {

@@ -115,6 +115,18 @@
     {
       "name": "COMINAVI_INVITE_RATE_LIMITER",
       "namespace_id": "1001",
+      // Per key, per Cloudflare location. Anonymous entry points use the
+      // client address as the key, and many people share one IPv4 address
+      // (carrier NAT, a hotspot): one new member spends up to 6 units, so 300
+      // admits a full plan of 50 joining within one minute. The period must
+      // be 10 or 60.
+      "simple": { "limit": 300, "period": 60 },
+    },
+    {
+      // Signed-in entry points (invitation accept). The key is the user, so
+      // the limit fits one person and is independent of the address limit.
+      "name": "COMINAVI_ACCOUNT_RATE_LIMITER",
+      "namespace_id": "1002",
       "simple": { "limit": 30, "period": 60 },
     },
   ],
