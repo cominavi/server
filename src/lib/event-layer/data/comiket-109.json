@@ -3,8 +3,8 @@
   "schema": "cominavi.event-layer",
   "schemaVersion": 1,
   "comiketNo": 109,
-  "publishedAt": "2026-12-18T14:58:00+09:00",
-  "informationAsOf": "2026-12-04",
+  "publishedAt": "2026-12-24T06:05:00+09:00",
+  "informationAsOf": "2026-12-23",
   "days": [
     {
       "day": 1,
@@ -36,7 +36,7 @@
         "page": 18,
         "note": "アーリー入場 受付時間 8:00〜 入場時間（予定）10:30〜 受付場所 東地区入場：東駐車場"
       },
-      "checkedOn": "2026-12-06"
+      "checkedOn": "2026-12-24"
     },
     {
       "id": "early-ws",
@@ -54,7 +54,7 @@
         "page": 18,
         "note": "アーリー入場 入場時間（予定）10:30〜 西南地区入場：エントランスプラザ２階（タリーズ横）"
       },
-      "checkedOn": "2026-12-06"
+      "checkedOn": "2026-12-24"
     },
     {
       "id": "cos-early",
@@ -72,7 +72,7 @@
         "page": 18,
         "note": "更衣室先行入場 受付時間 8:00〜／9:30〜 入場時間（予定）ビッグサイトへは11:00〜 受付場所 TFTホール"
       },
-      "checkedOn": "2026-12-06"
+      "checkedOn": "2026-12-24"
     },
     {
       "id": "am",
@@ -90,7 +90,7 @@
         "page": 18,
         "note": "午前入場 入場時間（予定）11:00〜 待機場所 東駐車場／プロムナード公園"
       },
-      "checkedOn": "2026-12-06"
+      "checkedOn": "2026-12-24"
     },
     {
       "id": "pm",
@@ -108,21 +108,17 @@
         "page": 18,
         "note": "午後入場 入場時間（予定）12:30頃 待機場所 プロムナード公園; 西地区側からの入場のみ"
       },
-      "checkedOn": "2026-12-06"
+      "checkedOn": "2026-12-24"
     }
   ],
   "pending": [
     {
-      "what": "Late notices before the event (C108 had 当日の注意点 12 days before and a change summary 4 days before): changes to entrances, waiting lines and routes",
-      "expectedBy": "2026-12-25"
+      "what": "Late notices before the event: changes to entrances, waiting lines and routes. None by 2026-12-23: the security notice of that day (baggage checks of general attendees where needed) names no entrance, waiting line or route. C108 posted a change summary 4 days before day 1",
+      "expectedBy": "2026-12-28"
     },
     {
-      "what": "Revisions of the C109 International Information Map (entrances, waiting lines, routes)",
-      "expectedBy": "2026-12-27"
-    },
-    {
-      "what": "Corporate booth list on the Web Catalog (出展企業一覧, 12月上旬)",
-      "expectedBy": "2026-12-10"
+      "what": "Revisions of the C109 International Information Map (entrances, waiting lines, routes): the PDF of 2026-11-29 was unchanged on 2026-12-24; C106 and C108 revised theirs 1 or 2 days before day 1",
+      "expectedBy": "2026-12-28"
     },
     {
       "what": "Routes from the halls to the stations at closing: not published before the event in past editions"
@@ -144,7 +140,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -162,7 +158,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -180,7 +176,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -198,7 +194,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -216,7 +212,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -234,7 +230,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -252,7 +248,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -270,7 +266,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "サークル：東１〜３・７ホール・西１〜２ホール・南１〜２ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -288,7 +284,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "企業ブース：西３〜４ホール・南３〜４ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -306,7 +302,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "企業ブース：西３〜４ホール・南３〜４ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -324,7 +320,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "企業ブース：西３〜４ホール・南３〜４ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -342,7 +338,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "企業ブース：西３〜４ホール・南３〜４ホール"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -360,7 +356,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "コスプレエリア：東８ホール内外・屋上展示場・庭園他"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -378,7 +374,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "東京ビッグサイトの大規模改修工事のため、C109は東4〜6ホールが使用できません。"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -396,7 +392,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "東京ビッグサイトの大規模改修工事のため、C109は東4〜6ホールが使用できません。"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -414,7 +410,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109Info.html",
           "note": "東京ビッグサイトの大規模改修工事のため、C109は東4〜6ホールが使用できません。"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -428,11 +424,11 @@
         "class": "entrance",
         "levels": [1],
         "name": {
-          "ja": "東地区受付（東入場口）",
-          "en": "East Entry",
-          "ko": "동 지구 입장 접수(동 입장구)",
-          "zh-Hans": "东区入场处（东入口）",
-          "zh-Hant": "東區入場處（東入口）"
+          "ja": "東地区受付（東入場口・再入場不可）",
+          "en": "East Entry (no re-entry here)",
+          "ko": "동 지구 입장 접수(동 입장구, 재입장 불가)",
+          "zh-Hans": "东区入场处（东入口；离场后不可由此再次入场）",
+          "zh-Hant": "東區入場處（東入口；離場後不可由此再次入場）"
         },
         "tickets": ["early-east", "am"],
         "days": [1, 2, 3],
@@ -441,9 +437,9 @@
           "kind": "official",
           "url": "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf",
           "page": 1,
-          "note": "Ticket-check icon 'East Entry 東進場處' at the north end of the East parking; notes p19: 東地区行き（アーリー・午前のみ）※12:00以降は西南地区から入場"
+          "note": "Ticket-check icon 'East Entry 東進場處' at the north end of the East parking; notes p19: 東地区行き（アーリー・午前のみ）※12:00以降は西南地区から入場; re-entry: C109Food.html (2026-12-21) and info-p/ (2026-12-12): 東地区から再入場はできません"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -472,7 +468,7 @@
           "page": 18,
           "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 午後入場では、西地区側からの入場のみ; なお、12:00以降は東地区入場のチケットであっても、西南地区から入場してください。; Tully's position from the Conference Tower map p16"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -501,7 +497,7 @@
           "page": 18,
           "note": "受付場所 西南地区入場：エントランスプラザ２階（タリーズ横）; 午後入場では、西地区側からの入場のみ; なお、12:00以降は東地区入場のチケットであっても、西南地区から入場してください。; Tully's position from the Conference Tower map p16"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -530,7 +526,7 @@
           "url": "https://www.comiket.co.jp/info-p/C109/images/C109CosEntrance.png",
           "note": "TFT更衣室への入場方法: red and blue arrows enter TFT西館 from the side facing the Yurikamome; reception 8:00〜／9:30〜, guided to Big Sight by about 11:00 (notes p18)"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -582,7 +578,7 @@
           "page": 1,
           "note": "Grey area 'East Waiting Line (Early)' in the East parking beside East 8; notes p18: 受付後は東駐車場で開会時間まで待機. Outline: the East parking lot (東棟屋外臨時駐車場, notes p19 '東棟屋外 臨時駐車場（東駐車場）'), from OpenStreetMap relation 3789097, outer way 608585293 (© OpenStreetMap contributors, ODbL). The split between the Early and AM parts is read from the International Map at the line between East 8 and East 7."
         },
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -619,7 +615,7 @@
           "page": 1,
           "note": "Grey area 'East Waiting Line (AM)' in the East parking beside East 7; notes p18: 待機場所 東駐車場; notes p19: East Entry for Early and AM only, after 12:00 enter from West/South. Outline: the East parking lot (東棟屋外臨時駐車場, notes p19 '東棟屋外 臨時駐車場（東駐車場）'), from OpenStreetMap relation 3789097, outer way 608585293 (© OpenStreetMap contributors, ODbL). The split between the Early and AM parts is read from the International Map at the line between East 8 and East 7."
         },
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -669,7 +665,7 @@
           "page": 1,
           "note": "Grey area 'West Waiting Line (AM)' on the East Promenade between Kokusai-Tenjijo Station and Yagura Bridge; notes p18: 午前入場 待機場所 プロムナード公園, 午後入場 待機場所 プロムナード公園"
         },
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -706,7 +702,7 @@
           "page": 1,
           "note": "Grey band of the West Waiting Line (AM) along the Center Promenade (OSM ways 438228295 and 682459909, センタープロムナード), south of Sotetsu Grand Fresa, beside the note 'detour depending on location of end of the Waiting Line'. The band runs to the map frame: the map does not show where it ends."
         },
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -742,7 +738,7 @@
           "page": 1,
           "note": "Grey band of the West Waiting Line (AM) along the Center Promenade (OSM ways 438228295 and 682459909, センタープロムナード), south of Sotetsu Grand Fresa, beside the note 'detour depending on location of end of the Waiting Line'. The band runs to the map frame: the map does not show where it ends."
         },
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -779,7 +775,7 @@
           "page": 1,
           "note": "Grey band of the West Waiting Line (AM) along the Center Promenade (OSM ways 438228295 and 682459909, センタープロムナード), south of Sotetsu Grand Fresa, beside the note 'detour depending on location of end of the Waiting Line'. The band runs to the map frame: the map does not show where it ends."
         },
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -822,7 +818,7 @@
           "page": 1,
           "note": "4F inset: 'West/South Waiting Line (Early)' on the rooftop next to West 3 and 4; notes p18: 西南地区入場は屋上展示場で開会時間まで待機. Outline: the whole Rooftop Exhibition Area as drawn in the base map (walkway.rooftop-exhibition-area); the source states no smaller extent"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -882,7 +878,7 @@
         },
         "from": "10:30",
         "until": "16:30",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -932,7 +928,7 @@
         },
         "from": "10:30",
         "until": "16:30",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -983,7 +979,7 @@
         },
         "from": "12:00",
         "until": "16:30",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1043,7 +1039,7 @@
         },
         "from": "10:30",
         "until": "16:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1093,7 +1089,7 @@
         },
         "from": "10:30",
         "until": "16:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1144,7 +1140,7 @@
         },
         "from": "12:00",
         "until": "16:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1204,7 +1200,7 @@
         },
         "from": "13:00",
         "until": "16:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1247,7 +1243,7 @@
           "url": "https://www.comiket.co.jp/info-a/C109/C109EntryTicket3.html",
           "note": "※2 TFT更衣室利用後、庭園コスプレエリアへ移動いただきます。A枠の場合、庭園コスプレエリアへ移動後、1時間程度の待機時間が発生いたします。その際、庭園コスプレエリア内で撮影などは可能です。※3 庭園コスプレエリアから他ホールへの移動は、開会時間より後(11時見込み)に順次誘導を開始します。 from: TFT更衣室の受付・利用はA枠08:00〜09:30、B枠09:30〜11:00（同ページ）。庭園へは更衣室利用後に移動するため08:00より前は無い。"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1292,7 +1288,7 @@
         },
         "from": "10:30",
         "until": "17:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1337,7 +1333,7 @@
         },
         "from": "10:30",
         "until": "17:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1382,7 +1378,7 @@
         },
         "from": "10:30",
         "until": "17:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1427,7 +1423,7 @@
         },
         "from": "10:30",
         "until": "17:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1472,7 +1468,7 @@
         },
         "from": "08:00",
         "until": "17:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1517,7 +1513,7 @@
         },
         "from": "08:00",
         "until": "17:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1562,7 +1558,7 @@
         },
         "from": "08:00",
         "until": "12:30",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1606,7 +1602,7 @@
           "note": "'QR Ticket Exchange (12:30 -, for following days 13:30 -' with a leader line to the inverted pyramid at the Entrance Plaza (2F on notes p16); the map gives no floor"
         },
         "from": "12:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1650,7 +1646,7 @@
           "note": "当日販売についてはエントランスプラザ２階（大型ビジョン付近）で行いますが、一度列に並んでから、入場の途中で販売場所に案内します; 12:30頃から. Big screen = ビジョン・プラザ on the Big Sight campus plan."
         },
         "from": "12:30",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1688,7 +1684,7 @@
         },
         "from": "07:30",
         "until": "18:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1726,7 +1722,7 @@
         },
         "from": "07:30",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1764,7 +1760,7 @@
         },
         "from": "07:30",
         "until": "18:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1802,7 +1798,7 @@
         },
         "from": "07:30",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1840,7 +1836,7 @@
         },
         "from": "07:30",
         "until": "18:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1878,7 +1874,7 @@
         },
         "from": "07:30",
         "until": "16:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1914,7 +1910,7 @@
           "page": 1,
           "note": "東展示棟2階: 東4〜6ホール上部 閉鎖中 (東4〜6ホール改修工事期間：2026年3月30日〜12月31日予定). The grey block covers everything south of the Galleria 2F walkway, including the rooms along it; the Galleria 2F itself is open. Drawn on the base map's East building between the Galleria 2F's south edge and the E4–E6 south wall."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1950,7 +1946,7 @@
           "page": 13,
           "note": "東展示棟案内図: コンビニ（休止中）ファミリーマート (2F). Drawn on the shop's room on the south side of the Galleria 2F and the walkway in front of it, so that it contains the shop's OpenStreetMap point (node 3850713028), which is about 4 m north of the room."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -1986,7 +1982,7 @@
           "page": 13,
           "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the Galleria 1F on the East 4–6 side are inside the grey 工事中 block and have no toilet marks; the rooms on the East 1–3 side keep theirs. (C107, when East 4–5 were in use, marked toilets and the first-aid room in these rooms.) Drawn on the base map's plan (east transform, page 1): the room row between the Galleria 1F's south edge (y 483.3) and the East 4–6 hall wall (y 493.75), from the East 6 end (x 261.25) to the East 4 first-aid room (x 418)."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2022,7 +2018,7 @@
           "page": 13,
           "note": "東展示棟案内図 (p13): the room by the East 4 stair, where C107's p13 drew the first-aid mark, is inside the grey 工事中 block without a mark; C109's East first-aid room is the East 1 organizer's office (p17). Drawn on the base map's plan (east transform, page 1): the room at x 418–432 between the Galleria 1F's south edge (y 483.3) and the East 4 hall wall (y 493.75)."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2058,7 +2054,7 @@
           "page": 13,
           "note": "東展示棟案内図 (p13; the East 6 end on p12): the rooms along the outer wall of East 4–6 are inside the grey 工事中 block and have no toilet marks. (C107, when East 4–5 were in use, marked toilets on this wall.) Drawn on the base map's plan (east transform, page 1): between the halls' outer wall (y 548.5) and the building's edge (y 555.6), x 261.25–432.2."
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2101,7 +2097,7 @@
         },
         "tickets": ["early-east", "am"],
         "until": "12:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2135,7 +2131,7 @@
         "tickets": ["early-east", "am"],
         "from": "09:00",
         "until": "12:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2168,7 +2164,7 @@
         },
         "tickets": ["early-east", "am"],
         "until": "12:00",
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2207,7 +2203,7 @@
         },
         "tickets": ["early-east", "am"],
         "until": "12:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2243,7 +2239,7 @@
           "note": "Orange line from U11 along the east side of Ariake Frontier Building to the West Waiting Line"
         },
         "tickets": ["am"],
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2292,7 +2288,7 @@
           "note": "Orange loop with arrowheads around Sotetsu Grand Fresa and TOC Ariake, 'detour depending on location of end of the Waiting Line'"
         },
         "tickets": ["am"],
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2330,7 +2326,7 @@
         "tickets": ["am", "pm"],
         "continuesTo": "route.yagura-to-west-south-entry",
         "via": "vertical.yagura-bridge-north-stairs",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2370,7 +2366,7 @@
         },
         "continuesTo": "route.yagura-to-west-south-entry",
         "via": "vertical.yagura-bridge-north-stairs",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2403,7 +2399,7 @@
           "page": 19,
           "note": "西南地区行き: black line over やぐら橋 into the Entrance Plaza to 西南地区受付; the International Map p1 draws the same line to West/South Entry"
         },
-        "checkedOn": "2026-12-06"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2451,7 +2447,7 @@
         "tickets": ["cos-early"],
         "from": "08:00",
         "until": "11:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     },
     {
@@ -2486,7 +2482,7 @@
         "tickets": ["cos-early"],
         "from": "08:00",
         "until": "11:00",
-        "checkedOn": "2026-12-18"
+        "checkedOn": "2026-12-24"
       }
     }
   ]
