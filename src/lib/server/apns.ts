@@ -70,7 +70,8 @@ interface SharedPlanDeliveryRow {
 }
 
 type APNsEnvironment = "sandbox" | "production";
-type PushKind = "circle-update" | "shared-plan";
+/** The `kind` of every push log line, also of `push_delivery_failed`. */
+type PushKind = "circle_update" | "shared_plan";
 
 let cachedProviderToken:
   { key: string; token: string; issuedAt: number } | undefined;
@@ -204,7 +205,7 @@ export async function processPushQueueMessage(
       bindings,
       fetcher,
       now,
-      { kind: "circle-update", deliveryID, deliveries: 1 },
+      { kind: "circle_update", deliveryID, deliveries: 1 },
     );
     if (outcome.action === "delivered") {
       await db
@@ -256,7 +257,7 @@ export async function processPushQueueMessage(
     await finishDelivery(bindings.COMINAVI_DB, deliveryID, "dead", now, reason);
     message.ack();
   } catch (error) {
-    logPushAttemptError("circle-update", deliveryID, error);
+    logPushAttemptError("circle_update", deliveryID, error);
     await retryDelivery(
       message,
       bindings.COMINAVI_DB,
@@ -387,7 +388,7 @@ async function processSharedPlanPush(
       bindings,
       fetcher,
       now,
-      { kind: "shared-plan", deliveryID: leader.id, deliveries: ids.length },
+      { kind: "shared_plan", deliveryID: leader.id, deliveries: ids.length },
     );
     if (outcome.action === "delivered") {
       await db
@@ -437,7 +438,7 @@ async function processSharedPlanPush(
     await finishSharedPlanDeliveries(database, ids, "dead", now, reason);
     message.ack();
   } catch (error) {
-    logPushAttemptError("shared-plan", leader.id, error);
+    logPushAttemptError("shared_plan", leader.id, error);
     await retrySharedPlanDeliveries(
       message,
       database,
@@ -539,7 +540,13 @@ function openInGroup(
   );
 }
 
-/** Claims the open group in one statement; oldest change first. */
+/**
+ * Claims the open group in one statement; oldest change first.
+ *
+ * A new change also claims older ones that still wait for their backoff. That
+ * is not an attempt of theirs: otherwise a plan with steady changes would use
+ * up their 8 attempts in minutes, while APNs is out for longer.
+ */
 async function claimSharedPlanGroup(
   database: D1Database,
   group: SharedPlanGroup,
@@ -549,7 +556,8 @@ async function claimSharedPlanGroup(
     .update(sharedPlanNotificationDeliveries)
     .set({
       status: "processing",
-      attemptCount: sql`${sharedPlanNotificationDeliveries.attemptCount} + 1`,
+      attemptCount: sql`${sharedPlanNotificationDeliveries.attemptCount}
+        + (${sharedPlanNotificationDeliveries.availableAt} <= ${now})`,
       leaseExpiresAt: now + 120,
       updatedAt: now,
     })
@@ -1302,7 +1310,7 @@ async function retryDelivery(
  * so without this an APNs outage is visible only in the delivery rows.
  */
 function logPushFailure(
-  kind: "circle_update" | "shared_plan",
+  kind: PushKind,
   outcome: "retry" | "dead",
   reason: string,
   deliveries = 1,
@@ -1340,8 +1348,8 @@ async function finishDelivery(
 }
 
 /**
- * Each delivery has its own attempts: a new change claims the older ones of
- * its group again, so they can use up theirs while it had only one.
+ * Each delivery has its own attempts: the older changes of a group can have
+ * used up theirs while the newest had only one.
  */
 async function retrySharedPlanDeliveries(
   message: Message<PushQueueMessage>,
