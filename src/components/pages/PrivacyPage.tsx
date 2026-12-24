@@ -1,6 +1,6 @@
 import React from "react";
 
-const updatedAt = "2026-08-09";
+const updatedAt = "2026-12-24";
 
 export default function PrivacyPage() {
   return (
@@ -33,7 +33,7 @@ export default function PrivacyPage() {
             <div>
               <dt>最終更新</dt>
               <dd>
-                <time dateTime={updatedAt}>2026年8月9日</time>
+                <time dateTime={updatedAt}>2026年12月24日</time>
               </dd>
             </div>
           </dl>
@@ -52,6 +52,9 @@ export default function PrivacyPage() {
               </p>
               <p>
                 お気に入りの更新通知またはXフォロー情報の取り込みを使う場合は、対象のサークル情報およびXアカウント情報を、ログイン中のユーザーIDと関連付けてcominavi.netで処理・保存します。
+              </p>
+              <p>
+                cominavi.netの招待ページで表示言語を切り替えると、選んだ言語をブラウザのCookieに保存します。このCookieは、招待ページをその言語で表示するためにのみ使います。
               </p>
             </div>
           </section>
@@ -115,7 +118,7 @@ export default function PrivacyPage() {
           <header>
             <p className="privacy__eyebrow">ENGLISH</p>
             <h2>Privacy Policy</h2>
-            <p>Last updated August 9, 2026 · Operator: MikuNet LLC</p>
+            <p>Last updated December 24, 2026 · Operator: MikuNet LLC</p>
           </header>
 
           <section>
@@ -132,6 +135,12 @@ export default function PrivacyPage() {
               If you use favorite-update notifications or X following import,
               the relevant circle and X account information is processed and
               stored by cominavi.net in association with your signed-in user ID.
+            </p>
+            <p>
+              When you change the display language on an invitation page of
+              cominavi.net, the site stores the chosen language in a browser
+              cookie. The cookie is used only to show invitation pages in that
+              language.
             </p>
           </section>
 
