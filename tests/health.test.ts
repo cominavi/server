@@ -392,49 +392,58 @@ test("a burst after the memo window starts one probe and gets the last settled r
   assert.equal(bucket.heads.length, 5);
 });
 
-test("a database that hangs gives 503 in time and ends the last good report", async (t) => {
-  const database = migratedDatabase();
-  publishCatalog(database);
-  const bucket = new HeadBucket({ [objectKey]: artifactBytes });
-  const request = () => new Request("https://cominavi.net/api/v2/health");
-  const good = await serveHealth(request(), environment(database, bucket), now);
-  assert.equal(good.status, 200);
+// The limit makes a regression fail here; without it the test waits for ever.
+test(
+  "a database that hangs gives 503 in time and ends the last good report",
+  { timeout: 5_000 },
+  async (t) => {
+    const database = migratedDatabase();
+    publishCatalog(database);
+    const bucket = new HeadBucket({ [objectKey]: artifactBytes });
+    const request = () => new Request("https://cominavi.net/api/v2/health");
+    const good = await serveHealth(
+      request(),
+      environment(database, bucket),
+      now,
+    );
+    assert.equal(good.status, 200);
 
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  t.mock.method(console, "error", () => {});
-  let statements = 0;
-  const never = new Promise<never>(() => {});
-  const statement = {
-    bind: () => statement,
-    all: () => never,
-    raw: () => never,
-    first: () => never,
-    run: () => never,
-  };
-  const hanging = {
-    COMINAVI_DB: {
-      prepare: () => {
-        statements += 1;
-        return statement;
-      },
-    } as unknown as D1Database,
-    COMINAVI_CATALOG_DOWNLOADS: bucket.binding,
-  };
-  const probe = serveHealth(request(), hanging, now + 11_000);
-  t.mock.timers.tick(4_000);
-  const response = await probe;
-  assert.equal(response.status, 503);
-  const report = await response.json<HealthReport>();
-  assert.equal(report.status, "down");
-  assert.equal(report.database.ok, false);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(console, "error", () => {});
+    let statements = 0;
+    const never = new Promise<never>(() => {});
+    const statement = {
+      bind: () => statement,
+      all: () => never,
+      raw: () => never,
+      first: () => never,
+      run: () => never,
+    };
+    const hanging = {
+      COMINAVI_DB: {
+        prepare: () => {
+          statements += 1;
+          return statement;
+        },
+      } as unknown as D1Database,
+      COMINAVI_CATALOG_DOWNLOADS: bucket.binding,
+    };
+    const probe = serveHealth(request(), hanging, now + 11_000);
+    t.mock.timers.tick(4_000);
+    const response = await probe;
+    assert.equal(response.status, 503);
+    const report = await response.json<HealthReport>();
+    assert.equal(report.status, "down");
+    assert.equal(report.database.ok, false);
 
-  // The failed report is the memo now: no "ok" and no new query.
-  const before = statements;
-  assert.ok(before > 0);
-  const next = await serveHealth(request(), hanging, now + 15_500);
-  assert.equal(next.status, 503);
-  assert.equal(statements, before);
-});
+    // The failed report is the memo now: no "ok" and no new query.
+    const before = statements;
+    assert.ok(before > 0);
+    const next = await serveHealth(request(), hanging, now + 15_500);
+    assert.equal(next.status, 503);
+    assert.equal(statements, before);
+  },
+);
 
 function environment(database: SQLiteD1Database, bucket: HeadBucket) {
   return {
