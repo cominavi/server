@@ -37,13 +37,12 @@ export async function processPushQueueBatch<Body>(
     firstError ??= error;
     // The body is not logged: the IDs in it add nothing to the message ID,
     // and a later kind of body could contain more.
-    const { errorType, message: text } = describeError(error);
     console.error({
       event: "push_queue_message_failed",
       messageID: message.id,
       attempts: message.attempts,
-      errorType,
-      message: text.slice(0, 200),
+      // Not cut: the D1 cause comes after the text of the failed query.
+      ...describeError(error),
     });
     try {
       message.retry();

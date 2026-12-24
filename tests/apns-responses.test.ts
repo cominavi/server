@@ -58,6 +58,7 @@ async function attempt(
   nowMilliseconds = 1_001_000,
   database = seededDatabase(),
   signingKey = privateKey,
+  deliveryID = 1,
 ): Promise<Attempt> {
   const sent: Sent[] = [];
   let acked = 0;
@@ -66,8 +67,8 @@ async function attempt(
     {
       body:
         kind === "shared-plan"
-          ? { kind: "shared-plan", sharedPlanDeliveryID: 1 }
-          : { deliveryID: 1 },
+          ? { kind: "shared-plan", sharedPlanDeliveryID: deliveryID }
+          : { deliveryID },
       ack: () => {
         acked += 1;
       },
@@ -357,7 +358,7 @@ for (const kind of kinds) {
 
     const lines = logs().filter((line) => line.event === "apns_response");
     assert.equal(lines.length, 1);
-    assert.equal(lines[0]!.kind, kind);
+    assert.equal(lines[0]!.kind, kind.replace("-", "_"));
     assert.equal(lines[0]!.status, 400);
     assert.equal(lines[0]!.reason, "PayloadEmpty");
     assert.equal(lines[0]!.environment, "production");
@@ -381,7 +382,7 @@ for (const kind of kinds) {
       logs().some(
         (line) =>
           line.event === "push_attempt_error" &&
-          line.kind === kind &&
+          line.kind === kind.replace("-", "_") &&
           line.message === "network connection lost",
       ),
     );
@@ -577,6 +578,107 @@ test("a change with attempts left survives the older changes of its group", asyn
     ],
   );
 });
+
+test("a change that waits for its backoff loses no attempt to a newer change", async (t) => {
+  recordLogs(t);
+  const database = seededDatabase();
+  const addChange = (id: number) =>
+    database.native.exec(`
+      INSERT INTO shared_plan_events (
+        id, plan_id, actor_user_id, event_type, i18n_key, payload_version,
+        payload_json, created_at, source_kind, source_id, membership_epoch
+      ) SELECT 'change-${id}', plan_id, NULL, event_type, i18n_key, 1,
+               payload_json, 1, 'conflict', 'change-${id}', 1
+        FROM shared_plan_events LIMIT 1;
+      INSERT INTO shared_plan_notification_deliveries (
+        id, event_id, user_id, device_id, urgency, status, attempt_count,
+        available_at, created_at, updated_at
+      ) VALUES (${id}, 'change-${id}', 1, 1, 'conflict', 'pending', 0, 1, 1, 1);
+    `);
+  const attempts = () =>
+    database
+      .rows(
+        `SELECT attempt_count, status
+         FROM shared_plan_notification_deliveries ORDER BY id`,
+      )
+      .map((row) => [row.attempt_count, row.status]);
+  const send = (deliveryID: number, seconds: number, status: number) =>
+    attempt(
+      "shared-plan",
+      "BACKOFF-KEY",
+      () => (status === 200 ? accepted() : rejection(status, "Shutdown")),
+      1_001_000 + seconds * 1_000,
+      database,
+      privateKey,
+      deliveryID,
+    );
+
+  await send(1, 0, 503);
+  assert.deepEqual(attempts(), [[1, "retry"]]);
+  // Ten seconds later the first change still waits (30 s).
+  addChange(2);
+  await send(2, 10, 503);
+  assert.deepEqual(attempts(), [
+    [1, "retry"],
+    [1, "retry"],
+  ]);
+  // Both are due again, so both count.
+  await send(2, 40, 503);
+  assert.deepEqual(attempts(), [
+    [2, "retry"],
+    [2, "retry"],
+  ]);
+  // A newer change still takes the waiting ones with it.
+  addChange(3);
+  const last = await send(3, 50, 200);
+  assert.equal(last.sent.length, 1);
+  assert.deepEqual(attempts(), [
+    [2, "delivered"],
+    [2, "delivered"],
+    [1, "delivered"],
+  ]);
+});
+
+for (const kind of kinds) {
+  test(`${kind}: the eighth failed attempt ends the delivery`, async (t) => {
+    recordLogs(t);
+    const database = seededDatabase();
+    database.native.exec(`
+      UPDATE shared_plan_notification_deliveries SET attempt_count = 7;
+      UPDATE notification_deliveries SET attempt_count = 7;
+    `);
+    const result = await attempt(
+      kind,
+      freshKeyID(),
+      () => rejection(503, "Shutdown"),
+      1_001_000,
+      database,
+    );
+    assert.deepEqual([result.acked, result.retried], [1, 0]);
+    assert.equal(result.row.status, "dead");
+    assert.equal(result.row.attempt_count, 8);
+    assert.equal(result.deviceEnabled, 1);
+  });
+
+  test(`${kind}: an environment that the app corrects during the request stays enabled`, async (t) => {
+    recordLogs(t);
+    const database = seededDatabase();
+    const result = await attempt(
+      kind,
+      freshKeyID(),
+      () => {
+        database.native.exec(
+          "UPDATE push_devices SET apns_environment = 'sandbox' WHERE id = 1",
+        );
+        return rejection(410, "Unregistered");
+      },
+      1_001_000,
+      database,
+    );
+    assert.equal(result.row.status, "dead");
+    assert.equal(result.deviceEnabled, 1);
+  });
+}
 
 test("messages that run at once share one provider token, and one replacement after a rejection", async (t) => {
   recordLogs(t);
