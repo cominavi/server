@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 import { and, asc, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
 
 import { runDrizzleBatch } from "../db/batch";
@@ -136,19 +138,11 @@ export async function authenticateCrawlerRequest(
   }
 
   const rawBody = await readBoundedCrawlerBody(request, maximumBodyBytes);
-  const signedPrefix = encoder.encode(`${timestampText}.${idempotencyKey}.`);
-  const signed = new Uint8Array(signedPrefix.length + rawBody.length);
-  signed.set(signedPrefix);
-  signed.set(rawBody, signedPrefix.length);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
   const expected = new Uint8Array(
-    await crypto.subtle.sign("HMAC", key, signed),
+    createHmac("sha256", secret)
+      .update(`${timestampText}.${idempotencyKey}.`)
+      .update(rawBody)
+      .digest(),
   );
   const supplied = hexBytes(signatureMatch[1]);
   if (!constantTimeEqual(expected, supplied)) throw invalidCrawlerSignature();
@@ -833,9 +827,11 @@ function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 async function sha256Hex(value: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(value.byteLength);
-  copy.set(value);
-  const digest = await crypto.subtle.digest("SHA-256", copy.buffer);
+  // The digest reads the view in place; a copy would double a snapshot.
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    value as Uint8Array<ArrayBuffer>,
+  );
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
