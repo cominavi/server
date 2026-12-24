@@ -163,8 +163,8 @@ export const zhHant: SiteCopy = {
     notice:
       "ComiNavi 是非官方 App。入場方式和最新公告，請以 [[Comic Market]] 官方資訊為準",
     official: {
-      label: "C109 官方海外參加者指南（英文）",
-      href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index.html",
+      label: "C109 官方海外參加者指南",
+      href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index_tc.html",
     },
     shortTitle: "去會場之前",
     shortEvent:
@@ -199,6 +199,12 @@ export const zhHant: SiteCopy = {
       title: "此邀請無法使用",
       lead: "連結可能無效、|已過期|或已被撤銷。|請向邀請人|索取新的連結",
       aboutAction: "了解 ComiNavi",
+    },
+    unchecked: {
+      documentTitle: "暫時無法確認此邀請 | ComiNavi",
+      status: "暫時無法確認此連結",
+      title: "暫時無法|確認此邀請",
+      lead: "連結可能仍然有效，|[[請在 ComiNavi 中開啟，]]|或稍後再試",
     },
   },
 };

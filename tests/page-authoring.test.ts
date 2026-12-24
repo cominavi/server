@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import HomePage from "../src/components/pages/HomePage";
 import LanguageSwitch from "../src/components/pages/LanguageSwitch";
 import PrivacyPage from "../src/components/pages/PrivacyPage";
+import { siteCopy } from "../src/components/pages/site-copy";
 import { homePath, siteLocales } from "../src/components/pages/site-locale";
 
 test("the homepage body is server-rendered from TSX with all seven features", () => {
@@ -142,4 +143,42 @@ test("the invitation page never puts the language into its URL", async () => {
   assert.equal(markup.match(/<button type="button"/g)?.length, 5);
   // Without the script nothing can store the choice, so the control is hidden.
   assert.match(markup, /<details class="lang-switch"[^>]* hidden=""/);
+});
+
+test("an invitation that could not be checked is not called unavailable", async () => {
+  const join = await readFile(
+    new URL("../src/pages/join/[token].astro", import.meta.url),
+    "utf8",
+  );
+  // Only an answer of the service (a preview or its 404) counts as checked. A
+  // request that the limiter stops and a failed lookup leave the link open.
+  assert.match(join, /let isChecked = false;/);
+  assert.match(
+    join,
+    /isChecked = error instanceof ServiceError && error\.status === 404;/,
+  );
+  // Every link of the right form has the button into the app, in the valid
+  // state and in both problem states.
+  assert.match(join, /const canOpenInApp = \/\^\[A-Za-z0-9_-\]\{12\}\$\//);
+  assert.equal(join.match(/href=\{fallbackURL\}/g)?.length, 2);
+  for (const copy of Object.values(siteCopy)) {
+    const { unavailable, unchecked } = copy.invite;
+    assert.notEqual(unchecked.title, unavailable.title);
+    assert.notEqual(unchecked.status, unavailable.status);
+    assert.match(unchecked.lead, /ComiNavi/);
+  }
+});
+
+test("no page waits for the web font", async () => {
+  const layout = await readFile(
+    new URL("../src/layouts/Layout.astro", import.meta.url),
+    "utf8",
+  );
+  const [scripted] = layout.split("<noscript>");
+  const sheets = scripted.match(/<link\s+rel="stylesheet"[^>]*>/g) ?? [];
+  assert.equal(sheets.length, 1);
+  assert.match(sheets[0] ?? "", /media="print"/);
+  assert.match(sheets[0] ?? "", /onload="this\.media='all'"/);
+  // The other languages do not use it and do not ask for it.
+  assert.match(layout, /lang === "ja" \? \(/);
 });

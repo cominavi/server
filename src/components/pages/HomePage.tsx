@@ -202,7 +202,9 @@ export default function HomePage({
             <h2 id="c109-title">
               <Phrase>{ready.title}</Phrase>
             </h2>
-            <p className="home-ready__lead">{ready.lead}</p>
+            <p className="home-ready__lead">
+              <Rich>{ready.lead}</Rich>
+            </p>
             <div className="home-ready__days">
               <h3>{ready.daysLabel}</h3>
               <dl>
@@ -230,7 +232,9 @@ export default function HomePage({
                     <h3>
                       <Phrase>{step.title}</Phrase>
                     </h3>
-                    <p>{step.description}</p>
+                    <p>
+                      <Rich>{step.description}</Rich>
+                    </p>
                   </div>
                 </li>
               ))}

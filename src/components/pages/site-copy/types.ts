@@ -147,5 +147,12 @@ export type SiteCopy = {
       lead: string;
       aboutAction: string;
     };
+    /** The service could not look the link up now; the link may be good. */
+    unchecked: {
+      documentTitle: string;
+      status: string;
+      title: string;
+      lead: string;
+    };
   };
 };

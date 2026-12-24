@@ -206,5 +206,11 @@ export const ja: SiteCopy = {
       lead: "リンクが無効、|有効期限切れ、|または取り消された|可能性があります。|招待した人に|新しいリンクを|確認してください。",
       aboutAction: "ComiNavi について見る",
     },
+    unchecked: {
+      documentTitle: "招待を確認できません | ComiNavi",
+      status: "いまはリンクを確認できません。",
+      title: "招待を|確認できません",
+      lead: "リンクは|有効な可能性があります。|[[ComiNavi で開くか、]]|しばらくしてから|もう一度|お試しください。",
+    },
   },
 };

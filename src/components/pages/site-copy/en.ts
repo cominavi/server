@@ -222,5 +222,11 @@ export const en: SiteCopy = {
       lead: "The link may be invalid, expired, or revoked. Ask the person who invited you for a new link.",
       aboutAction: "About ComiNavi",
     },
+    unchecked: {
+      documentTitle: "We could not check this invitation | ComiNavi",
+      status: "We cannot check this link right now.",
+      title: "We could not check this invitation",
+      lead: "The link may still be good. Open it in ComiNavi, or try again in a moment.",
+    },
   },
 };

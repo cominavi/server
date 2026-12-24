@@ -8,6 +8,7 @@ import {
   negotiateSiteLocale,
 } from "../../components/pages/site-locale";
 import Layout from "../../layouts/Layout.astro";
+import { ServiceError } from "../../lib/server/service-error";
 import { previewInvitation } from "../../lib/server/shared-plans";
 
 export const prerender = false;
@@ -30,6 +31,9 @@ Astro.response.headers.set("Vary", "Accept-Language, Cookie");
 Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 
 const token = Astro.params.token ?? "";
+// The service gave an answer about this link. Without one (the limiter said
+// no, or the lookup failed) the link may be good, and the page says so.
+let isChecked = false;
 let invitation: Awaited<ReturnType<typeof previewInvitation>> | null = null;
 const key = Astro.request.headers.get("CF-Connecting-IP") ?? "local";
 if ((await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
@@ -39,12 +43,20 @@ if ((await env.COMINAVI_INVITE_RATE_LIMITER.limit({ key })).success) {
       token,
       env.COMINAVI_INVITE_TOKEN_SECRET,
     );
-  } catch {
-    invitation = null;
+    isChecked = true;
+  } catch (error) {
+    isChecked = error instanceof ServiceError && error.status === 404;
   }
 }
 
 const fallbackURL = `cominavi://join/${encodeURIComponent(token)}`;
+// The app reads the link itself and gives the final answer, so every link of
+// the right form can be opened there. A browser inside another app does not
+// follow the universal link; this button is then the only way to the app.
+const canOpenInApp = /^[A-Za-z0-9_-]{12}$/.test(token);
+const problem =
+  isChecked || !canOpenInApp ? invite.unavailable : invite.unchecked;
+const isUnchecked = problem === invite.unchecked;
 const expiration = invitation
   ? invite.japanTime(
       new Intl.DateTimeFormat(invite.dateLocale, {
@@ -74,7 +86,9 @@ const readySteps = ready.steps.map((step, index) => ({
 <Layout
   title={invitation
     ? invite.documentTitle(invitation.planName)
-    : invite.unavailableDocumentTitle}
+    : isUnchecked
+      ? invite.unchecked.documentTitle
+      : invite.unavailableDocumentTitle}
   description={invite.documentDescription}
   lang={locale}
 >
@@ -267,24 +281,44 @@ const readySteps = ready.steps.map((step, index) => ({
             <svg aria-hidden="true">
               <use href="#icon-triangle-alert" />
             </svg>
-            <p>{invite.unavailable.status}</p>
+            <p>{problem.status}</p>
           </div>
 
           <div class="invite-content">
-            <h1 id="invite-title">{invite.unavailable.title}</h1>
+            <h1 id="invite-title" class="cjk-phrase">
+              <Rich text={problem.title} />
+            </h1>
             <p class="invite-content__lead cjk-phrase">
-              <Rich text={invite.unavailable.lead} />
+              <Rich text={problem.lead} />
             </p>
             <div class="invite-actions">
-              <a
-                class="invite-action invite-action--primary"
-                href={homePath(locale)}
-              >
-                <span>{invite.unavailable.aboutAction}</span>
-                <svg aria-hidden="true">
-                  <use href="#icon-arrow-right" />
-                </svg>
-              </a>
+              {isUnchecked ? null : (
+                <a
+                  class="invite-action invite-action--primary"
+                  href={homePath(locale)}
+                >
+                  <span>{invite.unavailable.aboutAction}</span>
+                  <svg aria-hidden="true">
+                    <use href="#icon-arrow-right" />
+                  </svg>
+                </a>
+              )}
+              {canOpenInApp ? (
+                <a
+                  class:list={[
+                    "invite-action",
+                    isUnchecked
+                      ? "invite-action--primary"
+                      : "invite-action--secondary",
+                  ]}
+                  href={fallbackURL}
+                >
+                  <svg aria-hidden="true">
+                    <use href="#icon-smartphone" />
+                  </svg>
+                  <span>{invite.open}</span>
+                </a>
+              ) : null}
               <a
                 class="invite-action invite-action--secondary"
                 href={env.COMINAVI_APP_STORE_URL}
@@ -371,8 +405,9 @@ const readySteps = ready.steps.map((step, index) => ({
   }
 
   .invite-nav__about {
+    display: inline-flex;
+    align-items: center;
     min-height: 2.75rem;
-    padding: 0.75rem 0;
     color: var(--invite-muted);
     font-size: 0.78rem;
     font-weight: 700;
@@ -898,6 +933,13 @@ const readySteps = ready.steps.map((step, index) => ({
 
     .invite-surface--error .invite-content h1 {
       font-size: clamp(2.5rem, 12vw, 3.5rem);
+    }
+  }
+
+  /* The wordmark leads to the same page; the language switch has no twin. */
+  @media (max-width: 340px) {
+    .invite-nav__about {
+      display: none;
     }
   }
 

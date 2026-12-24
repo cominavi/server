@@ -22,6 +22,8 @@ const {
   title = "コミナビ",
 } = Astro.props;
 const absolute = (path: string) => new URL(path, Astro.site).href;
+const japaneseFont =
+  "https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap";
 ---
 
 <html lang={lang}>
@@ -29,12 +31,26 @@ const absolute = (path: string) => new URL(path, Astro.site).href;
     <meta charset="utf-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/cominavi-app-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap"
-    />
+    {
+      // Only Japanese uses the web font (src/index.css). It loads as a print
+      // stylesheet and turns on when it is there, so the text never waits for
+      // a third host on a crowded venue network.
+      lang === "ja" ? (
+        <>
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+          <link
+            rel="stylesheet"
+            href={japaneseFont}
+            media="print"
+            onload="this.media='all'"
+          />
+          <noscript>
+            <link rel="stylesheet" href={japaneseFont} />
+          </noscript>
+        </>
+      ) : null
+    }
     <meta name="viewport" content="width=device-width" />
     <meta name="description" content={description} />
     <meta name="generator" content={Astro.generator} />

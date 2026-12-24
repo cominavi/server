@@ -139,7 +139,7 @@ export const ko: SiteCopy = {
   ready: {
     place: "도쿄 빅사이트",
     title: "가기 전에, 세 가지만.",
-    lead: "회장에서는 통신이 잘 연결되지 않을 수 있습니다. 집에서 Wi-Fi로 여기까지 해 두면 당일에 바로 사용할 수 있습니다.",
+    lead: "회장에서는 통신이 잘 연결되지 않을 수 있습니다. 집에서 [[Wi-Fi로]] 여기까지 해 두면 당일에 바로 사용할 수 있습니다.",
     steps: [
       {
         title: "Circle.ms 계정으로 로그인하기.",
@@ -152,7 +152,7 @@ export const ko: SiteCopy = {
       {
         title: "Wi-Fi로 카탈로그를 받아 두기.",
         description:
-          "C109 카탈로그는 500MB가 넘습니다. 다운로드가 끝나면 회장 지도와 서클 목록은 인터넷 연결 없이 열립니다. 카탈로그는 업데이트될 수 있으므로, 출발 전날에도 Wi-Fi에서 앱을 한 번 더 열어 두면 안심입니다.",
+          "C109 카탈로그는 500MB가 넘습니다. 다운로드가 끝나면 회장 지도와 서클 목록은 인터넷 연결 없이 열립니다. 카탈로그는 업데이트될 수 있으므로, 출발 전날에도 [[Wi-Fi에서]] 앱을 한 번 더 열어 두면 안심입니다.",
         shortTitle: "Wi-Fi로 카탈로그 다운로드",
         shortDetail:
           "다운로드가 끝나면 회장 지도와 서클 목록은 인터넷 연결 없이 열립니다.",
@@ -173,10 +173,10 @@ export const ko: SiteCopy = {
       { name: "3일차", date: "12월 31일(목)" },
     ],
     notice:
-      "ComiNavi는 비공식 앱입니다. 입장 방법과 최신 공지는 Comic Market 공식 안내를 확인해 주세요.",
+      "ComiNavi는 비공식 앱입니다. 입장 방법과 최신 공지는 [[Comic Market]] 공식 안내를 확인해 주세요.",
     official: {
-      label: "C109 공식 해외 참가자 안내(영어)",
-      href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index.html",
+      label: "C109 공식 해외 참가자 안내",
+      href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index_kr.html",
     },
     shortTitle: "회장에 가기 전에",
     shortEvent: "C109는 12월 29일(화)~31일(목), 도쿄 빅사이트",
@@ -211,6 +211,12 @@ export const ko: SiteCopy = {
       title: "이 초대는 사용할 수 없습니다",
       lead: "링크가 유효하지 않거나, 만료되었거나, 취소되었을 수 있습니다. 초대한 사람에게 새 링크를 요청해 주세요.",
       aboutAction: "ComiNavi 알아보기",
+    },
+    unchecked: {
+      documentTitle: "초대를 확인하지 못했습니다 | ComiNavi",
+      status: "지금은 링크를 확인할 수 없습니다.",
+      title: "초대를 확인하지 못했습니다",
+      lead: "링크는 아직 유효할 수 있습니다. ComiNavi에서 열거나 잠시 후 다시 시도해 주세요.",
     },
   },
 };
