@@ -550,47 +550,74 @@ test("parent resolutions are accepted after other edits and in one frame", async
   );
 });
 
-test("a validation reads the whole history a fixed number of times", async () => {
-  const readsFor = async (count: number, storedFirst: boolean) => {
-    const { plan, devices, sessions, syncBoth } = await twoDevices();
-    const circles = Array.from({ length: count }, (_, index) => 9710 + index);
-    const roots = circles.map((wcID) => devices[0].edit(wcID));
-    for (const wcID of circles) devices[1].edit(wcID);
-    await syncBoth();
-    if (storedFirst) {
-      devices[1].edit(9709);
-      assert.equal(await plan.syncUntilQuiet(devices[1], sessions[1]), null);
-    }
-    const operationIDs = circles.map((wcID, index) =>
-      devices[0].apply(combine(wcID, roots[index]!)),
-    );
-    const reads = { getChanges: 0, getChangesMeta: 0, materialize: 0 };
-    const names = Object.keys(reads) as Array<keyof typeof reads>;
-    const plain = names.map((name) => automergeHandle[name]!);
+/** The reads of a whole history or document while `run` runs. */
+async function countWholeReads(run: () => Promise<void>) {
+  const reads = { getChanges: 0, getChangesMeta: 0, materialize: 0 };
+  const names = Object.keys(reads) as Array<keyof typeof reads>;
+  const plain = names.map((name) => automergeHandle[name]!);
+  for (const [index, name] of names.entries())
+    automergeHandle[name] = function (...parameters) {
+      const [object] = parameters;
+      if (name !== "materialize" || object === "/" || object === "_root")
+        reads[name] += 1;
+      return plain[index]!.apply(this, parameters);
+    };
+  try {
+    await run();
+  } finally {
     for (const [index, name] of names.entries())
-      automergeHandle[name] = function (...parameters) {
-        const [object] = parameters;
-        if (name !== "materialize" || object === "/" || object === "_root")
-          reads[name] += 1;
-        return plain[index]!.apply(this, parameters);
-      };
-    try {
-      assert.equal(await plan.deliverNextFrame(devices[0], sessions[0]), true);
-    } finally {
-      for (const [index, name] of names.entries())
-        automergeHandle[name] = plain[index]!;
-    }
-    assert.equal(sessions[0].lastError(), null);
-    for (const operationID of operationIDs)
-      assert.equal(plan.serverHasOperation(operationID), true);
-    return reads;
-  };
+      automergeHandle[name] = plain[index]!;
+  }
+  return reads;
+}
+
+for (const kind of ["parent resolutions", "circles after a removal"] as const)
   for (const storedFirst of [false, true])
-    assert.deepEqual(
-      await readsFor(6, storedFirst),
-      await readsFor(1, storedFirst),
-    );
-});
+    test(`a validation reads the whole history a fixed number of times: ${kind}${storedFirst ? ", behind another edit" : ""}`, async () => {
+      const readsFor = async (count: number) => {
+        const { plan, devices, sessions, syncBoth } = await twoDevices();
+        const [first, second] = devices;
+        const circles = Array.from(
+          { length: count },
+          (_, index) => 9710 + index,
+        );
+        // The plan has a removed circle and an edit that is not a removal.
+        first.edit(9708);
+        first.apply({
+          type: "shared_plan.circle.memo.splice.v1",
+          payload: { v: 1, wcID: 9708, index: 0, deleteCount: 0, text: "a" },
+        });
+        const presence = (wcID: number, state: string) =>
+          first.apply({
+            type: "shared_plan.circle.presence.v1",
+            payload: { v: 1, wcID, state },
+          });
+        presence(9708, "removed");
+        const roots = circles.map((wcID) => first.edit(wcID));
+        if (kind === "parent resolutions")
+          for (const wcID of circles) second.edit(wcID);
+        else for (const wcID of circles) presence(wcID, "removed");
+        await syncBoth();
+        if (storedFirst) {
+          second.edit(9709);
+          assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+        }
+        const operationIDs = circles.flatMap((wcID, index) =>
+          kind === "parent resolutions"
+            ? [first.apply(combine(wcID, roots[index]!))]
+            : // A new circle, and one that comes back.
+              [first.edit(9730 + index), first.edit(wcID)],
+        );
+        const reads = await countWholeReads(async () => {
+          assert.equal(await plan.deliverNextFrame(first, sessions[0]), true);
+        });
+        assert.equal(sessions[0].lastError(), null);
+        for (const operationID of operationIDs)
+          assert.equal(plan.serverHasOperation(operationID), true);
+        return reads;
+      };
+      assert.deepEqual(await readsFor(6), await readsFor(1));
+    });
 
 // The clients cannot show a plan in which two copies of one circle have the
 // same root, so one blocked device is the smaller damage.
