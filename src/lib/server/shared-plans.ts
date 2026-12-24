@@ -1001,6 +1001,22 @@ export async function setPlanMemberRevoked(
                  )`,
             [now, target.id, planID],
           ),
+          // A removed member must not keep a working way in: without this,
+          // any other account could still join with a link they created.
+          // Reinstatement does not restore the links (a reopened plan does
+          // not either); the member creates new ones.
+          parameterizedSQL(
+            `UPDATE shared_plan_invitations SET revoked_at = ?1
+               WHERE plan_id = ?2 AND created_by_user_id = ?3
+                 AND revoked_at IS NULL
+                 AND EXISTS (
+                   SELECT 1 FROM shared_plans WHERE id = ?2
+                     AND last_mutation_scope = ?4
+                     AND last_mutation_request_id = ?5
+                     AND last_mutation_payload_hash = ?6
+                 )`,
+            [now, planID, target.id, scope, input.requestID, payloadHash],
+          ),
         ]
       : []),
     requestStatement(
@@ -1018,7 +1034,9 @@ export async function setPlanMemberRevoked(
     database,
     statements as [SQLWrapper, ...SQLWrapper[]],
   );
-  const receiptIndex = revoked ? 3 : 2;
+  // The statements between the member row and the receipt may change any
+  // number of rows, zero included.
+  const receiptIndex = statements.length - 1;
   if (
     (results[0]?.meta.changes ?? 0) !== 1 ||
     (results[1]?.meta.changes ?? 0) !== 1 ||
