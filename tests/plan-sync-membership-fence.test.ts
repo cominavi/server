@@ -43,10 +43,31 @@ const automergeHandle = Object.getPrototypeOf(
   Automerge.getBackend(Automerge.init()),
 ) as Record<string, (...parameters: unknown[]) => unknown>;
 const plainFork = automergeHandle.fork!;
+const forkBalance = { now: 0, peak: 0 };
 automergeHandle.fork = function (actor, heads) {
   assert.equal(heads, undefined, "Automerge fork_at was called.");
+  forkBalance.now += 1;
+  forkBalance.peak = Math.max(forkBalance.peak, forkBalance.now);
   return plainFork.call(this, actor);
 };
+const plainFree = automergeHandle.free!;
+automergeHandle.free = function () {
+  forkBalance.now -= 1;
+  return plainFree.call(this);
+};
+
+// What a trap leaves behind: wasm-bindgen refuses every later call on the
+// handle with this plain error, and `Automerge.change` makes one to roll back.
+const borrowedHandle = Object.fromEntries(
+  Object.getOwnPropertyNames(automergeHandle).map((name) => [
+    name,
+    () => {
+      throw new Error(
+        "recursive use of an object detected which would lead to unsafe aliasing in rust",
+      );
+    },
+  ]),
+);
 
 const planID = "11111111-1111-4111-8111-111111111111";
 const ownerPublicID = "00000000000000000000000000000001";
@@ -458,6 +479,145 @@ test("a resolution of a parent conflict is accepted", async () => {
   }
 });
 
+// 1.0 and 1.0.1 combine the copies of a circle that two members added without
+// asking a person, for every such circle at once, and a rejection blocks the
+// plan on that device.
+const combine = (wcID: number, selectedParentOperationID: string) => ({
+  type: "shared_plan.circle.resolve_parent.v1" as const,
+  payload: {
+    v: 1,
+    wcID,
+    selectedParentOperationID,
+    state: "active",
+    nestedResolutions: [],
+  },
+});
+
+test("parent resolutions are accepted after other edits and in one frame", async () => {
+  const { plan, devices, sessions, syncBoth } = await twoDevices();
+  const [first, second] = devices;
+  const roots = [9701, 9702].map((wcID) => first.edit(wcID));
+  for (const wcID of [9701, 9702]) second.edit(wcID);
+  await syncBoth();
+  // Another edit is already stored when the frame arrives, and the frame has
+  // an ordinary edit and two resolutions.
+  second.edit(9703);
+  assert.equal(await plan.syncUntilQuiet(second, sessions[1]), null);
+  const operationIDs = [
+    first.edit(9704),
+    first.apply(combine(9701, roots[0]!)),
+    first.apply(combine(9702, roots[1]!)),
+  ];
+  await syncBoth();
+  // The same on top of the stored heads.
+  const needID = crypto.randomUUID();
+  const needs = devices.map((device) =>
+    device.apply({
+      type: "shared_plan.need.create.v1",
+      payload: {
+        v: 1,
+        wcID: 9701,
+        needID,
+        requesterUserID: editorPublicID,
+        wantedQuantity: 1,
+      },
+    }),
+  );
+  await syncBoth();
+  operationIDs.push(
+    first.edit(9705),
+    first.apply({
+      type: "shared_plan.need.resolve_parent.v1",
+      payload: {
+        v: 1,
+        wcID: 9701,
+        needID,
+        selectedParentOperationID: needs[0]!,
+        state: "active",
+        nestedResolutions: [],
+      },
+    }),
+  );
+  await syncBoth();
+  for (const operationID of operationIDs)
+    assert.equal(plan.serverHasOperation(operationID), true);
+  const { circles } = second.document;
+  for (const wcID of ["9701", "9702"])
+    assert.equal(Automerge.getConflicts(circles, wcID), undefined);
+  assert.equal(
+    Automerge.getConflicts(circles["9701"]!.needs, needID),
+    undefined,
+  );
+});
+
+// The clients cannot show a plan in which two copies of one circle have the
+// same root, so one blocked device is the smaller damage.
+test("a second resolution that keeps the same root is refused", async () => {
+  const { plan, devices, sessions, syncBoth } = await twoDevices();
+  const root = devices[0].edit(9706);
+  devices[1].edit(9706);
+  await syncBoth();
+  const [kept, refused] = devices.map((device) =>
+    device.apply(combine(9706, root)),
+  );
+  assert.equal(await plan.syncUntilQuiet(devices[0], sessions[0]), null);
+  const error = await plan.syncUntilQuiet(devices[1], sessions[1]);
+  assert.equal(error?.code, "invalid_plan_operation");
+  assert.equal(plan.serverHasOperation(kept!), true);
+  assert.equal(plan.serverHasOperation(refused!), false);
+});
+
+// An isolate has 128 MB, and a WebAssembly handle keeps its memory until the
+// garbage collector runs. The validator needed one copy of the whole history
+// for every change of an offline batch once any other edit was stored.
+test("an offline batch behind another edit needs one history replay and few handles", async () => {
+  const { plan, devices, sessions } = await twoDevices();
+  devices[1].edit(9800);
+  assert.equal(await plan.syncUntilQuiet(devices[1], sessions[1]), null);
+  const operationIDs = Array.from({ length: 40 }, (_, index) =>
+    devices[0].edit(9801 + index),
+  );
+  let replays = 0;
+  const getChangesMeta = automergeHandle.getChangesMeta!;
+  automergeHandle.getChangesMeta = function (...parameters) {
+    replays += 0.5; // Once to select the changes, once to check them.
+    return getChangesMeta.apply(this, parameters);
+  };
+  const before = forkBalance.now;
+  forkBalance.peak = before;
+  try {
+    assert.equal(await plan.deliverNextFrame(devices[0], sessions[0]), true);
+  } finally {
+    automergeHandle.getChangesMeta = getChangesMeta;
+  }
+  assert.equal(sessions[0].lastError(), null);
+  for (const operationID of operationIDs)
+    assert.equal(plan.serverHasOperation(operationID), true);
+  assert.equal(replays, 1);
+  assert.ok(forkBalance.peak - before <= 4, `${forkBalance.peak - before}`);
+});
+
+test("a history replay that is not exact persists nothing and lets the client retry", async () => {
+  const { plan, devices, sessions } = await twoDevices();
+  devices[1].edit(9850);
+  assert.equal(await plan.syncUntilQuiet(devices[1], sessions[1]), null);
+  const operationID = devices[0].edit(9851);
+  const before = plan.dumpStorage();
+  const getChangesMeta = automergeHandle.getChangesMeta!;
+  automergeHandle.getChangesMeta = function (...parameters) {
+    automergeHandle.getChangesMeta = getChangesMeta;
+    return (getChangesMeta.apply(this, parameters) as unknown[]).reverse();
+  };
+  const error = await plan.syncUntilQuiet(devices[0], sessions[0]);
+  assert.equal(automergeHandle.getChangesMeta, getChangesMeta);
+  assert.equal(error?.code, "sync_temporarily_unavailable");
+  assert.equal(error?.retryable, true);
+  assert.deepEqual(plan.dumpStorage(), before);
+  const resumed = await plan.connect(devices[0]);
+  assert.equal(await plan.syncUntilQuiet(devices[0], resumed), null);
+  assert.equal(plan.serverHasOperation(operationID), true);
+});
+
 // A client treats an error with `retryable: false` and a code that it does not
 // know as final and blocks the plan. A trap says nothing about its edit.
 for (const method of [
@@ -465,6 +625,9 @@ for (const method of [
   "getChanges",
   "fork",
   "applyChanges",
+  // The next two are inside Automerge.change.
+  "putObject",
+  "commit",
   "save",
   "generateSyncMessage",
 ]) {
@@ -531,26 +694,9 @@ test("register conflicts are recorded only when their switch is on", async () =>
     payload: { v: 1, wcID, needID, wantedQuantity },
   });
   for (const registerConflicts of [undefined, "false", "true"]) {
-    const plan = await planFixture({ registerConflicts });
-    const devices = [
-      await plan.bootstrapDevice(),
-      await plan.bootstrapDevice(),
-    ];
-    const sessions = [
-      await plan.connect(devices[0]!),
-      await plan.connect(devices[1]!),
-    ];
-    const syncBoth = async () => {
-      for (const index of [0, 1, 0, 0, 1, 1])
-        assert.equal(
-          await plan.syncUntilQuiet(devices[index]!, sessions[index]!),
-          null,
-        );
-      assert.deepEqual(
-        Automerge.getHeads(devices[0]!.document),
-        Automerge.getHeads(devices[1]!.document),
-      );
-    };
+    const { plan, devices, syncBoth } = await twoDevices({
+      registerConflicts,
+    });
     devices[0]!.edit(wcID);
     devices[0]!.apply({
       type: "shared_plan.need.create.v1",
@@ -702,6 +848,32 @@ class Session {
       this.socket.sent.findLast((message) => message.type === "error") ?? null
     );
   }
+}
+
+/** A plan and two synced devices with open sessions. */
+async function twoDevices(options: Parameters<typeof planFixture>[0] = {}) {
+  const plan = await planFixture(options);
+  const devices = [
+    await plan.bootstrapDevice(),
+    await plan.bootstrapDevice(),
+  ] as const;
+  const sessions = [
+    await plan.connect(devices[0]),
+    await plan.connect(devices[1]),
+  ] as const;
+  const syncBoth = async () => {
+    for (const index of [0, 1, 0, 0, 1, 1] as const)
+      assert.equal(
+        await plan.syncUntilQuiet(devices[index], sessions[index]),
+        null,
+      );
+    assert.deepEqual(
+      Automerge.getHeads(devices[0].document),
+      Automerge.getHeads(devices[1].document),
+    );
+  };
+  await syncBoth();
+  return { plan, devices, sessions, syncBoth };
 }
 
 async function planFixture(
@@ -1013,8 +1185,9 @@ async function planFixture(
       trap = null;
       const original = method ? automergeHandle[method]! : null;
       if (method)
-        automergeHandle[method] = () => {
+        automergeHandle[method] = function () {
           automergeHandle[method] = original!;
+          Object.setPrototypeOf(this, borrowedHandle);
           throw new WebAssembly.RuntimeError("unreachable");
         };
       try {
