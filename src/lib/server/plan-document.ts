@@ -242,8 +242,9 @@ export async function validatePlanMutation(
   let senderBranch: Automerge.Doc<PlanDocument> | undefined;
   // Forks for one change.
   let trial: Automerge.Doc<PlanDocument> | undefined;
-  // One read of the history serves every parent resolution of the frame.
-  let history: PlanHistory | undefined;
+  // One read of the history serves every change of the frame.
+  let sharedHistory: PlanHistory | undefined;
+  const history = () => (sharedHistory ??= planHistory(candidate));
 
   // A handle keeps its WebAssembly memory until the garbage collector runs,
   // and an isolate has 128 MB. Free each one when its last read is done. Note
@@ -303,11 +304,10 @@ export async function validatePlanMutation(
       );
       if (resolution) {
         try {
-          history ??= planHistory(candidate);
           await assertParentResolutionDoesNotCollapseNestedConflicts(
             before,
             parseOperation(resolution),
-            history,
+            history(),
           );
           resolutionCheck = {};
         } catch (error) {
@@ -368,6 +368,7 @@ export async function validatePlanMutation(
         const semanticResolution = hasUnresolvedSemanticConflict(
           before,
           operation,
+          history,
         );
         if (advancesWorking) {
           const reconstructed = reconstructSequentialExactPatch(
@@ -1654,9 +1655,11 @@ async function semanticDeletionConflicts(
   );
 }
 
+/** `history` may contain more changes than `document`. */
 function semanticDeletionConflictDescriptors(
   document: Automerge.Doc<PlanDocument>,
   introducedOperationIDs?: ReadonlySet<string>,
+  history: () => PlanHistory = () => planHistory(document),
 ): Array<{ path: Array<string | number>; changeHashes: [string, string] }> {
   const operationEntries = Object.entries(document.operations);
   const rawTypes = operationEntries.map(([, value]) =>
@@ -1698,16 +1701,19 @@ function semanticDeletionConflictDescriptors(
   ) {
     return [];
   }
-  const history = documentChanges(document);
-  const changeByOperation = changeHashByOperationID(history);
+  const { changeByOperation, graph, records } = history();
   const operations = operationEntries.map(([operationID, value]) => {
-    const operation = parseOperation(value);
-    const objectID = Automerge.getObjectId(value);
-    const changeHash = objectID ? changeByOperation.get(objectID) : undefined;
-    if (!changeHash) throw invalidOperation();
-    return { operationID, operation, changeHash };
+    let record = records.get(value);
+    if (!record) {
+      const operation = parseOperation(value);
+      const objectID = Automerge.getObjectId(value);
+      const changeHash = objectID ? changeByOperation.get(objectID) : undefined;
+      if (!changeHash) throw invalidOperation();
+      record = { operationID, operation, changeHash };
+      records.set(value, record);
+    }
+    return record;
   });
-  const graph = changeAncestry(history);
   const conflicts: Array<{
     path: Array<string | number>;
     changeHashes: [string, string];
@@ -1729,6 +1735,7 @@ function semanticDeletionConflictDescriptors(
   for (const [removal, descendant] of pairsWithIntroducedOperation(
     removals,
     circleDescendants,
+    ({ operation }) => String(operation.payload.wcID),
     introducedOperationIDs,
   )) {
     const wcID = requiredInteger(
@@ -1778,6 +1785,7 @@ function semanticDeletionConflictDescriptors(
   for (const [removal, descendant] of pairsWithIntroducedOperation(
     needRemovals,
     needDescendants,
+    ({ operation }) => `${operation.payload.wcID}/${operation.payload.needID}`,
     introducedOperationIDs,
   )) {
     const wcID = requiredInteger(
@@ -1815,38 +1823,34 @@ function semanticDeletionConflictDescriptors(
   return conflicts;
 }
 
-function* pairsWithIntroducedOperation<
-  Left extends { operationID: string },
-  Right extends { operationID: string },
->(
-  left: readonly Left[],
-  right: readonly Right[],
+/** The pairs with equal keys, one side of them introduced if that is asked. */
+function* pairsWithIntroducedOperation<Value extends { operationID: string }>(
+  left: readonly Value[],
+  right: readonly Value[],
+  keyOf: (value: Value) => string,
   introducedOperationIDs?: ReadonlySet<string>,
-): Generator<readonly [Left, Right]> {
-  if (!introducedOperationIDs) {
-    for (const leftValue of left)
-      for (const rightValue of right) yield [leftValue, rightValue] as const;
-    return;
+): Generator<readonly [Value, Value]> {
+  const rightByKey = new Map<string, Value[]>();
+  for (const value of right) {
+    const key = keyOf(value);
+    const values = rightByKey.get(key);
+    if (values) values.push(value);
+    else rightByKey.set(key, [value]);
   }
-  const introducedLeft = left.filter((value) =>
-    introducedOperationIDs.has(value.operationID),
-  );
-  const historicalLeft = left.filter(
-    (value) => !introducedOperationIDs.has(value.operationID),
-  );
-  const introducedRight = right.filter((value) =>
-    introducedOperationIDs.has(value.operationID),
-  );
-  for (const leftValue of introducedLeft)
-    for (const rightValue of right) yield [leftValue, rightValue] as const;
-  for (const leftValue of historicalLeft)
-    for (const rightValue of introducedRight)
+  const isIntroduced = (value: Value) =>
+    !introducedOperationIDs || introducedOperationIDs.has(value.operationID);
+  for (const leftValue of left.filter(isIntroduced))
+    for (const rightValue of rightByKey.get(keyOf(leftValue)) ?? [])
       yield [leftValue, rightValue] as const;
+  for (const leftValue of left.filter((value) => !isIntroduced(value)))
+    for (const rightValue of rightByKey.get(keyOf(leftValue)) ?? [])
+      if (isIntroduced(rightValue)) yield [leftValue, rightValue] as const;
 }
 
 function hasUnresolvedSemanticConflict(
   document: Automerge.Doc<PlanDocument>,
   operation: PlanOperation,
+  history: () => PlanHistory,
 ): boolean {
   if (
     operation.type !== "shared_plan.circle.presence.v1" &&
@@ -1867,7 +1871,7 @@ function hasUnresolvedSemanticConflict(
           requiredUUID(operation.payload.needID),
           "presence",
         ];
-  return semanticDeletionConflictDescriptors(document).some(
+  return semanticDeletionConflictDescriptors(document, undefined, history).some(
     (conflict) => canonicalJSON(conflict.path) === canonicalJSON(path),
   );
 }
@@ -2580,6 +2584,17 @@ function documentChanges(
 interface PlanHistory {
   changeByOperation: ReadonlyMap<string, string>;
   graph: ChangeAncestry;
+  /**
+   * The parsed operation records. A record that a change writes to becomes a
+   * new object, so an object always has the content that was parsed.
+   */
+  records: WeakMap<object, OperationRecord>;
+}
+
+interface OperationRecord {
+  operationID: string;
+  operation: PlanOperation;
+  changeHash: string;
 }
 
 function planHistory(document: Automerge.Doc<PlanDocument>): PlanHistory {
@@ -2587,6 +2602,7 @@ function planHistory(document: Automerge.Doc<PlanDocument>): PlanHistory {
   return {
     changeByOperation: changeHashByOperationID(changes),
     graph: changeAncestry(changes),
+    records: new WeakMap(),
   };
 }
 
@@ -2604,7 +2620,10 @@ interface ChangeAncestry {
   ): string[];
 }
 
-function changeAncestry(history: readonly ChangeMetadata[]): ChangeAncestry {
+/** Exported for tests/change-ancestry.test.ts. */
+export function changeAncestry(
+  history: readonly ChangeMetadata[],
+): ChangeAncestry {
   const byHash = new Map(history.map((change) => [change.hash, change]));
   const indegree = new Map<string, number>();
   const dependents = new Map<string, string[]>();
@@ -2631,38 +2650,46 @@ function changeAncestry(history: readonly ChangeMetadata[]): ChangeAncestry {
     }
   }
   if (visited !== history.length) throw invalidOperation();
-  const ancestry = new Map<string, Set<string>>();
-  const ancestors = (descendant: string): Set<string> => {
-    const cached = ancestry.get(descendant);
-    if (cached) return cached;
-    if (!byHash.has(descendant)) throw invalidOperation();
-    const result = new Set<string>();
-    const pending = [descendant];
-    while (pending.length > 0) {
-      const hash = pending.pop()!;
-      if (result.has(hash)) continue;
-      result.add(hash);
-      const change = byHash.get(hash);
-      if (!change) throw invalidOperation();
-      pending.push(...change.deps);
-    }
-    ancestry.set(descendant, result);
-    return result;
+  const position = new Map(history.map(({ hash }, index) => [hash, index]));
+  const dependenciesOf = (hash: string) => byHash.get(hash)?.deps ?? [];
+  // For one change: which changes are before it (1), after it (2) or
+  // concurrent (0). An array, because a set of hashes for each of many changes
+  // needs far more memory.
+  const relations = new Map<string, Uint8Array>();
+  const addRelations = (hash: string): void => {
+    const result = new Uint8Array(history.length);
+    for (const before of reachable([hash], dependenciesOf))
+      result[position.get(before)!] = 1;
+    for (const after of reachable([hash], (one) => dependents.get(one) ?? []))
+      result[position.get(after)!] = 2;
+    relations.set(hash, result);
   };
-  const includes = (ancestor: string, descendant: string): boolean => {
-    if (!byHash.has(ancestor)) throw invalidOperation();
-    return ancestors(descendant).has(ancestor);
+  // What `other` is for `hash`. The array of either change answers that. With
+  // neither at hand, make both: one change against many, on whichever side it
+  // stands, then needs two arrays and not one for each of the many.
+  const relation = (hash: string, other: string): number => {
+    const index = position.get(hash);
+    const otherIndex = position.get(other);
+    if (index === undefined || otherIndex === undefined)
+      throw invalidOperation();
+    if (!relations.has(hash) && !relations.has(other)) {
+      addRelations(hash);
+      addRelations(other);
+    }
+    const direct = relations.get(hash);
+    if (direct) return direct[otherIndex]!;
+    const reverse = relations.get(other)![index]!;
+    return reverse === 0 ? 0 : 3 - reverse;
   };
   return {
-    concurrent: (left, right) =>
-      left !== right && !includes(left, right) && !includes(right, left),
+    concurrent: (left, right) => left !== right && relation(left, right) === 0,
     descendsFromBoth: (descendant, left, right) =>
       descendant !== left &&
       descendant !== right &&
-      includes(left, descendant) &&
-      includes(right, descendant),
+      relation(left, descendant) === 2 &&
+      relation(right, descendant) === 2,
     exclusiveFrontier: (root, excludedRoots, heads) => {
-      const known = reachable(heads, (hash) => byHash.get(hash)?.deps ?? []);
+      const known = reachable(heads, dependenciesOf);
       if (![root, ...excludedRoots].every((hash) => known.has(hash)))
         throw invalidOperation();
       const knownDependents = (hash: string) =>
