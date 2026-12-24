@@ -362,6 +362,30 @@ left, so a change to the two SQLite files is not published. The
 files stay in the work root until a run publishes that job, or until the next
 run gets another job or no job and removes them.
 
+`pnpm catalog:diff --old <main.sqlite> --new <main.sqlite>` shows what a
+publication would change: circles added and removed (by WCID), and the count
+and samples of each changed field (day, space, names, description, links, with
+the links as the importer publishes them; the block by its ID, because two
+blocks can have the same name). `otherTables` counts the different rows of the
+event row (cut size, table size and origin on the map) and of the map tables
+(dates, maps, areas, blocks, floors, mappings, genres, layouts). The images are
+in another file: add `--old-image <image.sqlite> --new-image <image.sqlite>` to
+compare them by their bytes. `nothingDiffers: true` means that no compared
+value differs. It covers the columns that the importer reads only when the
+images were compared too, and `notCompared` lists what a run did not look at.
+The tool reads Circle.ms databases, or derived catalogs, and writes nothing.
+Use it on the files of the active version and the files of a
+`catalog:download` run.
+
+A publication makes every installed app download the whole catalog again and
+makes the tag overlay unavailable until the collector publishes a new one.
+`tools/catalog-publish-freeze.ts` lists the times when none may start, such as
+the days of an event. Inside such a time, `catalog:refresh` stops before it
+takes a job and `catalog:publish` stops before its first request and again
+before the request that activates the version. A `--download-only` run is not
+affected. `--ignore-publish-freeze` on either command is the operator's
+explicit choice to publish all the same.
+
 Never point either tool at a non-loopback HTTP
 origin, and never place raw provider databases in a public R2 prefix.
 

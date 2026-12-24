@@ -15,8 +15,10 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { authenticateCatalogPublisherRequest } from "../src/lib/server/catalog-publisher-auth";
+import { CatalogPublishFreezeError } from "../tools/catalog-publish-freeze";
 import {
   parseCatalogPublisherArguments,
+  publishCatalog,
   publisherIdempotencyKey,
   validatePublisherBaseURL,
 } from "../tools/publish-catalog";
@@ -24,6 +26,10 @@ import {
   assertCatalogBuilderRuntime,
   parseCatalogImportArguments,
 } from "../tools/catalog-import";
+import {
+  createCatalogImageFixture,
+  createCatalogMainFixture,
+} from "./catalog-source-fixture";
 import {
   decompressGzipArchive,
   downloadPrivateSource,
@@ -666,7 +672,25 @@ test("the exit status tells a run that only failed a job from a run with no work
 test("the refresh command line accepts only --download-only as a flag", () => {
   assert.deepEqual(
     parseCatalogRefreshArguments(["https://api.example", "/work"]),
-    { baseURL: "https://api.example", workRoot: "/work", downloadOnly: false },
+    {
+      baseURL: "https://api.example",
+      workRoot: "/work",
+      downloadOnly: false,
+      ignorePublishFreeze: false,
+    },
+  );
+  assert.deepEqual(
+    parseCatalogRefreshArguments([
+      "https://api.example",
+      "/work",
+      "--ignore-publish-freeze",
+    ]),
+    {
+      baseURL: "https://api.example",
+      workRoot: "/work",
+      downloadOnly: false,
+      ignorePublishFreeze: true,
+    },
   );
   for (const values of [
     ["https://api.example", "/work", "--download-only"],
@@ -686,6 +710,222 @@ test("the refresh command line accepts only --download-only as a flag", () => {
     [],
   ]) {
     assert.throws(() => parseCatalogRefreshArguments(values), /Usage/);
+  }
+});
+
+// Inside the checked-in freeze for Comiket 109.
+const duringComiket109 = () => new Date("2026-12-29T10:30:00+09:00");
+
+test("a run inside a publish freeze takes no job and sends nothing", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    now: duringComiket109,
+  });
+  assert.ok(run.error instanceof CatalogPublishFreezeError);
+  assert.match(String(run.error), /frozen for Comiket 109/);
+  assert.deepEqual(run.pathsOfFirstRun, []);
+  assert.deepEqual(run.leaseIDsOfFirstRun, []);
+  assert.equal(run.downloadsInFirstRun, 0);
+});
+
+test("the operator can choose to run inside a publish freeze", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    now: duringComiket109,
+    ignorePublishFreeze: true,
+  });
+  // The run got as far as the importer, which refuses the small fixture.
+  assert.match(String(run.error), /main catalog/);
+  assert.equal(run.leaseIDsOfFirstRun.length, 1);
+});
+
+test("a download-only run is allowed inside a publish freeze", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    now: duringComiket109,
+    downloadOnly: true,
+  });
+  assert.equal(run.error, null);
+  assert.deepEqual(run.releaseErrorCodes, ["download_only"]);
+  assert.deepEqual(
+    run.paths.filter(
+      (path) => path !== "/api/v2/internal/catalog-refresh-jobs",
+    ),
+    [],
+  );
+});
+
+test("a release that an earlier run owes is sent inside a publish freeze", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 108,
+    database: 109,
+    firstReleaseIsLost: true,
+    nextRunNow: duringComiket109,
+  });
+  // The second run repeats the release, removes the files, and only then
+  // meets the freeze, before it takes another job.
+  assert.ok(run.nextRunError instanceof CatalogPublishFreezeError);
+  assert.deepEqual(run.releaseErrorCodes, [
+    "source_comiket_mismatch",
+    "source_comiket_mismatch",
+  ]);
+  assert.deepEqual(run.jobDirectoriesAfterNextRun, [otherJobID]);
+  assert.equal(run.leaseIDs.length, 1);
+});
+
+test("a completion that an earlier run owes is sent inside a publish freeze", async () => {
+  const run = await runRefreshWithSourceComiket({
+    job: 109,
+    database: 109,
+    now: duringComiket109,
+    resumeACompletingState: true,
+  });
+  // The version is active already; only the job row waits for its end.
+  assert.equal(run.error, null);
+  assert.deepEqual(run.completions, [
+    { jobID: mismatchJobID, versionID: "c109-v1-fixture" },
+  ]);
+  assert.deepEqual(run.events, [
+    { processed: true, versionID: "c109-v1-fixture", replayed: true },
+  ]);
+  assert.deepEqual(run.leaseIDsOfFirstRun, []);
+});
+
+test("a freeze that starts during a publication holds back the activation only", async () => {
+  for (const freezeStarts of [true, false]) {
+    const directory = mkdtempSync(join(tmpdir(), "cominavi-freeze-test-"));
+    const originalFetch = globalThis.fetch;
+    const originalSecret = process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
+    process.env.COMINAVI_CATALOG_PUBLISH_SECRET = "m".repeat(32);
+    const actions: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      const { action } = JSON.parse(
+        new TextDecoder().decode(init?.body as ArrayBuffer),
+      ) as { action: string };
+      const upload = new URL(String(input)).pathname.endsWith("/multipart");
+      actions.push(upload ? `upload:${action}` : action);
+      if (action === "status") return Response.json({ state: "absent" });
+      if (action === "claim") return Response.json({ claimed: true });
+      if (upload) {
+        return Response.json({ alreadyComplete: true, uploadID: null });
+      }
+      return Response.json({});
+    };
+    // The first reading of the clock is the check before the first request.
+    let readings = 0;
+    const now = () => {
+      readings += 1;
+      return new Date(
+        freezeStarts && readings > 1
+          ? "2026-12-28T18:00:00+09:00"
+          : "2026-12-28T17:59:59+09:00",
+      );
+    };
+    try {
+      const mainPath = join(directory, "main.sqlite");
+      const imagePath = join(directory, "image.sqlite");
+      createCatalogMainFixture(mainPath);
+      createCatalogImageFixture(imagePath);
+      const error = await publishCatalog({
+        baseURL: "http://127.0.0.1:8787",
+        claimID: randomUUID(),
+        mainPath,
+        imagePath,
+        outputPath: join(directory, "derived.sqlite"),
+        statePath: join(directory, "state.json"),
+        now,
+      }).then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      assert.equal(readings, 2);
+      // Everything before the activation was sent in both cases.
+      assert.equal(actions.includes("stage"), true);
+      assert.equal(actions.includes("ingest"), true);
+      if (freezeStarts) {
+        assert.ok(error instanceof CatalogPublishFreezeError);
+        assert.match(String(error), /no version became active/);
+        assert.equal(actions.includes("publish"), false);
+      } else {
+        assert.equal(error, null);
+        assert.equal(actions.at(-1), "publish");
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalSecret === undefined) {
+        delete process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
+      } else {
+        process.env.COMINAVI_CATALOG_PUBLISH_SECRET = originalSecret;
+      }
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a manual publication inside a publish freeze sends nothing", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalSecret = process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
+  process.env.COMINAVI_CATALOG_PUBLISH_SECRET = "m".repeat(32);
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return Response.json({});
+  };
+  try {
+    await assert.rejects(
+      publishCatalog({
+        baseURL: "http://127.0.0.1:8787",
+        claimID: randomUUID(),
+        // The freeze stops the command before it opens a file.
+        mainPath: "/nonexistent/main.sqlite",
+        imagePath: "/nonexistent/image.sqlite",
+        outputPath: "/nonexistent/derived.sqlite",
+        statePath: "/nonexistent/state.json",
+        now: duringComiket109,
+      }),
+      CatalogPublishFreezeError,
+    );
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) {
+      delete process.env.COMINAVI_CATALOG_PUBLISH_SECRET;
+    } else {
+      process.env.COMINAVI_CATALOG_PUBLISH_SECRET = originalSecret;
+    }
+  }
+});
+
+test("the manual publisher reads the freeze choice as an argument with no value", () => {
+  const required = [
+    "--base-url",
+    "https://catalog.example",
+    "--claim-id",
+    "11111111-1111-4111-8111-111111111111",
+    "--main",
+    "main.sqlite",
+    "--image",
+    "image.sqlite",
+    "--output",
+    "derived.sqlite",
+    "--state",
+    "state.json",
+  ];
+  assert.equal(
+    "ignorePublishFreeze" in parseCatalogPublisherArguments(required),
+    false,
+  );
+  for (const args of [
+    ["--ignore-publish-freeze", ...required],
+    [...required.slice(0, 4), "--ignore-publish-freeze", ...required.slice(4)],
+    [...required, "--ignore-publish-freeze"],
+  ]) {
+    const options = parseCatalogPublisherArguments(args);
+    assert.equal(options.ignorePublishFreeze, true);
+    assert.equal(options.statePath, "state.json");
   }
 });
 
@@ -774,6 +1014,8 @@ async function runRefreshWithSourceComiket(comiket: {
   sourceChangesDuringTheDownloads?: boolean;
   /** The run starts from the saved state of a lease that has the first job. */
   resumeAWorkingLease?: boolean;
+  /** The run starts from the saved state of a version that is published. */
+  resumeACompletingState?: boolean;
   /** The service sends the Comiket number of the job as text. */
   jobComiketNoIsText?: boolean;
   /** An editor in WAL mode changed the main file and left its log. */
@@ -785,6 +1027,9 @@ async function runRefreshWithSourceComiket(comiket: {
   /** The first job leaves the queue and a second one waits. */
   nextRunTakesAnotherJob?: boolean;
   changeDownloadedMainBeforeNextRun?: boolean;
+  now?: () => Date;
+  nextRunNow?: () => Date;
+  ignorePublishFreeze?: boolean;
 }): Promise<{
   error: unknown;
   nextRunError: unknown;
@@ -793,8 +1038,10 @@ async function runRefreshWithSourceComiket(comiket: {
   writeAheadLogExistsAfterNextRun: boolean;
   comiketNameInMainAfterNextRun: string | null;
   paths: string[];
+  pathsOfFirstRun: string[];
   releaseErrorCodes: string[];
   releases: Array<{ jobID: string; leaseID: string; errorCode: string }>;
+  completions: Array<{ jobID: string; versionID: string }>;
   attemptsOfFirstJob: number;
   leaseIDs: string[];
   leaseIDsOfFirstRun: string[];
@@ -846,6 +1093,7 @@ async function runRefreshWithSourceComiket(comiket: {
   const releases: Array<{ jobID: string; leaseID: string; errorCode: string }> =
     [];
   const leasedPairs = new Set<string>();
+  const completions: Array<{ jobID: string; versionID: string }> = [];
   const paths: string[] = [];
   const releaseErrorCodes: string[] = [];
   const leaseIDs: string[] = [];
@@ -891,6 +1139,7 @@ async function runRefreshWithSourceComiket(comiket: {
       leaseID: string;
       jobID?: string;
       errorCode?: string;
+      versionID?: string;
     };
     if (command.action === "lease") {
       if (!jobOfLease.has(command.leaseID)) {
@@ -955,11 +1204,29 @@ async function runRefreshWithSourceComiket(comiket: {
       }
       return Response.json({ accepted: true });
     }
+    if (command.action === "complete") {
+      completions.push({
+        jobID: command.jobID ?? "",
+        versionID: command.versionID ?? "",
+      });
+      return Response.json({ accepted: true });
+    }
     return Response.json({ error: "unexpected_command" }, { status: 400 });
   };
   try {
     const workRoot = join(directory, "work");
     mkdirSync(join(workRoot, otherJobID), { recursive: true });
+    if (comiket.resumeACompletingState) {
+      writeFileSync(
+        join(workRoot, "active-refresh.json"),
+        JSON.stringify({
+          leaseID: randomUUID(),
+          phase: "completing",
+          jobID: mismatchJobID,
+          versionID: "c109-v1-fixture",
+        }),
+      );
+    }
     if (comiket.resumeAWorkingLease) {
       mkdirSync(join(workRoot, mismatchJobID));
       writeFileSync(join(workRoot, mismatchJobID, "source-main.sqlite.gz"), "");
@@ -980,6 +1247,9 @@ async function runRefreshWithSourceComiket(comiket: {
     const events: CatalogRefreshRunEvent[] = [];
     const error = await runCatalogRefresh("http://127.0.0.1:8787", workRoot, {
       downloadOnly: comiket.downloadOnly,
+      ignorePublishFreeze: comiket.ignorePublishFreeze,
+      // Outside every freeze unless the test sets the clock.
+      now: comiket.now ?? (() => new Date("2026-12-24T12:00:00+09:00")),
       report: (event) => events.push(event),
     }).then(
       () => null,
@@ -990,6 +1260,7 @@ async function runRefreshWithSourceComiket(comiket: {
       "active-refresh.json",
     );
     const leaseIDsOfFirstRun = [...leaseIDs];
+    const pathsOfFirstRun = [...paths];
     const downloadsInFirstRun = downloads;
     let comiketNoInDownloadedMain: number | null = null;
     const downloaded = events.find((event) => "downloaded" in event);
@@ -1034,12 +1305,20 @@ async function runRefreshWithSourceComiket(comiket: {
     const nextRunError = await runCatalogRefresh(
       "http://127.0.0.1:8787",
       workRoot,
-      { report: (event) => eventsOfNextRun.push(event) },
+      {
+        now:
+          comiket.nextRunNow ?? (() => new Date("2026-12-24T12:00:00+09:00")),
+        report: (event) => eventsOfNextRun.push(event),
+      },
     ).then(
       () => null,
       (reason: unknown) => reason,
     );
-    if (!comiket.nextRunTakesTheSameJob && !comiket.nextRunTakesAnotherJob) {
+    if (
+      !comiket.nextRunTakesTheSameJob &&
+      !comiket.nextRunTakesAnotherJob &&
+      !comiket.nextRunNow
+    ) {
       assert.equal(nextRunError, null);
     }
     // No request may name a job together with a lease that did not get it.
@@ -1080,8 +1359,10 @@ async function runRefreshWithSourceComiket(comiket: {
       writeAheadLogExistsAfterNextRun,
       comiketNameInMainAfterNextRun,
       paths,
+      pathsOfFirstRun,
       releaseErrorCodes,
       releases,
+      completions,
       attemptsOfFirstJob: attempts.get(mismatchJobID) ?? 0,
       leaseIDs,
       leaseIDsOfFirstRun,

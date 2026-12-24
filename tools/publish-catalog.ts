@@ -12,6 +12,10 @@ import {
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { importCatalog, readNormalizedCatalogArtifact } from "./catalog-import";
+import {
+  assertCatalogPublishAllowed,
+  ignorePublishFreezeFlag,
+} from "./catalog-publish-freeze";
 import type { CatalogNormalizedDataV1 } from "../src/lib/server/catalogs";
 
 const partBytes = 10 * 1024 * 1024;
@@ -40,6 +44,10 @@ export interface CatalogPublisherOptions {
   sourceMD5AlreadyVerified?: boolean;
   sourceUpdatedAt?: string;
   renewLease?: () => Promise<void>;
+  /** Publish inside a publish freeze (tools/catalog-publish-freeze.ts). */
+  ignorePublishFreeze?: boolean;
+  /** The clock for the publish freeze. */
+  now?: () => Date;
 }
 
 interface UploadState {
@@ -63,6 +71,14 @@ export async function publishCatalog(
   options: CatalogPublisherOptions,
 ): Promise<string> {
   validatePublisherBaseURL(options.baseURL);
+  const assertNotFrozen = (beforeActivation = false) =>
+    assertCatalogPublishAllowed(
+      (options.now ?? (() => new Date()))(),
+      options.ignorePublishFreeze === true,
+      undefined,
+      beforeActivation,
+    );
+  assertNotFrozen();
   const secret = options.leaseID
     ? (process.env.COMINAVI_CATALOG_SCHEDULED_PUBLISH_SECRET ?? "")
     : (process.env.COMINAVI_CATALOG_PUBLISH_SECRET ?? "");
@@ -225,6 +241,9 @@ export async function publishCatalog(
     }
   }
   await renewLease(true);
+  // The import and the uploads take minutes, so a freeze can start meanwhile.
+  // Nothing before this request changes what an app downloads.
+  assertNotFrozen(true);
   await signedJSON(
     options,
     secret,
@@ -585,9 +604,11 @@ export function parseCatalogPublisherArguments(
   args: string[],
 ): CatalogPublisherOptions {
   const values = new Map<string, string>();
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index];
-    const value = args[index + 1];
+  // The one argument with no value. It is not a key of a pair.
+  const pairs = args.filter((value) => value !== ignorePublishFreezeFlag);
+  for (let index = 0; index < pairs.length; index += 2) {
+    const key = pairs[index];
+    const value = pairs[index + 1];
     if (!key?.startsWith("--") || !value)
       throw new Error("Arguments must be --key value pairs.");
     values.set(key, value);
@@ -619,6 +640,7 @@ export function parseCatalogPublisherArguments(
     ...(values.get("--source-updated-at")
       ? { sourceUpdatedAt: values.get("--source-updated-at")! }
       : {}),
+    ...(pairs.length !== args.length ? { ignorePublishFreeze: true } : {}),
   };
 }
 

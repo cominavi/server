@@ -16,6 +16,7 @@
     "catalog:publish": "tsx tools/publish-catalog.ts",
     "catalog:refresh": "tsx tools/run-catalog-refresh.ts",
     "catalog:download": "tsx tools/run-catalog-refresh.ts --download-only",
+    "catalog:diff": "tsx tools/diff-catalog-source.ts",
     "openapi:generate": "tsx tools/generate-openapi.ts --output openapi/cominavi-openapi.json",
     "openapi:check": "tsx tools/generate-openapi.ts --output openapi/cominavi-openapi.json --check",
     "fixture:automerge": "tsx tools/generate-automerge-v1-fixture.ts --write",
