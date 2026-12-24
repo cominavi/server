@@ -550,6 +550,48 @@ test("parent resolutions are accepted after other edits and in one frame", async
   );
 });
 
+test("a validation reads the whole history a fixed number of times", async () => {
+  const readsFor = async (count: number, storedFirst: boolean) => {
+    const { plan, devices, sessions, syncBoth } = await twoDevices();
+    const circles = Array.from({ length: count }, (_, index) => 9710 + index);
+    const roots = circles.map((wcID) => devices[0].edit(wcID));
+    for (const wcID of circles) devices[1].edit(wcID);
+    await syncBoth();
+    if (storedFirst) {
+      devices[1].edit(9709);
+      assert.equal(await plan.syncUntilQuiet(devices[1], sessions[1]), null);
+    }
+    const operationIDs = circles.map((wcID, index) =>
+      devices[0].apply(combine(wcID, roots[index]!)),
+    );
+    const reads = { getChanges: 0, getChangesMeta: 0, materialize: 0 };
+    const names = Object.keys(reads) as Array<keyof typeof reads>;
+    const plain = names.map((name) => automergeHandle[name]!);
+    for (const [index, name] of names.entries())
+      automergeHandle[name] = function (...parameters) {
+        const [object] = parameters;
+        if (name !== "materialize" || object === "/" || object === "_root")
+          reads[name] += 1;
+        return plain[index]!.apply(this, parameters);
+      };
+    try {
+      assert.equal(await plan.deliverNextFrame(devices[0], sessions[0]), true);
+    } finally {
+      for (const [index, name] of names.entries())
+        automergeHandle[name] = plain[index]!;
+    }
+    assert.equal(sessions[0].lastError(), null);
+    for (const operationID of operationIDs)
+      assert.equal(plan.serverHasOperation(operationID), true);
+    return reads;
+  };
+  for (const storedFirst of [false, true])
+    assert.deepEqual(
+      await readsFor(6, storedFirst),
+      await readsFor(1, storedFirst),
+    );
+});
+
 // The clients cannot show a plan in which two copies of one circle have the
 // same root, so one blocked device is the smaller damage.
 test("a second resolution that keeps the same root is refused", async () => {
