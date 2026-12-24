@@ -12,6 +12,7 @@ import {
 } from "../src/lib/server/plan-document";
 import { sha256Hex } from "../src/lib/server/auth-sessions";
 import { planSyncErrorEnvelope } from "../src/lib/server/sync-protocol";
+import { turnTakingDevices, turnTakingHistory } from "./turn-taking-history";
 
 const planID = "11111111-1111-4111-8111-111111111111";
 const userID = "0123456789abcdef0123456789abcdef";
@@ -88,6 +89,69 @@ test("Swift undo after a peer edit proves each change separately and as a batch"
     ],
     1,
   );
+});
+
+// Automerge 3.2.6 `fork_at` panics on this history (see replayHistory in
+// plan-document.ts). The validator called it for every frame of the Durable
+// Object and for every change of an offline branch.
+test("a frame is validated after two devices edited in turn", async () => {
+  const history = turnTakingHistory();
+  // Device 0 made the last edit, so its change extends the head. The change
+  // of device 1 also depends on its own previous change.
+  for (const { actor, user } of turnTakingDevices) {
+    // One handle, so `stored` is out of date when validation starts.
+    const stored = Automerge.load<PlanDocument>(Automerge.save(history));
+    const edited = changeAs(history, actor, operationUUID(790), {
+      type: "shared_plan.circle.presence.v1",
+      actorUserID: user,
+      payload: { v: 1, wcID: 9790, state: "active" },
+    });
+    const [candidate] = Automerge.applyChanges(stored, [
+      Automerge.getLastLocalChange(edited)!,
+    ]);
+    const result = await validatePlanMutation(
+      stored,
+      candidate,
+      contextFor(actor),
+    );
+    assert.deepEqual(
+      result.operations.map((operation) => operation.operationID),
+      [operationUUID(790)],
+    );
+    assert.deepEqual(result.heads, Automerge.getHeads(edited));
+    assert.equal(result.document.circles["9790"]?.presence.state, "active");
+  }
+});
+
+test("an offline change is validated after two devices edited in turn", async () => {
+  const history = turnTakingHistory();
+  const [offlineDevice, onlineDevice] = turnTakingDevices;
+  const activate = (
+    device: (typeof turnTakingDevices)[number],
+    index: number,
+  ) =>
+    changeAs(history, device.actor, operationUUID(index), {
+      type: "shared_plan.circle.presence.v1",
+      actorUserID: device.user,
+      payload: { v: 1, wcID: 9000 + index, state: "active" },
+    });
+  const offline = activate(offlineDevice, 791);
+  const current = activate(onlineDevice, 792);
+  const diagnostics: { stage: "validation"; sequential?: boolean } = {
+    stage: "validation",
+  };
+  const result = await validatePlanMutation(
+    current,
+    Automerge.merge(Automerge.clone(current), offline),
+    { ...contextFor(offlineDevice.actor), diagnostics },
+  );
+  assert.equal(diagnostics.sequential, false);
+  assert.deepEqual(
+    result.operations.map((operation) => operation.operationID),
+    [operationUUID(791)],
+  );
+  assert.equal(result.document.circles["9791"]?.presence.state, "active");
+  assert.equal(result.document.circles["9792"]?.presence.state, "active");
 });
 
 test("a returning editor cannot insert arbitrary ancestral dependencies", async () => {
@@ -2694,6 +2758,10 @@ function communicationOperation(
       value,
     },
   };
+}
+
+function contextFor(actor: string) {
+  return actor === actorID ? contextWithPeer() : peerContext();
 }
 
 function fresh(

@@ -81,6 +81,14 @@ export interface PlanMutationValidationContext {
   actors: ReadonlyMap<string, PlanActorAuthority>;
   activeMemberPublicIDs: ReadonlySet<string>;
   membershipEpoch: number;
+  /**
+   * True leaves out the conflicts that Automerge itself keeps: concurrent
+   * writes to one field, for example two values of one wanted quantity. Until
+   * the Durable Object received frames on a fork, it never reported these. It
+   * does not change which changes are accepted, and delete-versus-edit
+   * conflicts are always reported. See COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED.
+   */
+  suppressRegisterConflicts?: boolean;
 }
 
 export interface ValidatedPlanOperation {
@@ -123,6 +131,31 @@ export class PlanDocumentError extends Error {
     super(code);
   }
 }
+
+/**
+ * True for an error that says something about this server and nothing about
+ * the change bytes: a WebAssembly trap in Automerge, or a history replay that
+ * did not reproduce the stored history. The sender must be able to try again.
+ * Forged change bytes can also cause a trap. No frame of an unmodified client
+ * is known to, and the two cannot be told apart, so such a client is told to
+ * try again as well.
+ *
+ * A trap leaves its handle borrowed. `Automerge.change` then rolls back on the
+ * same handle, and that call replaces the trap by one of the plain errors of
+ * wasm-bindgen that the pattern lists.
+ */
+export function isPlanEngineFault(error: unknown): boolean {
+  return (
+    error instanceof WebAssembly.RuntimeError ||
+    error instanceof PlanHistoryReplayError ||
+    (error instanceof Error &&
+      /recursive use of an object|while it was borrowed|null pointer passed to rust/.test(
+        error.message,
+      ))
+  );
+}
+
+class PlanHistoryReplayError extends Error {}
 
 type PlanOperationRejectionReason =
   | "change_set"
@@ -176,7 +209,8 @@ export async function validatePlanMutation(
   let changes: Uint8Array[];
   try {
     changes = Automerge.getChanges(current, candidate);
-  } catch {
+  } catch (error) {
+    if (isPlanEngineFault(error)) throw error;
     throw invalidOperation("change_set");
   }
   const metrics = context.diagnostics;
@@ -196,144 +230,199 @@ export async function validatePlanMutation(
   );
   const finalHeads = sortedHeads(candidate);
   const operations: ValidatedPlanOperation[] = [];
-  let validationWorking = Automerge.clone(current);
-  let expectedWorking = Automerge.clone(current, {
-    actor: validationActorID(current),
-  });
+  let validationWorking = forkPlanDocument(current);
+  // Same content as validationWorking, written by the validator itself. It
+  // starts at the first change on top of validationWorking: that change has
+  // seen everything, so every legal change after it is on top as well.
+  let expectedWorking: Automerge.Doc<PlanDocument> | undefined;
   let expectedToActualOperationID = new Map<string, string>();
+  // The history that the sender knew, while that is less than
+  // validationWorking. All changes of a frame have one actor, so they are one
+  // chain, and one handle that moves along it serves a whole offline batch.
+  let senderBranch: Automerge.Doc<PlanDocument> | undefined;
+  // Forks for one change.
+  let trial: Automerge.Doc<PlanDocument> | undefined;
+  let resolutionBase: Automerge.Doc<PlanDocument> | undefined;
 
-  for (const item of sorted) {
-    if (metrics) {
-      metrics.changeIndex = operations.length;
-      metrics.dependencies = item.decoded.deps.length;
-      metrics.writes = item.decoded.ops.length;
-      delete metrics.operation;
-      delete metrics.sequential;
-    }
-    const actor = context.actors.get(item.decoded.actor);
-    if (
-      !actor ||
-      !actorIDPattern.test(item.decoded.actor) ||
-      item.decoded.actor !== context.frameActorID ||
-      actor.userPublicID !== context.frameUserPublicID
-    )
-      throw new PlanDocumentError("unregistered_plan_actor");
-    if (!context.activeMemberPublicIDs.has(actor.userPublicID))
-      throw new PlanDocumentError("unregistered_plan_actor");
+  // A handle keeps its WebAssembly memory until the garbage collector runs,
+  // and an isolate has 128 MB. Free each one when its last read is done. Note
+  // that a fork shares unchanged nested objects with its source, and
+  // Automerge.getConflicts on such an object reads from the source's handle.
+  try {
+    for (const item of sorted) {
+      if (metrics) {
+        metrics.changeIndex = operations.length;
+        metrics.dependencies = item.decoded.deps.length;
+        metrics.writes = item.decoded.ops.length;
+        delete metrics.operation;
+        delete metrics.sequential;
+      }
+      const actor = context.actors.get(item.decoded.actor);
+      if (
+        !actor ||
+        !actorIDPattern.test(item.decoded.actor) ||
+        item.decoded.actor !== context.frameActorID ||
+        actor.userPublicID !== context.frameUserPublicID
+      )
+        throw new PlanDocumentError("unregistered_plan_actor");
+      if (!context.activeMemberPublicIDs.has(actor.userPublicID))
+        throw new PlanDocumentError("unregistered_plan_actor");
 
-    let before: Automerge.Doc<PlanDocument>;
-    let after: Automerge.Doc<PlanDocument>;
-    const advancesWorking =
-      canonicalJSON(sortedHeads(validationWorking)) ===
-      canonicalJSON(item.decoded.deps.slice().sort());
-    try {
-      if (advancesWorking) {
-        before = validationWorking;
-        [after] = Automerge.applyChanges(validationWorking, [item.bytes]);
-        validationWorking = after;
-      } else {
-        before = Automerge.view(candidate, item.decoded.deps);
-        after = Automerge.view(candidate, [item.decoded.hash]);
+      const semanticOperationID = semanticOperationIDsByChange.get(
+        item.decoded.hash,
+      );
+      const advancesWorking =
+        canonicalJSON(sortedHeads(validationWorking)) ===
+        canonicalJSON(item.decoded.deps.slice().sort());
+      const onWorking =
+        advancesWorking || isAtChange(validationWorking, item.decoded.deps);
+      if (
+        !onWorking &&
+        !(senderBranch && isAtChange(senderBranch, item.decoded.deps))
+      ) {
+        freePlanDocument(senderBranch);
+        senderBranch = undefined;
+        senderBranch = replayHistory(candidate, item.decoded.deps);
       }
-    } catch {
-      throw invalidOperation("change_application");
-    }
-    const beforeOperations = before.operations;
-    const afterOperations = after.operations;
-    const inserted = Object.keys(afterOperations).filter(
-      (operationID) => !(operationID in beforeOperations),
-    );
-    if (inserted.length !== 1) throw invalidOperation("operation_binding");
-    const operationID = inserted[0]!;
-    if (
-      !isCanonicalSyncUUID(operationID) ||
-      semanticOperationIDsByChange.get(item.decoded.hash) !== operationID
-    )
-      throw invalidOperation("operation_binding");
-    const operation = withInvalidOperationReason("operation_payload", () => {
-      assertNoOperationConflict(after, operationID);
-      return parseOperation(afterOperations[operationID]);
-    });
-    if (metrics) {
-      metrics.operation = operation.type;
-      metrics.sequential = advancesWorking;
-    }
-    if (operation.actorUserID !== actor.userPublicID)
-      throw invalidOperation("member_reference");
-    withInvalidOperationReason("member_reference", () =>
-      validateOperationMemberReferences(
-        operation,
-        context.activeMemberPublicIDs,
-      ),
-    );
-    await withInvalidOperationReasonAsync("parent_resolution", () =>
-      assertParentResolutionDoesNotCollapseNestedConflicts(before, operation),
-    );
-    withInvalidOperationReason("exact_change_proof", () => {
-      if (advancesWorking) {
-        const reconstructed = reconstructSequentialExactPatch(
-          expectedWorking,
-          operationID,
-          operation,
-          item.decoded,
-          expectedToActualOperationID,
-          hasUnresolvedSemanticConflict(before, operation),
-          metrics,
+      const before = onWorking ? validationWorking : senderBranch!;
+      if (advancesWorking)
+        expectedWorking ??= forkPlanDocument(
+          validationWorking,
+          validationActorID(validationWorking),
         );
-        expectedWorking = reconstructed.document;
-        expectedToActualOperationID = reconstructed.expectedToActualOperationID;
-      } else {
-        reconstructExactPatch(
-          before,
-          operationID,
-          operation,
-          item.decoded,
-          metrics,
-        );
-      }
-    });
-    const payloadHash = await sha256Hex(canonicalJSON(operation.payload));
-    operations.push({
-      operationID,
-      operationType: operation.type,
-      actorID: item.decoded.actor,
-      actorUserID: operation.actorUserID,
-      changeHash: item.decoded.hash,
-      payloadHash,
-      payload: operation.payload,
-      committedHeads: finalHeads,
-      membershipEpoch: context.membershipEpoch,
-    });
-    if (!advancesWorking) {
+      else trial = forkPlanDocument(before, item.decoded.actor);
+      // `before` moves on below, and its conflicts with it. Only the check of
+      // a parent resolution needs the conflicts that the sender saw.
+      if (isParentResolution(candidate.operations[semanticOperationID ?? ""]))
+        resolutionBase = isolatedPlanDocument(before);
+
+      let after: Automerge.Doc<PlanDocument>;
       try {
-        [validationWorking] = Automerge.applyChanges(validationWorking, [
-          item.bytes,
-        ]);
-      } catch {
+        [after] = Automerge.applyChanges(before, [item.bytes]);
+        if (onWorking) validationWorking = after;
+        else {
+          senderBranch = after;
+          [validationWorking] = Automerge.applyChanges(validationWorking, [
+            item.bytes,
+          ]);
+        }
+      } catch (error) {
+        if (isPlanEngineFault(error)) throw error;
         throw invalidOperation("change_application");
       }
-      expectedWorking = Automerge.clone(validationWorking, {
-        actor: validationActorID(validationWorking),
+      const beforeOperations = before.operations;
+      const afterOperations = after.operations;
+      const inserted = Object.keys(afterOperations).filter(
+        (operationID) => !(operationID in beforeOperations),
+      );
+      if (inserted.length !== 1) throw invalidOperation("operation_binding");
+      const operationID = inserted[0]!;
+      if (
+        !isCanonicalSyncUUID(operationID) ||
+        semanticOperationID !== operationID
+      )
+        throw invalidOperation("operation_binding");
+      const operation = withInvalidOperationReason("operation_payload", () => {
+        assertNoOperationConflict(after, operationID);
+        return parseOperation(afterOperations[operationID]);
       });
-      expectedToActualOperationID = new Map();
+      if (metrics) {
+        metrics.operation = operation.type;
+        metrics.sequential = advancesWorking;
+      }
+      if (operation.actorUserID !== actor.userPublicID)
+        throw invalidOperation("member_reference");
+      withInvalidOperationReason("member_reference", () =>
+        validateOperationMemberReferences(
+          operation,
+          context.activeMemberPublicIDs,
+        ),
+      );
+      await withInvalidOperationReasonAsync("parent_resolution", async () => {
+        await assertParentResolutionDoesNotCollapseNestedConflicts(
+          resolutionBase ?? before,
+          operation,
+        );
+        assertDistinctParentRoots(validationWorking, item.decoded, operation);
+      });
+      withInvalidOperationReason("exact_change_proof", () => {
+        const semanticResolution = hasUnresolvedSemanticConflict(
+          before,
+          operation,
+        );
+        if (advancesWorking) {
+          const reconstructed = reconstructSequentialExactPatch(
+            expectedWorking!,
+            operationID,
+            operation,
+            item.decoded,
+            expectedToActualOperationID,
+            semanticResolution,
+            metrics,
+          );
+          expectedWorking = reconstructed.document;
+          expectedToActualOperationID =
+            reconstructed.expectedToActualOperationID;
+        } else {
+          reconstructExactPatch(
+            trial!,
+            operationID,
+            operation,
+            item.decoded,
+            semanticResolution,
+            metrics,
+          );
+        }
+      });
+      freePlanDocument(trial);
+      trial = undefined;
+      freePlanDocument(resolutionBase);
+      resolutionBase = undefined;
+      const payloadHash = await sha256Hex(canonicalJSON(operation.payload));
+      operations.push({
+        operationID,
+        operationType: operation.type,
+        actorID: item.decoded.actor,
+        actorUserID: operation.actorUserID,
+        changeHash: item.decoded.hash,
+        payloadHash,
+        payload: operation.payload,
+        committedHeads: finalHeads,
+        membershipEpoch: context.membershipEpoch,
+      });
     }
+
+    if (
+      canonicalJSON(sortedHeads(validationWorking)) !==
+      canonicalJSON(finalHeads)
+    )
+      throw invalidOperation("final_consistency");
+    if (
+      expectedWorking &&
+      canonicalJSON(contentProjection(expectedWorking)) !==
+        canonicalJSON(contentProjection(validationWorking))
+    )
+      throw invalidOperation("final_consistency");
+  } finally {
+    for (const document of [
+      expectedWorking,
+      senderBranch,
+      trial,
+      resolutionBase,
+    ])
+      freePlanDocument(document);
   }
 
-  if (
-    canonicalJSON(sortedHeads(validationWorking)) !== canonicalJSON(finalHeads)
-  )
-    throw invalidOperation("final_consistency");
   const working = validationWorking;
-  if (
-    canonicalJSON(contentProjection(expectedWorking)) !==
-    canonicalJSON(contentProjection(working))
-  )
-    throw invalidOperation("final_consistency");
   validateDocumentStructure(working, context.planID, context.comiketNo, false);
   const saved = Automerge.save(working);
   if (saved.byteLength > maximumSavedDocumentBytes)
     throw new PlanDocumentError("plan_document_limit");
-  const conflicts = await newlyIntroducedConflicts(current, working);
+  const conflicts = await newlyIntroducedConflicts(
+    current,
+    working,
+    context.suppressRegisterConflicts,
+  );
   return { document: working, operations, conflicts, heads: finalHeads, saved };
 }
 
@@ -821,22 +910,136 @@ function assertSemanticChangeMessages(
   return operationIDByChange;
 }
 
+/**
+ * A copy of `document` on its own Automerge handle. This is the only place
+ * that may call `Automerge.clone` (tests/automerge-fork-at.test.ts): clone
+ * calls `fork_at` for a view and for a document that is out of date, and
+ * `fork_at` must not run (see replayHistory). `document` must not be a view.
+ * It may be out of date, but only if its handle has other heads by now: after
+ * an applyChanges call that added nothing, the old document looks current here
+ * and `Automerge.clone` still calls `fork_at`.
+ */
+export function forkPlanDocument(
+  document: Automerge.Doc<PlanDocument>,
+  actor?: string,
+): Automerge.Doc<PlanDocument> {
+  const heads = Automerge.getHeads(document);
+  const handleHeads = Automerge.getBackend(document).getHeads();
+  if (heads.slice().sort().join() !== handleHeads.slice().sort().join())
+    return replayHistory(document, heads, actor);
+  return Automerge.clone(document, actor === undefined ? {} : { actor });
+}
+
+/**
+ * The document that consists of `heads` and their ancestors, on a new handle.
+ * `source` may be a view or out of date: its handle has the whole history.
+ *
+ * Automerge calls this `fork_at` (`Automerge.clone` of a view). In 3.2.6 its
+ * depth-first walk lists a change twice when another change depends both on it
+ * and on one of its descendants, and then it panics in WebAssembly
+ * (`ChangeCollector`: `MissingOps`). Automerge itself writes such dependencies
+ * when a device edits after it merged an edit that another device made on top
+ * of its own last edit: they are the heads plus the device's previous change.
+ * So two devices that edited in turn made about every second plan unusable
+ * for every later frame, and a panic can leave the WebAssembly instance
+ * damaged. Applying the same changes to an empty document has no such walk.
+ */
+function replayHistory(
+  source: Automerge.Doc<PlanDocument>,
+  heads: readonly string[],
+  actor?: string,
+): Automerge.Doc<PlanDocument> {
+  const history = Automerge.getChangesMetaSince(source, []);
+  const dependenciesByHash = new Map(
+    history.map((change) => [change.hash, change.deps]),
+  );
+  const wanted = new Set<string>();
+  const pending = heads.slice();
+  while (pending.length > 0) {
+    const hash = pending.pop()!;
+    if (wanted.has(hash)) continue;
+    const dependencies = dependenciesByHash.get(hash);
+    if (!dependencies)
+      throw new PlanHistoryReplayError("Change history is incomplete.");
+    wanted.add(hash);
+    pending.push(...dependencies);
+  }
+  // Both calls list the whole history in the same order; the check below
+  // fails if they ever do not.
+  const changes = Automerge.getAllChanges(source).filter((_, index) =>
+    wanted.has(history[index]?.hash ?? ""),
+  );
+  let replayed = Automerge.init<PlanDocument>(
+    actor === undefined ? {} : { actor },
+  );
+  // In parts: one call for 5,000 changes raises the WebAssembly memory from
+  // 68 MB to 226 MB, and that memory never shrinks. Parts of 250 add nothing.
+  for (let index = 0; index < changes.length; index += 250)
+    [replayed] = Automerge.applyChanges(
+      replayed,
+      changes.slice(index, index + 250),
+    );
+  // Automerge holds back a change whose dependencies are absent, without an
+  // error, so compare what it applied.
+  const applied = Automerge.getChangesMetaSince(replayed, []);
+  if (
+    applied.length !== wanted.size ||
+    applied.some((change) => !wanted.has(change.hash))
+  )
+    throw new PlanHistoryReplayError("Change history replay is incomplete.");
+  return replayed;
+}
+
+/** True when `document` holds the changes `heads` and their ancestors only. */
+function isAtChange(
+  document: Automerge.Doc<PlanDocument>,
+  heads: readonly string[],
+): boolean {
+  return (
+    Automerge.getHeads(document).every((head) => heads.includes(head)) &&
+    Automerge.hasHeads(document, heads.slice())
+  );
+}
+
+/** A fork whose nested objects also belong to its own handle. */
+function isolatedPlanDocument(
+  document: Automerge.Doc<PlanDocument>,
+): Automerge.Doc<PlanDocument> {
+  const copy = forkPlanDocument(document);
+  return Automerge.view(copy, Automerge.getHeads(copy));
+}
+
+/** Only for a document that no other document and no caller still uses. */
+function freePlanDocument(
+  document: Automerge.Doc<PlanDocument> | undefined,
+): void {
+  if (!document) return;
+  try {
+    Automerge.free(document);
+  } catch {
+    // A trap leaves the handle borrowed, and then it cannot be freed. The
+    // error of the trap itself is on its way to the caller.
+  }
+}
+
+/**
+ * Compares a change with the one that Automerge writes for the operation on
+ * `base`, a fork of the document that the sender knew. The fork must have the
+ * sender's actor: Automerge includes that actor's previous change in the
+ * dependencies even if a peer head already descends from it. A fresh
+ * validation actor would omit that dependency and reject a legitimate
+ * returning editor.
+ */
 function reconstructExactPatch(
-  before: Automerge.Doc<PlanDocument>,
+  base: Automerge.Doc<PlanDocument>,
   operationID: string,
   operation: PlanOperation,
   actualChange: ReturnType<typeof Automerge.decodeChange>,
+  semanticResolution: boolean,
   metrics?: SyncMetrics,
 ): void {
-  // This one-change fork is discarded, never merged. Reproduce the
-  // sender's actor here because Automerge includes its previous change
-  // even if a peer head already descends from it. A fresh validation actor
-  // would omit that dependency and reject a legitimate returning editor.
-  const base = Automerge.clone(before, { actor: actualChange.actor });
   const expected = Automerge.change(base, (draft) =>
-    applyPlanOperation(draft, operationID, operation, {
-      semanticResolution: hasUnresolvedSemanticConflict(before, operation),
-    }),
+    applyPlanOperation(draft, operationID, operation, { semanticResolution }),
   );
   const expectedBytes = Automerge.getLastLocalChange(expected);
   if (!expectedBytes) throw invalidOperation();
@@ -1333,19 +1536,30 @@ function assertNoOperationConflict(
 async function newlyIntroducedConflicts(
   before: Automerge.Doc<PlanDocument>,
   after: Automerge.Doc<PlanDocument>,
+  suppressRegisterConflicts = false,
 ): Promise<PlanConflict[]> {
-  const beforeConflicts = await nativeDocumentConflicts(before);
-  const afterConflicts = await nativeDocumentConflicts(after);
-  const known = new Set(beforeConflicts.map((conflict) => conflict.conflictID));
   const introducedOperationIDs = new Set(
     Object.keys(after.operations).filter(
       (operationID) => !(operationID in before.operations),
     ),
   );
-  return uniqueConflicts([
-    ...afterConflicts.filter((conflict) => !known.has(conflict.conflictID)),
-    ...(await semanticDeletionConflicts(after, introducedOperationIDs)),
-  ]);
+  const conflicts = await semanticDeletionConflicts(
+    after,
+    introducedOperationIDs,
+  );
+  if (!suppressRegisterConflicts) {
+    const known = new Set(
+      (await nativeDocumentConflicts(before)).map(
+        (conflict) => conflict.conflictID,
+      ),
+    );
+    conflicts.push(
+      ...(await nativeDocumentConflicts(after)).filter(
+        (conflict) => !known.has(conflict.conflictID),
+      ),
+    );
+  }
+  return uniqueConflicts(conflicts);
 }
 
 async function documentConflicts(
@@ -1810,6 +2024,45 @@ function cloneNeed(value: PlanNeed): PlanNeed {
     ),
     fulfilledQuantity: value.fulfilledQuantity,
   };
+}
+
+function isParentResolution(operation: PlanOperation | undefined): boolean {
+  return (
+    operation?.type === "shared_plan.circle.resolve_parent.v1" ||
+    operation?.type === "shared_plan.need.resolve_parent.v1"
+  );
+}
+
+/**
+ * Two members can combine the same copies at the same time and select the same
+ * one. Both results then keep its root, and the clients (1.0, 1.0.1) cannot
+ * show a plan in which two copies of one parent have one root. `document` has
+ * the change and everything that the server already committed.
+ */
+function assertDistinctParentRoots(
+  document: Automerge.Doc<PlanDocument>,
+  change: ReturnType<typeof Automerge.decodeChange>,
+  operation: PlanOperation,
+): void {
+  if (!isParentResolution(operation)) return;
+  const key = String(
+    operation.type === "shared_plan.need.resolve_parent.v1"
+      ? operation.payload.needID
+      : operation.payload.wcID,
+  );
+  const written = change.ops.find(
+    (candidate) => candidate.action === "makeMap" && candidate.key === key,
+  );
+  if (!written) throw invalidOperation();
+  // By object ID, because a need can belong to a circle copy that is not the
+  // visible one.
+  const handle = Automerge.getBackend(document);
+  const roots = handle.getAll(written.obj, key).map(([, objectID]) => {
+    const copy: unknown = handle.materialize(String(objectID));
+    if (!isPlainRecord(copy)) throw invalidOperation();
+    return String(copy.rootOperationID);
+  });
+  if (new Set(roots).size !== roots.length) throw invalidOperation();
 }
 
 function forceParentWrite<T extends object>(

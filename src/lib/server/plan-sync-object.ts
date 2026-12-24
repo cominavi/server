@@ -27,6 +27,8 @@ import { PlanSyncDiagnostics, type SyncMetrics } from "./plan-sync-diagnostics";
 import { SerializedOperationQueue } from "./serialized-operation-queue";
 import {
   canonicalJSON,
+  forkPlanDocument,
+  isPlanEngineFault,
   operationEventPayload,
   operationI18nKey,
   PlanDocumentError,
@@ -508,8 +510,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         const syncState = Automerge.decodeSyncState(
           new Uint8Array(session.sync_state),
         );
+        // Receive on a fork. Automerge advances the handle that it receives
+        // on, and `current` must stay the stored document, also for Automerge.
         const [candidate, receivedState] = Automerge.receiveSyncMessage(
-          current,
+          forkPlanDocument(current),
           syncState,
           payload,
         );
@@ -558,7 +562,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         }
 
         metrics.stage = "commit";
-        const committedDocument = validated?.document ?? current;
+        // `candidate`, not `current`, when no change was applied: its handle
+        // also holds a received change whose dependencies are still absent,
+        // and the reply must ask for those dependencies.
+        const committedDocument = validated?.document ?? candidate;
         const [outgoingState, outgoing] = Automerge.generateSyncMessage(
           committedDocument,
           receivedState,
@@ -768,16 +775,21 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           return reject(error.code, 4422, error.details);
         if (error instanceof SyncProtocolError) return reject(error.code);
         // Storage/authority failures and lost replies don't invalidate the
-        // client's edits. Never retry malformed or unverified change bytes.
-        const transient = [
-          "authority",
-          "session",
-          "receipt",
-          "actor",
-          "outbox",
-          "commit",
-          "reply",
-        ].includes(metrics.stage);
+        // client's edits, and neither does a fault of Automerge itself: a
+        // client treats a final error as a defect of its own content and
+        // blocks the plan. Never retry change bytes that Automerge or the
+        // validator refused.
+        const transient =
+          isPlanEngineFault(error) ||
+          [
+            "authority",
+            "session",
+            "receipt",
+            "actor",
+            "outbox",
+            "commit",
+            "reply",
+          ].includes(metrics.stage);
         reject(
           transient ? "sync_temporarily_unavailable" : "invalid_sync_frame",
           transient ? 4503 : 4400,
@@ -856,6 +868,8 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
           snapshot.members.map((member) => member.userPublicID),
         ),
         membershipEpoch: snapshot.membershipEpoch,
+        suppressRegisterConflicts:
+          this.env.COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED !== "true",
       });
       metrics.stage = "outbox";
       const outbox = await this.prepareNotificationOutbox(

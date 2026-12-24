@@ -38,6 +38,11 @@ interface CominaviWorkerEnv {
    * recoverable: "1" to "604800". Absent or any other value: recovery is
    * off. */
   COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS?: string;
+  /** "true" records register conflicts of Shared Plans (two concurrent writes
+   * to one field) in the conflict ledger and notifies the members of them.
+   * Production never did either, and no released client was tested with it, so
+   * the variable is not set and only delete-versus-edit conflicts are. */
+  COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED?: string;
   TWITTERAPI_IO_API_KEY: string;
   COMINAVI_DB: D1Database;
   COMINAVI_FOLLOWING_SNAPSHOTS: KVNamespace;
