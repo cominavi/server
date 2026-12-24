@@ -740,7 +740,8 @@ async function contestedPlan(name: string, combined: boolean) {
   await syncBoth();
   const values = (device: Device) => {
     const [target, key] = register(device.document, needID);
-    return Object.values(Automerge.getConflicts(target, key) ?? { value });
+    const shown = (target as Record<string, unknown>)[key];
+    return Object.values(Automerge.getConflicts(target, key) ?? { shown });
   };
   assert.deepEqual(values(first), combined ? [value] : [value, value]);
 
