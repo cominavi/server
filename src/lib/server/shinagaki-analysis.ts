@@ -38,6 +38,7 @@ export interface ShinagakiAnalysisProduct {
   contentTags: string[];
   ageRating: string;
   priceJPY?: number;
+  soldSeparately?: boolean;
   size?: string;
   pageCount?: number;
   quantityLimit?: number;
@@ -169,11 +170,12 @@ export function normalizeShinagakiAnalysis(
     confidence: unitInterval(record.overallConfidence),
     // The labeling harness states whether the post is this circle's menu for
     // this event. The C108 generation has no such verdict; there a record is
-    // usable when something was read.
+    // usable when something was read, even if that is only a set.
     usable:
       typeof derived.usable === "boolean"
         ? derived.usable
-        : record.status !== "insufficient" && products.length > 0,
+        : record.status !== "insufficient" &&
+          products.length + offers.length > 0,
     verdict,
     summary: Object.keys(summaryValue).length === 0 ? undefined : summaryValue,
     printed: dropUndefined({
@@ -226,6 +228,12 @@ function normalizeProduct(value: unknown): ShinagakiAnalysisProduct[] {
       contentTags: textsOf(product.content_tags),
       ageRating: textOf(product.age_rating) ?? "unknown",
       priceJPY: countOf(product.price_jpy),
+      // Only the C108 generation states this; the newer contract puts an item
+      // that is not sold alone in an offer.
+      soldSeparately:
+        typeof product.standalone_available === "boolean"
+          ? product.standalone_available
+          : undefined,
       size: textOf(specifications.size),
       pageCount: countOf(specifications.page_count),
       quantityLimit: countOf(sales.quantity_limit),

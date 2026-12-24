@@ -181,6 +181,7 @@ test("the post route serves both generations of imported analyses with cache hea
           contentTags: [],
           ageRating: "all_ages",
           priceJPY: 1000,
+          soldSeparately: true,
           size: "B5",
           pageCount: 28,
           saleDays: [],
@@ -431,8 +432,21 @@ test("a malformed stored result is read as far as it goes and never fails the re
   assert.deepEqual(odd.offers, [
     { id: "offer_001", type: "other", contents: [], confidence: 0 },
   ]);
-  // The C108 generation has no verdict: something read means usable.
+  // The C108 generation has no verdict: something read means usable, also when
+  // that is only a set, and an item sold only in a set says so.
   assert.equal(odd.usable, true);
+  const setOnly = normalizeShinagakiAnalysis({
+    ...record,
+    resultJSON: JSON.stringify({ offers: [{ id: "offer_001" }] }),
+  });
+  assert.equal(setOnly.usable, true);
+  const bundled = normalizeShinagakiAnalysis({
+    ...record,
+    resultJSON: JSON.stringify({
+      products: [{ id: "product_001", standalone_available: false }],
+    }),
+  });
+  assert.equal(bundled.products[0]?.soldSeparately, false);
 });
 
 test("the analysis contract is public and open to new vocabulary", async () => {

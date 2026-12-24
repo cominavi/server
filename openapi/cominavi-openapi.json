@@ -16580,6 +16580,10 @@
                                 "maximum": 9007199254740991,
                                 "description": "Japanese yen. 0 is a free item."
                               },
+                              "soldSeparately": {
+                                "type": "boolean",
+                                "description": "False when the item is only sold as part of an offer. Absent when not known."
+                              },
                               "size": {
                                 "type": "string"
                               },

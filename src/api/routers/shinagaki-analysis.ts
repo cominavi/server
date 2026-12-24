@@ -55,6 +55,12 @@ const productSchema = z.object({
     ),
   ageRating: z.string().describe("all_ages, R15, R18, or unknown."),
   priceJPY: priceSchema.optional(),
+  soldSeparately: z
+    .boolean()
+    .optional()
+    .describe(
+      "False when the item is only sold as part of an offer. Absent when not known.",
+    ),
   size: z.string().optional(),
   pageCount: z.number().int().nonnegative().optional(),
   quantityLimit: z
