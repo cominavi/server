@@ -245,11 +245,14 @@ function tryEdit(world: World, replica: number): Doc | null {
   // form it expects. Both forms are generated.
   const semanticResolution = random.chance(0.35);
   try {
+    // With the old code: the current validator also accepts a repeated write of
+    // a value that nothing contests in the register, on purpose (see the tests
+    // of the shown value in plan-sync-membership-fence.test.ts).
     const edited = Automerge.change(
       document,
       { message: `operation:${operationID}`, time: historyTime },
       (draft) =>
-        applyPlanOperation(draft, operationID, operation, {
+        reference.applyPlanOperation(draft, operationID, operation, {
           semanticResolution,
         }),
     );

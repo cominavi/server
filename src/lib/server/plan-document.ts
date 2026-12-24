@@ -645,15 +645,7 @@ export function applyPlanOperation(
     case "shared_plan.need.wanted_quantity.v1": {
       const need = requiredNeed(circle, payload.needID);
       const quantity = requiredQuantity(payload.wantedQuantity);
-      if (
-        need.wantedQuantity === quantity &&
-        !hasRegisterConflict(need, "wantedQuantity")
-      )
-        throw invalidOperation();
-      if (
-        need.wantedQuantity === quantity &&
-        hasRegisterConflict(need, "wantedQuantity")
-      )
+      if (need.wantedQuantity === quantity)
         forceRegisterWrite(draft, need, "wantedQuantity", quantity);
       else writeStoredValue(need, "wantedQuantity", quantity);
       break;
@@ -662,15 +654,7 @@ export function applyPlanOperation(
       const need = requiredNeed(circle, payload.needID);
       const buyerUserID = requiredPublicID(payload.buyerUserID);
       const quantity = requiredQuantity(payload.quantity);
-      if (
-        (need.buyerAllocations[buyerUserID] ?? 0) === quantity &&
-        !hasRegisterConflict(need.buyerAllocations, buyerUserID)
-      )
-        throw invalidOperation();
-      if (
-        (need.buyerAllocations[buyerUserID] ?? 0) === quantity &&
-        hasRegisterConflict(need.buyerAllocations, buyerUserID)
-      )
+      if ((need.buyerAllocations[buyerUserID] ?? 0) === quantity)
         forceRegisterWrite(draft, need.buyerAllocations, buyerUserID, quantity);
       else writeStoredValue(need.buyerAllocations, buyerUserID, quantity);
       break;
@@ -678,15 +662,7 @@ export function applyPlanOperation(
     case "shared_plan.need.fulfilled_quantity.v1": {
       const need = requiredNeed(circle, payload.needID);
       const quantity = requiredQuantity(payload.fulfilledQuantity);
-      if (
-        need.fulfilledQuantity === quantity &&
-        !hasRegisterConflict(need, "fulfilledQuantity")
-      )
-        throw invalidOperation();
-      if (
-        need.fulfilledQuantity === quantity &&
-        hasRegisterConflict(need, "fulfilledQuantity")
-      )
+      if (need.fulfilledQuantity === quantity)
         forceRegisterWrite(draft, need, "fulfilledQuantity", quantity);
       else writeStoredValue(need, "fulfilledQuantity", quantity);
       break;
@@ -697,15 +673,7 @@ export function applyPlanOperation(
       if (!communicationKeyPattern.test(key)) throw invalidOperation();
       const value = requiredCommunicationValue(payload.value);
       if (
-        canonicalJSON(active.communicationState[key]) ===
-          canonicalJSON(value) &&
-        !hasRegisterConflict(active.communicationState, key)
-      )
-        throw invalidOperation();
-      if (
-        canonicalJSON(active.communicationState[key]) ===
-          canonicalJSON(value) &&
-        hasRegisterConflict(active.communicationState, key)
+        canonicalJSON(active.communicationState[key]) === canonicalJSON(value)
       )
         forceRegisterWrite(draft, active.communicationState, key, value);
       else writeStoredValue(active.communicationState, key, value);
@@ -2506,6 +2474,12 @@ function cloneResolutionValue(value: unknown): unknown {
   return value;
 }
 
+/**
+ * Writes the value that a register already has, as iOS does to close a
+ * question. iOS finds questions in the operations. One can be open while the
+ * register has a single value, because a parent resolution replaced the copy
+ * with the other value.
+ */
 function forceRegisterWrite(
   _draft: PlanDocument,
   object: object,
