@@ -19,6 +19,7 @@ const verifier = "v".repeat(43);
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const requestId = "22222222-2222-4222-8222-222222222222";
 const clientInstanceID = "44444444-4444-4444-8444-444444444444";
+const completionLifetimeSeconds = 2 * 60 * 60;
 
 test("Circle.ms PKCE start, callback, and completion never expose provider credentials", async () => {
   const database = setup();
@@ -258,13 +259,13 @@ test("completion expiry after claim rolls back every authoritative auth row", as
     101,
   );
   // Request entry and claim occur at 102, but the injected final clock crosses
-  // the 221-second completion expiry after credential/session preparation.
+  // the completion expiry after credential/session preparation.
   await assert.rejects(
     completeCirclemsAuthentication(
       configured,
       { requestId, clientInstanceID, completionCode, codeVerifier: verifier },
       102_000,
-      () => 222,
+      () => 101 + completionLifetimeSeconds,
     ),
     (error: unknown) => hasCode(error, "circlems_oauth_unavailable"),
   );
@@ -298,6 +299,77 @@ test("completion expiry after claim rolls back every authoritative auth row", as
       },
     ],
   );
+});
+
+test("a lost completion request can be repeated for two hours, by its own app only", async () => {
+  const begin = async () => {
+    const database = setup();
+    const configured = bindings(database);
+    const start = await startCirclemsOAuth(
+      configured,
+      "authenticate",
+      {
+        requestId,
+        clientInstanceID,
+        environment: "production",
+        codeChallenge: challenge,
+      },
+      undefined,
+      100,
+    );
+    const state = new URL(start.authorizationURL).searchParams.get("state")!;
+    const callback = (now: number) =>
+      finishCirclemsOAuthCallback(
+        configured,
+        state,
+        "provider-code",
+        circleFetcher(42, "Circle Alice"),
+        now,
+      );
+    const completionCode = await callback(101);
+    const input = {
+      requestId,
+      clientInstanceID,
+      completionCode,
+      codeVerifier: verifier,
+    };
+    const complete = (changes: Partial<typeof input>, now: number) =>
+      completeCirclemsAuthentication(
+        configured,
+        { ...input, ...changes },
+        now * 1_000,
+        () => now,
+      );
+    return { database, callback, completionCode, complete };
+  };
+  const unavailable = (error: unknown) =>
+    hasCode(error, "circlems_oauth_unavailable");
+  const lastSecond = 101 + completionLifetimeSeconds - 1;
+
+  const flow = await begin();
+  assert.equal(
+    await processExpiredCirclemsOAuth(flow.database.binding, lastSecond * 1000),
+    0,
+  );
+  for (const wrong of [
+    { codeVerifier: "w".repeat(43) },
+    { requestId: "33333333-3333-4333-8333-333333333333" },
+    { clientInstanceID: "55555555-5555-4555-8555-555555555555" },
+  ]) {
+    await assert.rejects(flow.complete(wrong, lastSecond), unavailable);
+  }
+  const completion = await flow.complete({}, lastSecond);
+  assert.equal(completion.user.displayName, "Circle Alice");
+  // The answer was lost too: the same request gives the same session.
+  assert.deepEqual(await flow.complete({}, lastSecond + 60), completion);
+
+  // The callback URL gives the code again only while the start is valid.
+  const repeated = await begin();
+  assert.equal(await repeated.callback(699), repeated.completionCode);
+  await assert.rejects(repeated.callback(700), unavailable);
+
+  const expired = await begin();
+  await assert.rejects(expired.complete({}, lastSecond + 1), unavailable);
 });
 
 test("Circle OAuth start must be created after the latest logout fence", async () => {
@@ -526,7 +598,14 @@ test("expired unclaimed Circle starts and staged credentials are scrubbed", asyn
       "SELECT credential_ciphertext FROM circlems_oauth_completions",
     )[0]?.credential_ciphertext,
   );
-  assert.equal(await processExpiredCirclemsOAuth(database.binding, 701_000), 2);
+  assert.equal(await processExpiredCirclemsOAuth(database.binding, 701_000), 1);
+  assert.equal(
+    await processExpiredCirclemsOAuth(
+      database.binding,
+      (101 + completionLifetimeSeconds) * 1_000,
+    ),
+    1,
+  );
   assert.equal(
     database.rows("SELECT count(*) AS count FROM circlems_oauth_starts")[0]
       ?.count,

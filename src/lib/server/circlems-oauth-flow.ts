@@ -51,7 +51,13 @@ import {
 import { loadUserProfile, type UserProfile } from "./users";
 
 const startLifetimeSeconds = 10 * 60;
-const completionLifetimeSeconds = 2 * 60;
+// The app before 1.0.2 keeps a flow for 30 days after its first completion
+// request and treats no error as final. If that request is lost and the code
+// expires, the person cannot start another Circle.ms sign-in. No delay was
+// measured for this request; the longest one between a lost refresh answer and
+// its retry was 76 minutes. PKCE makes the code useless to others, except to a
+// party that started the flow itself, so do not make this longer without need.
+const completionLifetimeSeconds = 2 * 60 * 60;
 const processingRecoverySeconds = 60;
 const canonicalPKCE = /^[A-Za-z0-9_-]{43}$/;
 const canonicalVerifier = /^[A-Za-z0-9._~-]{43,128}$/;
