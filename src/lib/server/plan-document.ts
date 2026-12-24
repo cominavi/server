@@ -242,7 +242,8 @@ export async function validatePlanMutation(
   let senderBranch: Automerge.Doc<PlanDocument> | undefined;
   // Forks for one change.
   let trial: Automerge.Doc<PlanDocument> | undefined;
-  let resolutionBase: Automerge.Doc<PlanDocument> | undefined;
+  // One read of the history serves every parent resolution of the frame.
+  let history: PlanHistory | undefined;
 
   // A handle keeps its WebAssembly memory until the garbage collector runs,
   // and an isolate has 128 MB. Free each one when its last read is done. Note
@@ -291,10 +292,29 @@ export async function validatePlanMutation(
           validationActorID(validationWorking),
         );
       else trial = forkPlanDocument(before, item.decoded.actor);
-      // `before` moves on below, and its conflicts with it. Only the check of
-      // a parent resolution needs the conflicts that the sender saw.
-      if (isParentResolution(candidate.operations[semanticOperationID ?? ""]))
-        resolutionBase = isolatedPlanDocument(before);
+      // A parent resolution is compared with the copies that the sender saw.
+      // `before` moves on below, and its conflicts with it, so that check runs
+      // here. Its refusal waits until the earlier checks have passed.
+      let resolutionCheck: { refusal?: unknown } | undefined;
+      const resolution = parentResolutionInChange(
+        candidate,
+        semanticOperationID,
+        item.decoded.hash,
+      );
+      if (resolution) {
+        try {
+          history ??= planHistory(candidate);
+          await assertParentResolutionDoesNotCollapseNestedConflicts(
+            before,
+            parseOperation(resolution),
+            history,
+          );
+          resolutionCheck = {};
+        } catch (error) {
+          if (!(error instanceof PlanDocumentError)) throw error;
+          resolutionCheck = { refusal: error };
+        }
+      }
 
       let after: Automerge.Doc<PlanDocument>;
       try {
@@ -338,11 +358,10 @@ export async function validatePlanMutation(
           context.activeMemberPublicIDs,
         ),
       );
-      await withInvalidOperationReasonAsync("parent_resolution", async () => {
-        await assertParentResolutionDoesNotCollapseNestedConflicts(
-          resolutionBase ?? before,
-          operation,
-        );
+      withInvalidOperationReason("parent_resolution", () => {
+        if (!isParentResolution(operation)) return;
+        if (!resolutionCheck) throw invalidOperation();
+        if (resolutionCheck.refusal) throw resolutionCheck.refusal;
         assertDistinctParentRoots(validationWorking, item.decoded, operation);
       });
       withInvalidOperationReason("exact_change_proof", () => {
@@ -376,8 +395,6 @@ export async function validatePlanMutation(
       });
       freePlanDocument(trial);
       trial = undefined;
-      freePlanDocument(resolutionBase);
-      resolutionBase = undefined;
       const payloadHash = await sha256Hex(canonicalJSON(operation.payload));
       operations.push({
         operationID,
@@ -404,12 +421,7 @@ export async function validatePlanMutation(
     )
       throw invalidOperation("final_consistency");
   } finally {
-    for (const document of [
-      expectedWorking,
-      senderBranch,
-      trial,
-      resolutionBase,
-    ])
+    for (const document of [expectedWorking, senderBranch, trial])
       freePlanDocument(document);
   }
 
@@ -999,14 +1011,6 @@ function isAtChange(
     Automerge.getHeads(document).every((head) => heads.includes(head)) &&
     Automerge.hasHeads(document, heads.slice())
   );
-}
-
-/** A fork whose nested objects also belong to its own handle. */
-function isolatedPlanDocument(
-  document: Automerge.Doc<PlanDocument>,
-): Automerge.Doc<PlanDocument> {
-  const copy = forkPlanDocument(document);
-  return Automerge.view(copy, Automerge.getHeads(copy));
 }
 
 /** Only for a document that no other document and no caller still uses. */
@@ -1600,8 +1604,8 @@ async function nativeDocumentConflicts(
   };
   visit(document, []);
   if (descriptors.length === 0) return [];
-  const decodedChanges = decodedDocumentChanges(document);
-  const changeByOperation = changeHashByOperationID(document, decodedChanges);
+  const history = documentChanges(document);
+  const changeByOperation = changeHashByOperationID(history);
   return Promise.all(
     descriptors.flatMap(({ path, operationIDs }) => {
       const changeHashes = Array.from(
@@ -1694,8 +1698,8 @@ function semanticDeletionConflictDescriptors(
   ) {
     return [];
   }
-  const decodedChanges = decodedDocumentChanges(document);
-  const changeByOperation = changeHashByOperationID(document, decodedChanges);
+  const history = documentChanges(document);
+  const changeByOperation = changeHashByOperationID(history);
   const operations = operationEntries.map(([operationID, value]) => {
     const operation = parseOperation(value);
     const objectID = Automerge.getObjectId(value);
@@ -1703,7 +1707,7 @@ function semanticDeletionConflictDescriptors(
     if (!changeHash) throw invalidOperation();
     return { operationID, operation, changeHash };
   });
-  const graph = changeAncestry(document, decodedChanges);
+  const graph = changeAncestry(history);
   const conflicts: Array<{
     path: Array<string | number>;
     changeHashes: [string, string];
@@ -2074,9 +2078,53 @@ function forceParentWrite<T extends object>(
   writeStoredValue(object, key, value);
 }
 
+/** The record that the change itself wrote, if it is a parent resolution. */
+function parentResolutionInChange(
+  candidate: Automerge.Doc<PlanDocument>,
+  operationID: string | undefined,
+  changeHash: string,
+): PlanOperation | undefined {
+  const latest = candidate.operations[operationID ?? ""];
+  if (!latest || !isParentResolution(latest)) return undefined;
+  // A later change of the frame may have changed it, so read it as of here.
+  const objectID = Automerge.getObjectId(latest);
+  if (!objectID) return undefined;
+  const record = Automerge.getBackend(candidate).materialize(objectID, [
+    changeHash,
+  ]) as PlanOperation;
+  return isParentResolution(record) ? record : undefined;
+}
+
+/**
+ * The object at `path` in the history of `heads`, or now. `materialize` with
+ * a state gives a value that Automerge.getConflicts accepts, and it reads
+ * only this object. `Automerge.view` reads the whole document.
+ */
+function objectIDAtPath(
+  document: Automerge.Doc<PlanDocument>,
+  path: readonly string[],
+  heads?: string[],
+): string | undefined {
+  const handle = Automerge.getBackend(document);
+  let objectID = "_root";
+  for (const part of path) {
+    const value = handle.getWithType(objectID, part, heads);
+    if (value?.[0] !== "map") return undefined;
+    objectID = value[1];
+  }
+  return objectID;
+}
+
+/**
+ * `document` must hold exactly what the sender had seen. The check reads the
+ * handle and not the nested objects of `document`: after a fork those can
+ * still belong to the source, and Automerge.getConflicts would read the
+ * conflicts of the source. `history` may contain more changes.
+ */
 async function assertParentResolutionDoesNotCollapseNestedConflicts(
   document: Automerge.Doc<PlanDocument>,
   operation: PlanOperation,
+  { changeByOperation, graph }: PlanHistory,
 ): Promise<void> {
   if (
     operation.type !== "shared_plan.circle.resolve_parent.v1" &&
@@ -2087,51 +2135,47 @@ async function assertParentResolutionDoesNotCollapseNestedConflicts(
     requiredInteger(operation.payload.wcID, 1, Number.MAX_SAFE_INTEGER),
   );
   const parentPath: string[] = ["circles", circleKey];
-  let parentConflicts = Automerge.getConflicts(document.circles, circleKey);
+  const handle = Automerge.getBackend(document);
+  const assignments = (path: string[]) => {
+    const objectID = objectIDAtPath(document, path.slice(0, -1));
+    return objectID ? handle.getAll(objectID, path[path.length - 1]!) : [];
+  };
   if (operation.type === "shared_plan.need.resolve_parent.v1") {
-    if (
-      !document.circles[circleKey] ||
-      hasRegisterConflict(document.circles, circleKey)
-    )
-      throw invalidOperation();
-    const needID = requiredUUID(operation.payload.needID);
-    parentPath.push("needs", needID);
-    parentConflicts = Automerge.getConflicts(
-      document.circles[circleKey]!.needs,
-      needID,
-    );
+    // The circle itself must exist and have one copy only.
+    if (assignments(parentPath).length !== 1) throw invalidOperation();
+    parentPath.push("needs", requiredUUID(operation.payload.needID));
   }
-  if (!parentConflicts || Object.keys(parentConflicts).length <= 1)
-    throw invalidOperation();
+  // The last item of an entry is the ID of the operation that wrote it.
+  const parentOperationIDs = assignments(parentPath).map((entry) =>
+    String(entry[entry.length - 1]),
+  );
+  if (parentOperationIDs.length <= 1) throw invalidOperation();
   const resolutions = requiredNestedConflictResolutions(
     operation.payload.nestedResolutions,
   );
-  const changeByOperation = changeHashByOperationID(document);
   const selectedParentOperationID = requiredUUID(
     operation.payload.selectedParentOperationID,
   );
-  const roots = Object.keys(parentConflicts).map((operationID) => {
+  const roots = parentOperationIDs.map((operationID) => {
     const hash = changeByOperation.get(operationID);
     if (!hash) throw invalidOperation();
     return hash;
   });
-  const graph = changeAncestry(document);
+  const heads = Automerge.getHeads(document);
   const parentValues: Array<PlanCircle | PlanNeed> = [];
   for (const root of roots) {
     const frontier = graph.exclusiveFrontier(
       root,
       roots.filter((other) => other !== root),
+      heads,
     );
     if (frontier.length === 0) throw invalidOperation();
-    const branch = Automerge.view(document, frontier);
-    const parentValue = valueAtDocumentPath(branch, parentPath);
-    if (
-      parentValue === null ||
-      typeof parentValue !== "object" ||
-      !("presence" in parentValue)
-    )
+    const objectID = objectIDAtPath(document, parentPath, frontier);
+    const parentValue: unknown =
+      objectID && handle.materialize(objectID, frontier, { handle });
+    if (!isPlainRecord(parentValue) || !("presence" in parentValue))
       throw invalidOperation();
-    parentValues.push(parentValue as PlanCircle | PlanNeed);
+    parentValues.push(parentValue as unknown as PlanCircle | PlanNeed);
   }
   const selectedParents = parentValues.filter(
     (value) => value.rootOperationID === selectedParentOperationID,
@@ -2229,18 +2273,6 @@ async function assertParentResolutionDoesNotCollapseNestedConflicts(
     )
       throw invalidOperation();
   }
-}
-
-function valueAtDocumentPath(
-  document: Automerge.Doc<PlanDocument>,
-  path: string[],
-): unknown {
-  let value: unknown = document;
-  for (const part of path) {
-    if (value === null || typeof value !== "object") return undefined;
-    value = (value as Record<string, unknown>)[part];
-  }
-  return value;
 }
 
 async function nestedConflictsInParentValues(
@@ -2531,30 +2563,52 @@ async function semanticConflict(
   };
 }
 
-type DecodedDocumentChange = ReturnType<typeof Automerge.decodeChange>;
+type ChangeMetadata = ReturnType<typeof Automerge.getChangesMetaSince>[number];
 
-function decodedDocumentChanges(
+/**
+ * Every change of the history without its content. `decodeChange` gives the
+ * same facts, but it also turns each stored write into an object, and that
+ * takes about 45 times as long for 10,000 changes.
+ */
+function documentChanges(
   document: Automerge.Doc<PlanDocument>,
-): DecodedDocumentChange[] {
-  return Automerge.getAllChanges(document).map((bytes) =>
-    Automerge.decodeChange(bytes),
-  );
+): ChangeMetadata[] {
+  return Automerge.getChangesMetaSince(document, []);
 }
 
-function changeAncestry(
-  document: Automerge.Doc<PlanDocument>,
-  decodedChanges?: readonly DecodedDocumentChange[],
-): {
+/** The questions about the history that a validation asks. */
+interface PlanHistory {
+  changeByOperation: ReadonlyMap<string, string>;
+  graph: ChangeAncestry;
+}
+
+function planHistory(document: Automerge.Doc<PlanDocument>): PlanHistory {
+  const changes = documentChanges(document);
+  return {
+    changeByOperation: changeHashByOperationID(changes),
+    graph: changeAncestry(changes),
+  };
+}
+
+interface ChangeAncestry {
   concurrent(left: string, right: string): boolean;
   descendsFromBoth(descendant: string, left: string, right: string): boolean;
-  descendsFrom(descendant: string, ancestor: string): boolean;
-  exclusiveFrontier(root: string, excludedRoots: readonly string[]): string[];
-} {
-  const decoded = decodedChanges ?? decodedDocumentChanges(document);
-  const byHash = new Map(decoded.map((change) => [change.hash, change]));
+  /**
+   * The heads of the part of the history before `heads` that has seen `root`
+   * and none of `excludedRoots`.
+   */
+  exclusiveFrontier(
+    root: string,
+    excludedRoots: readonly string[],
+    heads: readonly string[],
+  ): string[];
+}
+
+function changeAncestry(history: readonly ChangeMetadata[]): ChangeAncestry {
+  const byHash = new Map(history.map((change) => [change.hash, change]));
   const indegree = new Map<string, number>();
   const dependents = new Map<string, string[]>();
-  for (const change of decoded) {
+  for (const change of history) {
     indegree.set(change.hash, change.deps.length);
     for (const dependency of change.deps) {
       if (!byHash.has(dependency)) throw invalidOperation();
@@ -2563,7 +2617,7 @@ function changeAncestry(
       dependents.set(dependency, children);
     }
   }
-  const ready = decoded
+  const ready = history
     .filter((change) => change.deps.length === 0)
     .map((change) => change.hash);
   let visited = 0;
@@ -2576,7 +2630,7 @@ function changeAncestry(
       if (next === 0) ready.push(dependent);
     }
   }
-  if (visited !== decoded.length) throw invalidOperation();
+  if (visited !== history.length) throw invalidOperation();
   const ancestry = new Map<string, Set<string>>();
   const ancestors = (descendant: string): Set<string> => {
     const cached = ancestry.get(descendant);
@@ -2607,16 +2661,19 @@ function changeAncestry(
       descendant !== right &&
       includes(left, descendant) &&
       includes(right, descendant),
-    descendsFrom: (descendant, ancestor) => includes(ancestor, descendant),
-    exclusiveFrontier: (root, excludedRoots) => {
+    exclusiveFrontier: (root, excludedRoots, heads) => {
+      const known = reachable(heads, (hash) => byHash.get(hash)?.deps ?? []);
+      if (![root, ...excludedRoots].every((hash) => known.has(hash)))
+        throw invalidOperation();
+      const knownDependents = (hash: string) =>
+        (dependents.get(hash) ?? []).filter((dependent) =>
+          known.has(dependent),
+        );
+      const excluded = reachable(excludedRoots, knownDependents);
       const candidates = new Set(
-        decoded
-          .map((change) => change.hash)
-          .filter(
-            (hash) =>
-              includes(root, hash) &&
-              excludedRoots.every((excluded) => !includes(excluded, hash)),
-          ),
+        Array.from(reachable([root], knownDependents)).filter(
+          (hash) => !excluded.has(hash),
+        ),
       );
       return Array.from(candidates)
         .filter((hash) =>
@@ -2629,16 +2686,29 @@ function changeAncestry(
   };
 }
 
+/** `starts` and everything that `next` leads to from there. */
+function reachable(
+  starts: readonly string[],
+  next: (hash: string) => readonly string[],
+): Set<string> {
+  const result = new Set<string>();
+  const pending = starts.slice();
+  while (pending.length > 0) {
+    const hash = pending.pop()!;
+    if (result.has(hash)) continue;
+    result.add(hash);
+    pending.push(...next(hash));
+  }
+  return result;
+}
+
 function changeHashByOperationID(
-  document: Automerge.Doc<PlanDocument>,
-  decodedChanges?: readonly DecodedDocumentChange[],
+  history: readonly ChangeMetadata[],
 ): Map<string, string> {
   const result = new Map<string, string>();
-  for (const change of decodedChanges ?? decodedDocumentChanges(document)) {
-    for (let offset = 0; offset < change.ops.length; offset += 1) {
-      result.set(`${change.startOp + offset}@${change.actor}`, change.hash);
-    }
-  }
+  for (const change of history)
+    for (let counter = change.startOp; counter <= change.maxOp; counter += 1)
+      result.set(`${counter}@${change.actor}`, change.hash);
   return result;
 }
 
@@ -2873,24 +2943,6 @@ function withInvalidOperationReason<T>(
 ): T {
   try {
     return operation();
-  } catch (error) {
-    if (
-      error instanceof PlanDocumentError &&
-      error.code === "invalid_plan_operation" &&
-      !error.details?.reason
-    ) {
-      throw invalidOperation(reason);
-    }
-    throw error;
-  }
-}
-
-async function withInvalidOperationReasonAsync<T>(
-  reason: PlanOperationRejectionReason,
-  operation: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await operation();
   } catch (error) {
     if (
       error instanceof PlanDocumentError &&
