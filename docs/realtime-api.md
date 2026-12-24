@@ -174,6 +174,14 @@ again at step 1. The rows of earlier imports stay in the database, so the
 way-back file only moves the event back to them, or to no labels after a first
 import. It stops in the same way when another import is live.
 
+A new crawl publication needs no new import. The labels belong to the post, a
+publication never deletes an earlier snapshot, and the foreign key of an import
+names the snapshot of its package, not the active one. Import again only for new
+or changed labels, or when a post moved to another circle. The package may be
+from an earlier crawl than the active one. `wrangler d1 execute --remote --file`
+makes the database unavailable for all requests while it runs, so choose a quiet
+time.
+
 One archive imports once per event (`source_archive_sha256` is unique), so a
 later import needs a new tar. A post that the snapshot attaches to several
 circles with high confidence is accepted.

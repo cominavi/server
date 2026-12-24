@@ -343,6 +343,16 @@ test("the report counts what an import changes before a file exists", async (t) 
   assert.match(again.refusal ?? "", /live already/);
 });
 
+test("a post that moved to another circle is replaced, not unchanged", async (t) => {
+  const target = fixture(t);
+  target.database.exec((await target.plan([label("101")])).importSQL);
+  const moved = await target.plan([label("101", { wcIDs: [9002] })]);
+  assert.deepEqual(moved.changes.replaced, ["101"]);
+  // The label itself is the same, so its age does not matter.
+  assert.deepEqual(moved.changes.unknownAge, []);
+  assert.equal(moved.refusal, undefined);
+});
+
 test("items are compared by their printed name, also when a name repeats", async (t) => {
   const target = fixture(t);
   const named = (items: [string | null, number | null][]) => ({

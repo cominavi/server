@@ -307,7 +307,7 @@ function headIsOneOf(live: LiveState, revision: string): string {
 }
 
 function labelPrices(products: unknown[], offers: unknown[]): LabelPrices {
-  const prices: LabelPrices = Object.create(null) as LabelPrices;
+  const prices: LabelPrices = {};
   for (const [kind, items] of [
     ["item", products],
     ["set", offers],
@@ -315,6 +315,7 @@ function labelPrices(products: unknown[], offers: unknown[]): LabelPrices {
     for (const item of items) {
       const [name, id, price] = listOf(item, "label item");
       // The ids are numbered again by each reading; the printed name stays.
+      // The kind in front keeps a name like `__proto__` an ordinary key.
       const key = `${kind} ${typeof name === "string" && name.trim() ? name.trim() : `#${String(id)}`}`;
       (prices[key] ??= []).push(typeof price === "number" ? price : null);
     }
