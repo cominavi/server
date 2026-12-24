@@ -71,7 +71,7 @@ export interface ShinagakiAnalysisImportOptions {
   extractedDirectory: string;
   productionSnapshotPath: string;
   outputPath: string;
-  eventNumber?: number;
+  eventNumber: number;
   importedAt?: number;
 }
 
@@ -106,7 +106,7 @@ const maximumSQLStatementBytes = 100_000;
 export async function prepareShinagakiAnalysisImport(
   options: ShinagakiAnalysisImportOptions,
 ): Promise<ShinagakiAnalysisImportSummary> {
-  const eventNumber = options.eventNumber ?? 108;
+  const eventNumber = options.eventNumber;
   const importedAt = options.importedAt ?? Math.floor(Date.now() / 1_000);
   if (
     !Number.isSafeInteger(eventNumber) ||
@@ -165,8 +165,10 @@ export async function prepareShinagakiAnalysisImport(
     if (!authority)
       fail(`Analysis post ${postID} is absent from the production snapshot.`);
     validateIndexAndAuthority(index, result, authority);
-    const [wcID] = authority.wcIDs;
-    if (wcID === undefined) fail(`Analysis post ${postID} has no WCID.`);
+    // A post can belong to several circles: both halves of a table, or one
+    // account on two days. The analysis is served by post, so the record is
+    // filed under the lowest WCID only to satisfy the catalog foreign key.
+    const wcID = Math.min(...authority.wcIDs);
     const resultJSON = JSON.stringify(result);
     records.push({
       postID,
@@ -417,11 +419,11 @@ function validateIndexAndAuthority(
     authority.confidences.size !== 1 ||
     !authority.confidences.has("high") ||
     !authority.stateKinds.has("shinagaki") ||
-    authority.wcIDs.size !== 1 ||
+    authority.wcIDs.size === 0 ||
     authority.maximumMediaCount === 0
   ) {
     fail(
-      `Analysis post ${index.tweet_id} is not one high-confidence, media-backed production Shinagaki target.`,
+      `Analysis post ${index.tweet_id} is not a high-confidence, media-backed production Shinagaki post of a circle.`,
     );
   }
 }
@@ -554,7 +556,9 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-function parseArguments(arguments_: string[]): ShinagakiAnalysisImportOptions {
+export function parseShinagakiAnalysisImportArguments(
+  arguments_: string[],
+): ShinagakiAnalysisImportOptions {
   const values = new Map<string, string>();
   for (let index = 0; index < arguments_.length; index += 2) {
     const key = arguments_[index];
@@ -567,14 +571,18 @@ function parseArguments(arguments_: string[]): ShinagakiAnalysisImportOptions {
   const extractedDirectory = values.get("--extracted");
   const productionSnapshotPath = values.get("--production-snapshot");
   const outputPath = values.get("--output");
+  const eventNumber = values.get("--event-number");
+  // An import replaces every analysis of its event, so the event is never
+  // guessed: a forgotten flag must not put another event's posts on C108.
   if (
     !archivePath ||
     !extractedDirectory ||
     !productionSnapshotPath ||
-    !outputPath
+    !outputPath ||
+    !eventNumber
   ) {
     fail(
-      "--archive, --extracted, --production-snapshot, and --output are required.",
+      "--archive, --extracted, --production-snapshot, --output, and --event-number are required.",
     );
   }
   return {
@@ -582,9 +590,7 @@ function parseArguments(arguments_: string[]): ShinagakiAnalysisImportOptions {
     extractedDirectory,
     productionSnapshotPath,
     outputPath,
-    ...(values.get("--event-number")
-      ? { eventNumber: Number(values.get("--event-number")) }
-      : {}),
+    eventNumber: Number(eventNumber),
     ...(values.get("--imported-at")
       ? { importedAt: Number(values.get("--imported-at")) }
       : {}),
@@ -593,7 +599,7 @@ function parseArguments(arguments_: string[]): ShinagakiAnalysisImportOptions {
 
 async function main(): Promise<void> {
   const summary = await prepareShinagakiAnalysisImport(
-    parseArguments(process.argv.slice(2)),
+    parseShinagakiAnalysisImportArguments(process.argv.slice(2)),
   );
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
 }

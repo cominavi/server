@@ -68,6 +68,15 @@ const realtimeUpdatesBrowserCacheControl =
 const realtimeUpdatesCDNCacheControl =
   "public, max-age=60, stale-while-revalidate=300, stale-if-error=86400";
 
+// An analysis changes only when an import replaces the event's head, so it
+// may stay in a cache longer than realtime updates. The stale window is kept
+// short: the first import of an event must reach a reader whose "no analysis
+// yet" answer is cached.
+const shinagakiAnalysisPathPattern =
+  /^\/api\/v2\/events\/(?:[1-9]\d{0,3}|10000)\/posts\/[1-9]\d{0,23}\/shinagaki-analysis$/;
+const shinagakiAnalysisCacheControl =
+  "public, max-age=300, stale-while-revalidate=300, stale-if-error=86400";
+
 export const sentrySensitiveCrawlerRequestHeaders = [
   "x-cominavi-signature",
   "x-cominavi-timestamp",
@@ -613,30 +622,72 @@ async function withCanonicalJSONHeaders(
         headers,
       });
     }
-    const etag = await responseETag(body);
-    headers.set("Cache-Control", realtimeUpdatesBrowserCacheControl);
-    headers.set("CDN-Cache-Control", realtimeUpdatesCDNCacheControl);
-    headers.set("Cloudflare-CDN-Cache-Control", realtimeUpdatesCDNCacheControl);
-    headers.set("ETag", etag);
-
-    if (ifNoneMatchMatches(request.headers.get("If-None-Match"), etag)) {
-      headers.delete("Content-Length");
-      return new Response(null, {
-        status: 304,
-        statusText: "Not Modified",
-        headers,
-      });
-    }
-
-    return new Response(body, {
-      status: response.status,
-      statusText: response.statusText,
+    return publicConditionalResponse(
+      body,
+      response,
+      request,
       headers,
-    });
+      realtimeUpdatesBrowserCacheControl,
+      realtimeUpdatesCDNCacheControl,
+    );
+  }
+
+  // A query string would make one more cache entry per spelling, so only the
+  // query-free URL is cacheable.
+  if (
+    request.method === "GET" &&
+    response.status === 200 &&
+    shinagakiAnalysisPathPattern.test(url.pathname) &&
+    url.search.length === 0
+  ) {
+    headers.set("Access-Control-Allow-Origin", "*");
+    headers.set(
+      "Access-Control-Expose-Headers",
+      "Cache-Control, CDN-Cache-Control, ETag",
+    );
+    return publicConditionalResponse(
+      await response.arrayBuffer(),
+      response,
+      request,
+      headers,
+      shinagakiAnalysisCacheControl,
+      shinagakiAnalysisCacheControl,
+    );
   }
 
   headers.set("Cache-Control", "private, no-store");
   return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+// A public JSON body with a strong ETag: 304 when the caller's copy is current.
+async function publicConditionalResponse(
+  body: ArrayBuffer,
+  response: Response,
+  request: Request,
+  headers: Headers,
+  browserCacheControl: string,
+  cdnCacheControl: string,
+): Promise<Response> {
+  const etag = await responseETag(body);
+  headers.set("Cache-Control", browserCacheControl);
+  headers.set("CDN-Cache-Control", cdnCacheControl);
+  headers.set("Cloudflare-CDN-Cache-Control", cdnCacheControl);
+  headers.set("ETag", etag);
+
+  if (ifNoneMatchMatches(request.headers.get("If-None-Match"), etag)) {
+    headers.delete("Content-Length");
+    return new Response(null, {
+      status: 304,
+      statusText: "Not Modified",
+      headers,
+    });
+  }
+
+  return new Response(body, {
     status: response.status,
     statusText: response.statusText,
     headers,

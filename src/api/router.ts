@@ -11,6 +11,7 @@ import { invitationRouter, plansRouter } from "./routers/plans-control";
 import { profileRouter } from "./routers/profile";
 import { pushDeviceRouter } from "./routers/push-devices";
 import { realtimeUpdatesRouter } from "./routers/realtime-updates";
+import { shinagakiAnalysisRouter } from "./routers/shinagaki-analysis";
 import { tagOverlayRouter } from "./routers/tag-overlays";
 
 export const apiRouter = {
@@ -40,6 +41,7 @@ export const apiRouter = {
   },
   plans: plansRouter,
   realtimeUpdates: realtimeUpdatesRouter,
+  shinagakiAnalysis: shinagakiAnalysisRouter,
   users: {
     avatar: identityAvatarImportRouter.userAvatar,
   },

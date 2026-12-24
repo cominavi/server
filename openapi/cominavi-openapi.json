@@ -16345,6 +16345,579 @@
         "security": []
       }
     },
+    "/api/v2/events/{eventNumber}/posts/{postID}/shinagaki-analysis": {
+      "get": {
+        "operationId": "getPostShinagakiAnalysis",
+        "summary": "Get the item list analysis of one post",
+        "description": "Returns what a model read from one item list (お品書き) post: items, prices, sets, age rating, source work, payment methods, and one-line summaries. Use the `post.id` of a realtime update whose stateKind is shinagaki, and show the analysis beside that post, for every circle the updates attach it to. A post without an analysis, and an event without an import, return 200 without `analysis`. The analysis is machine-read: show it beside the post image, not in place of it. The response has a strong ETag and `Cache-Control: public, max-age=300`; a request whose If-None-Match matches returns 304 with no body. Requests with a query string are not cached.",
+        "tags": [
+          "Realtime"
+        ],
+        "parameters": [
+          {
+            "name": "eventNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[1-9]\\d{0,3}|10000)$"
+            }
+          },
+          {
+            "name": "postID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,23}$"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "An ETag from an earlier response.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The analysis of the post, when there is one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "eventNumber": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 10000,
+                      "exclusiveMinimum": 0
+                    },
+                    "postID": {
+                      "type": "string",
+                      "description": "The X post that was read."
+                    },
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^(?:none|[0-9a-f]{64})$",
+                      "description": "The event's active analysis import; none before the first."
+                    },
+                    "analysis": {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "type": "string",
+                          "description": "The model that read the images."
+                        },
+                        "status": {
+                          "type": "string",
+                          "description": "complete, partial, or insufficient."
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "usable": {
+                          "type": "boolean",
+                          "description": "False when the post is not the item list of its circle for this event, or nothing was read. Do not show the items of an analysis that is not usable. The judgement was made for the circles the post had when the analysis was imported; a later import renews it."
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "description": "menu, partial_menu, announcement, not_menu, or unreadable. Absent for analyses made before Comiket 109."
+                        },
+                        "summary": {
+                          "type": "object",
+                          "properties": {
+                            "ja": {
+                              "type": "string"
+                            },
+                            "zhHans": {
+                              "type": "string"
+                            },
+                            "en": {
+                              "type": "string"
+                            }
+                          },
+                          "description": "One line per language."
+                        },
+                        "printed": {
+                          "type": "object",
+                          "properties": {
+                            "day": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9,
+                              "description": "Day of the event, 1 for the first day."
+                            },
+                            "hall": {
+                              "type": "string"
+                            },
+                            "space": {
+                              "type": "string"
+                            }
+                          },
+                          "description": "The day, hall, and space as the item list prints them. The catalog stays the authority for where a circle is."
+                        },
+                        "otherSpaces": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9,
+                                "description": "Day of the event, 1 for the first day."
+                              },
+                              "space": {
+                                "type": "string"
+                              },
+                              "role": {
+                                "type": "string",
+                                "description": "consignment, joint, or second_space."
+                              }
+                            },
+                            "required": [
+                              "space",
+                              "role"
+                            ]
+                          },
+                          "description": "Other spaces where the items are also sold."
+                        },
+                        "paymentMethods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "cash, paypay, credit_card, ic_card, or other_cashless."
+                        },
+                        "hasR18": {
+                          "type": "boolean",
+                          "description": "True when an item is marked R18."
+                        },
+                        "conflictCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "How many readings the image and the post text disagree on."
+                        },
+                        "products": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Unique in this analysis; offers refer to it. Not stable."
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "The item name as the circle wrote it."
+                              },
+                              "nameZhHans": {
+                                "type": "string"
+                              },
+                              "releaseStatus": {
+                                "type": "string",
+                                "description": "new, existing, reprint, or unknown."
+                              },
+                              "category": {
+                                "type": "string",
+                                "description": "book, merchandise, digital, bonus, free_distribution, or other."
+                              },
+                              "productType": {
+                                "type": "string",
+                                "description": "The item type in Japanese as the circle words it."
+                              },
+                              "medium": {
+                                "type": "string",
+                                "description": "manga, novel, illustration, photo, music, game, mixed, other, or unknown."
+                              },
+                              "origin": {
+                                "type": "string",
+                                "description": "original, fanwork, mixed, or unknown."
+                              },
+                              "franchise": {
+                                "type": "string",
+                                "description": "The source work of a fanwork."
+                              },
+                              "otherFranchises": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "characters": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "pairings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "contentTags": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Labels the circle printed: bl, yuri, nl, yume, all_characters, gag, serious, cosplay."
+                              },
+                              "ageRating": {
+                                "type": "string",
+                                "description": "all_ages, R15, R18, or unknown."
+                              },
+                              "priceJPY": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Japanese yen. 0 is a free item."
+                              },
+                              "soldSeparately": {
+                                "type": "boolean",
+                                "description": "False when the item is only sold as part of an offer. Absent when not known."
+                              },
+                              "size": {
+                                "type": "string"
+                              },
+                              "pageCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "quantityLimit": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "The most one buyer may take."
+                              },
+                              "saleDays": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9,
+                                  "description": "Day of the event, 1 for the first day."
+                                },
+                                "description": "Days the item is sold on. Empty means the circle's own day."
+                              },
+                              "venueOnly": {
+                                "type": "boolean"
+                              },
+                              "mailOrder": {
+                                "type": "string",
+                                "description": "available, planned, unavailable, or unknown."
+                              },
+                              "availability": {
+                                "type": "string",
+                                "description": "available, limited, sold_out, or unknown."
+                              },
+                              "confidence": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "releaseStatus",
+                              "category",
+                              "medium",
+                              "origin",
+                              "otherFranchises",
+                              "characters",
+                              "pairings",
+                              "contentTags",
+                              "ageRating",
+                              "saleDays",
+                              "mailOrder",
+                              "availability",
+                              "confidence"
+                            ]
+                          }
+                        },
+                        "offers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "nameZhHans": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "description": "single, bundle, complete_set, random, choose_n, or other."
+                              },
+                              "priceJPY": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Japanese yen. 0 is a free item."
+                              },
+                              "contents": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "productID": {
+                                      "type": "string"
+                                    },
+                                    "quantity": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "description": "main, included, bonus, or optional."
+                                    }
+                                  },
+                                  "required": [
+                                    "productID",
+                                    "quantity",
+                                    "role"
+                                  ]
+                                }
+                              },
+                              "condition": {
+                                "type": "string",
+                                "description": "What a buyer must do to get it."
+                              },
+                              "quantityLimit": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "confidence": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type",
+                              "contents",
+                              "confidence"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "model",
+                        "status",
+                        "confidence",
+                        "usable",
+                        "printed",
+                        "otherSpaces",
+                        "paymentMethods",
+                        "hasR18",
+                        "conflictCount",
+                        "products",
+                        "offers"
+                      ],
+                      "description": "Absent when the active import has nothing for the post."
+                    }
+                  },
+                  "required": [
+                    "eventNumber",
+                    "postID",
+                    "revision"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Strong ETag of the response bytes.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client's copy is current.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "412",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "415",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "428",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "502",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v2/users/{userID}/avatar": {
       "get": {
         "operationId": "getUserAvatar",

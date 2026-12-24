@@ -1,6 +1,5 @@
-import { oo } from "@orpc/openapi";
-import { os } from "@orpc/server";
 import { z } from "zod";
+import { conditionalGetSpec } from "../conditional-get";
 import {
   eventLayerNotFoundError,
   parseEventLayerComiketNo,
@@ -58,48 +57,8 @@ const eventLayerSchema = z
   .describe(
     "A GeoJSON FeatureCollection: https://cominavi.net/schema/map/event-layer.v1.schema.json",
   );
-// oRPC applies operation extenders from middlewares and errors, not from a
-// wrapped procedure, so the conditional-request documentation is a no-op
-// middleware.
-const conditionalGetSpec = oo.spec(
-  os.middleware(async ({ next }) => next()),
-  (operation) => ({
-    ...operation,
-    parameters: [
-      ...(operation.parameters ?? []),
-      {
-        name: "If-None-Match",
-        in: "header",
-        required: false,
-        description: "An ETag from an earlier response.",
-        schema: { type: "string" },
-      },
-    ],
-    responses: {
-      ...operation.responses,
-      "200": {
-        ...(operation.responses?.["200"] as object | undefined),
-        description: "The event layer.",
-        headers: {
-          ETag: {
-            description: "Strong ETag of the response bytes.",
-            schema: { type: "string" },
-          },
-          "Cache-Control": { schema: { type: "string" } },
-        },
-      },
-      "304": {
-        description: "The client's copy is current.",
-        headers: {
-          ETag: { schema: { type: "string" } },
-        },
-      },
-    },
-  }),
-);
-
 export const getEventLayer = publicProcedure
-  .use(conditionalGetSpec)
+  .use(conditionalGetSpec("The event layer."))
   .route({
     method: "GET",
     path: "/api/v2/event-layers/{comiketNo}",
