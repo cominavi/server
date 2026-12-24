@@ -730,6 +730,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         });
         metrics.committed = true;
         metrics.stage = "reply";
+        const hidden = validated?.hiddenEdits;
+        if (hidden && hidden.editFirst + hidden.resolutionFirst > 0)
+          // An upper limit: an edit of a third copy is counted as well.
+          console.warn({ event: "shared_plan_edit_hidden", ...hidden });
         try {
           const acknowledged = await this.sendIfAuthorized(
             socket,

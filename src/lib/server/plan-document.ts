@@ -115,6 +115,8 @@ export interface ValidatedPlanMutation {
   conflicts: PlanConflict[];
   heads: string[];
   saved: Uint8Array;
+  /** Edits that a parent resolution hides, by what the server stored first. */
+  hiddenEdits: { editFirst: number; resolutionFirst: number };
 }
 
 export class PlanDocumentError extends Error {
@@ -230,6 +232,10 @@ export async function validatePlanMutation(
   );
   const finalHeads = sortedHeads(candidate);
   const operations: ValidatedPlanOperation[] = [];
+  const hiddenEdits = { editFirst: 0, resolutionFirst: 0 };
+  const storedResolutions = Object.entries(current.operations).filter(
+    ([, operation]) => isParentResolution(operation),
+  );
   let validationWorking = forkPlanDocument(current);
   // Same content as validationWorking, written by the validator itself. It
   // starts at the first change on top of validationWorking: that change has
@@ -290,7 +296,15 @@ export async function validatePlanMutation(
           validationWorking,
           validationActorID(validationWorking),
         );
-      else trial = forkPlanDocument(before, item.decoded.actor);
+      else {
+        trial = forkPlanDocument(before, item.decoded.actor);
+        // Automerge always lists a device's previous change as a dependency.
+        // Applying a change without it would trap in WebAssembly.
+        const previous = Automerge.getLastLocalChange(trial);
+        const sequence = previous ? Automerge.decodeChange(previous).seq : 0;
+        if (item.decoded.seq !== sequence + 1)
+          throw invalidOperation("operation_binding");
+      }
       // `before` moves on below, and its conflicts with it. Only the check of
       // a parent resolution needs the conflicts that the sender saw.
       if (isParentResolution(candidate.operations[semanticOperationID ?? ""]))
@@ -378,6 +392,23 @@ export async function validatePlanMutation(
       trial = undefined;
       freePlanDocument(resolutionBase);
       resolutionBase = undefined;
+      if (!onWorking) {
+        // A resolution replaces the circle or need, so an edit that one side
+        // made without knowledge of the other is no longer visible.
+        const resolves = isParentResolution(operation);
+        const others = resolves
+          ? Object.entries(validationWorking.operations)
+          : storedResolutions;
+        const count = others.filter(
+          ([otherID, other]) =>
+            !Object.hasOwn(beforeOperations, otherID) &&
+            isParentResolution(other) !== resolves &&
+            (resolves
+              ? isInResolvedParent(operation, other)
+              : isInResolvedParent(other, operation)),
+        ).length;
+        hiddenEdits[resolves ? "editFirst" : "resolutionFirst"] += count;
+      }
       const payloadHash = await sha256Hex(canonicalJSON(operation.payload));
       operations.push({
         operationID,
@@ -403,6 +434,9 @@ export async function validatePlanMutation(
         canonicalJSON(contentProjection(validationWorking))
     )
       throw invalidOperation("final_consistency");
+  } catch (error) {
+    freePlanDocument(validationWorking);
+    throw error;
   } finally {
     for (const document of [
       expectedWorking,
@@ -423,7 +457,14 @@ export async function validatePlanMutation(
     working,
     context.suppressRegisterConflicts,
   );
-  return { document: working, operations, conflicts, heads: finalHeads, saved };
+  return {
+    document: working,
+    operations,
+    conflicts,
+    heads: finalHeads,
+    saved,
+    hiddenEdits,
+  };
 }
 
 export async function detectPlanConflicts(
@@ -974,19 +1015,29 @@ function replayHistory(
   );
   // In parts: one call for 5,000 changes raises the WebAssembly memory from
   // 68 MB to 226 MB, and that memory never shrinks. Parts of 250 add nothing.
-  for (let index = 0; index < changes.length; index += 250)
-    [replayed] = Automerge.applyChanges(
-      replayed,
-      changes.slice(index, index + 250),
-    );
+  try {
+    for (let index = 0; index < changes.length; index += 250)
+      [replayed] = Automerge.applyChanges(
+        replayed,
+        changes.slice(index, index + 250),
+      );
+  } catch (error) {
+    // Automerge already accepted these changes once, so any error here is a
+    // fault of the replay and not of the sender.
+    freePlanDocument(replayed);
+    if (isPlanEngineFault(error)) throw error;
+    throw new PlanHistoryReplayError("Change history replay failed.");
+  }
   // Automerge holds back a change whose dependencies are absent, without an
   // error, so compare what it applied.
   const applied = Automerge.getChangesMetaSince(replayed, []);
   if (
     applied.length !== wanted.size ||
     applied.some((change) => !wanted.has(change.hash))
-  )
+  ) {
+    freePlanDocument(replayed);
     throw new PlanHistoryReplayError("Change history replay is incomplete.");
+  }
   return replayed;
 }
 
@@ -2030,6 +2081,17 @@ function isParentResolution(operation: PlanOperation | undefined): boolean {
   return (
     operation?.type === "shared_plan.circle.resolve_parent.v1" ||
     operation?.type === "shared_plan.need.resolve_parent.v1"
+  );
+}
+
+function isInResolvedParent(
+  resolution: PlanOperation,
+  edit: PlanOperation,
+): boolean {
+  return (
+    edit.payload.wcID === resolution.payload.wcID &&
+    (resolution.type === "shared_plan.circle.resolve_parent.v1" ||
+      edit.payload.needID === resolution.payload.needID)
   );
 }
 
