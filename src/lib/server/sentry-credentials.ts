@@ -4,6 +4,17 @@
 const credentialRoutePattern =
   /^\/(?:api\/v2\/(?:auth|me\/identities)|auth|oauth)(?:\/|$)/i;
 
+// Routes with a live Shared Plan invitation token as a path segment.
+const pathTokenPattern = /(\/+(?:join|api\/+v2\/+invitations)\/+)[^/?#\s]+/gi;
+
+const urlAttributes = [
+  "url.path",
+  "url.full",
+  "url",
+  "http.url",
+  "http.target",
+];
+
 const credentialHeaderPattern = /^(?:authorization|cookie)$/i;
 const credentialHeaderAttributePattern =
   /^http\.request\.header\.(?:authorization|cookie)(?:\.|$)/i;
@@ -33,15 +44,36 @@ interface EventFields {
  */
 export function isCredentialRoute(target: unknown): boolean {
   if (typeof target !== "string") return false;
-  let path = withoutQuery(target)
+  const path = withoutQuery(target)
     .replace(/^[a-z]+ (?=\/|https?:)/i, "")
     .replace(/^https?:\/\/[^/]*/i, "");
+  return credentialRoutePattern.test(
+    decodeRepeatedly(path).replace(/\/{2,}/g, "/"),
+  );
+}
+
+/** Astro decodes a path until it is stable, at most this often. */
+const maximumDecodes = 11;
+
+function decodeRepeatedly(value: string): string {
+  let decoded = value;
   try {
-    path = decodeURI(path);
+    for (let round = 0; round < maximumDecodes; round += 1) {
+      const next = decodeURI(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    }
   } catch {
     // A malformed escape stays as it is.
   }
-  return credentialRoutePattern.test(path.replace(/\/{2,}/g, "/"));
+  return decoded;
+}
+
+/** Replaces an invitation token in a URL, a path or a transaction name. */
+function withoutPathToken(value: string): string {
+  const decoded = decodeRepeatedly(value);
+  const redacted = decoded.replace(pathTokenPattern, "$1[token]");
+  return redacted === decoded ? value : redacted;
 }
 
 /**
@@ -62,7 +94,11 @@ export function scrubCredentialsFromSentryEvent(event: EventFields): void {
     trace?.data?.["url.path"],
   ].some(isCredentialRoute);
 
+  if (event.transaction) {
+    event.transaction = withoutPathToken(event.transaction);
+  }
   if (request) {
+    if (request.url) request.url = withoutPathToken(request.url);
     delete request.cookies;
     for (const header of Object.keys(request.headers ?? {})) {
       if (
@@ -70,6 +106,9 @@ export function scrubCredentialsFromSentryEvent(event: EventFields): void {
         (isCredentialEvent && /^referer$/i.test(header))
       ) {
         delete request.headers![header];
+      } else if (/^referer$/i.test(header)) {
+        // The invitation page is the referrer of the requests that it makes.
+        request.headers![header] = withoutPathToken(request.headers![header]!);
       }
     }
     if (isCredentialEvent) {
@@ -83,16 +122,17 @@ export function scrubCredentialsFromSentryEvent(event: EventFields): void {
 
 /** Removes credentials from the attributes of one span, in place. */
 export function scrubCredentialsFromSentrySpan(span: SpanFields): void {
+  if (span.description) span.description = withoutPathToken(span.description);
   const { data } = span;
   if (!data) return;
   const isCredentialSpan = [
-    data["url.path"],
-    data["url.full"],
-    data["url"],
-    data["http.url"],
-    data["http.target"],
+    ...urlAttributes.map((attribute) => data[attribute]),
     span.description,
   ].some(isCredentialRoute);
+  for (const attribute of [...urlAttributes, "http.request.header.referer"]) {
+    const value = data[attribute];
+    if (typeof value === "string") data[attribute] = withoutPathToken(value);
+  }
 
   for (const attribute of Object.keys(data)) {
     if (credentialHeaderAttributePattern.test(attribute)) {
@@ -104,7 +144,7 @@ export function scrubCredentialsFromSentrySpan(span: SpanFields): void {
   delete data["url.query"];
   delete data["http.query"];
   delete data["http.request.header.referer"];
-  for (const attribute of ["url.full", "url", "http.url", "http.target"]) {
+  for (const attribute of urlAttributes) {
     const value = data[attribute];
     if (typeof value === "string") data[attribute] = withoutQuery(value);
   }
