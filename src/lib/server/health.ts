@@ -65,16 +65,24 @@ export interface HealthReport {
 export interface DuePushDeliveries {
   /**
    * Due rows that the cron would enqueue: the device is enabled and the
-   * account is not being deleted. Counted among the scanned rows only.
+   * account is not being deleted. Counted among the scanned rows only, so
+   * this is a minimum when `saturated` is true.
    */
   due: number;
-  oldestDueAt: string | null;
   /**
-   * Due rows read, at most `duePushScanLimit` for each of the two statuses.
-   * At the maximum with `due` 0, rows of disabled devices fill the scan and
-   * the count says nothing.
+   * The oldest of the `due` rows. The scan reads the oldest rows first, so
+   * with `due` above 0 this is exact also when `saturated` is true.
    */
+  oldestDueAt: string | null;
+  /** Due rows read, at most `duePushScanLimit` for each of two statuses. */
   scanned: number;
+  /**
+   * A scan reached its limit, so more due rows can exist than were read.
+   * Nothing deletes the rows of disabled devices and they are always the
+   * oldest. They can fill the scan, and then `due` is 0 during a real
+   * backlog. A reader must treat `due: 0` with `saturated: true` as unknown.
+   */
+  saturated: boolean;
 }
 
 export const duePushScanLimit = 300;
@@ -189,8 +197,8 @@ export async function loadHealthReport(
       realtime: [],
       catalogRefresh: { queued: 0, leased: 0, oldestQueuedAt: null },
       push: {
-        circleUpdates: { due: 0, oldestDueAt: null, scanned: 0 },
-        sharedPlans: { due: 0, oldestDueAt: null, scanned: 0 },
+        circleUpdates: unreadDeliveries,
+        sharedPlans: unreadDeliveries,
       },
     };
   }
@@ -221,6 +229,13 @@ async function latestArtifactState(
     return "missing";
   }
 }
+
+const unreadDeliveries: DuePushDeliveries = {
+  due: 0,
+  oldestDueAt: null,
+  scanned: 0,
+  saturated: false,
+};
 
 type HealthDatabase = ReturnType<typeof createDatabase>;
 type DeliveryTable =
@@ -277,6 +292,7 @@ async function dueDeliveries(
         ? isoSeconds(Math.min(...due.map((row) => row.availableAt)))
         : null,
     scanned: rows.length,
+    saturated: scans.some((scan) => scan.length >= duePushScanLimit),
   };
 }
 
@@ -290,8 +306,49 @@ function isoSeconds(seconds: number): string {
 // request owns, because the runtime can cancel that request and its I/O.
 let memo: { at: number; report: HealthReport } | undefined;
 
+// The probe that runs now. While it is young, other requests get the last
+// settled report, so a burst at the end of the memo window starts one probe
+// and not one per request. The age limit is for a probe whose request was
+// canceled: it never settles and must not block the next one.
+let running: { at: number } | undefined;
+const runningProbeMilliseconds = 5_000;
+// A report older than this is not served in place of a probe. An isolate that
+// was idle for an hour must not repeat what was true an hour ago.
+const staleReportMilliseconds = 60_000;
+
 export function resetHealthMemoForTests(): void {
   memo = undefined;
+  running = undefined;
+}
+
+async function currentReport(
+  env: HealthBindings,
+  nowMilliseconds: number,
+): Promise<HealthReport> {
+  if (memo) {
+    const age = nowMilliseconds - memo.at;
+    const probeIsYoung =
+      running !== undefined &&
+      nowMilliseconds - running.at < runningProbeMilliseconds;
+    if (
+      age < memoMilliseconds ||
+      (probeIsYoung && age < staleReportMilliseconds)
+    ) {
+      return memo.report;
+    }
+  }
+  const probe = { at: nowMilliseconds };
+  running = probe;
+  try {
+    const report = await loadHealthReport(env, nowMilliseconds);
+    // A slow probe must not replace the report of one that started later.
+    if (!memo || memo.at <= nowMilliseconds) {
+      memo = { at: nowMilliseconds, report };
+    }
+    return report;
+  } finally {
+    if (running === probe) running = undefined;
+  }
 }
 
 export async function serveHealth(
@@ -299,13 +356,7 @@ export async function serveHealth(
   env: HealthBindings,
   nowMilliseconds = Date.now(),
 ): Promise<Response> {
-  let report: HealthReport;
-  if (memo && nowMilliseconds - memo.at < memoMilliseconds) {
-    report = memo.report;
-  } else {
-    report = await loadHealthReport(env, nowMilliseconds);
-    memo = { at: nowMilliseconds, report };
-  }
+  const report = await currentReport(env, nowMilliseconds);
   const status = report.status === "ok" ? 200 : 503;
   const headers = {
     "Cache-Control": "no-store",
