@@ -572,71 +572,66 @@ test("audit events contain no token, no token hash and no family identifier", as
   }
 });
 
-test("the recovery policy is on by default, has an off switch and a bounded window", () => {
-  assert.deepEqual(refreshRecoveryPolicy({}), { windowSeconds: 86_400 });
-  assert.deepEqual(
-    refreshRecoveryPolicy({ COMINAVI_REFRESH_RECOVERY_ENABLED: "true" }),
-    { windowSeconds: 86_400 },
+test("a request with an older clock than the last rotation recovers or revokes, and never fails", async () => {
+  // Two isolates can disagree by a second, and a rotation can commit while a
+  // slower request still holds its earlier `now`.
+  const recovered = await signedIn();
+  await recovered.rotate(recovered.initial.refreshToken, rotatedAt);
+  await recovered.rotate(recovered.initial.refreshToken, rotatedAt - 1_000);
+  assert.equal(await usableTokens(recovered.database), 1);
+
+  const revoked = await signedIn();
+  const first = await revoked.rotate(revoked.initial.refreshToken, rotatedAt);
+  await revoked.rotate(first.refreshToken, rotatedAt + 1_000);
+  await assert.rejects(
+    () => revoked.rotate(revoked.initial.refreshToken, rotatedAt),
+    isInvalidRefreshToken,
   );
-  for (const off of ["false", "FALSE", " false ", "0", "off", "no", "tru"]) {
-    assert.equal(
-      refreshRecoveryPolicy({ COMINAVI_REFRESH_RECOVERY_ENABLED: off }),
-      null,
-      off,
-    );
-  }
-  assert.deepEqual(
-    refreshRecoveryPolicy({
-      COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: "600",
-    }),
-    { windowSeconds: 600 },
-  );
-  assert.equal(
-    refreshRecoveryPolicy({ COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: "0" }),
-    null,
-  );
-  // A value that is not a plain count of seconds turns recovery off.
-  for (const invalid of ["-1", "1.5", "10m", "1e3", "abc", " ", "0x10"]) {
-    assert.equal(
-      refreshRecoveryPolicy({
-        COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: invalid,
-      }),
-      null,
-      invalid,
-    );
-  }
-  // The window never exceeds the upper limit.
-  assert.deepEqual(
-    refreshRecoveryPolicy({
-      COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: "99999999",
-    }),
-    { windowSeconds: 7 * 24 * 60 * 60 },
-  );
+  assert.equal(await usableTokens(revoked.database), 0);
 });
 
-test("production configuration turns recovery on with a 24 hour window", () => {
+test("recovery is on only for the exact switch and a window inside the limits", () => {
+  const policy = (enabled?: string, window?: string) =>
+    refreshRecoveryPolicy({
+      COMINAVI_REFRESH_RECOVERY_ENABLED: enabled,
+      COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: window,
+    });
+  assert.deepEqual(policy("true", "600"), { windowSeconds: 600 });
+  assert.deepEqual(policy("true", "604800"), { windowSeconds: 604_800 });
+  for (const off of [undefined, "", "false", "TRUE", " true", "1", "on"]) {
+    assert.equal(policy(off, "600"), null, String(off));
+  }
+  for (const invalid of [
+    ...[undefined, "", "0", "-1", "1.5", "10m", "1e3", " 600", "0x10"],
+    // One zero too many must not give a longer window than intended.
+    ...["604801", "864000", "99999999999999"],
+  ]) {
+    assert.equal(policy("true", invalid), null, String(invalid));
+  }
+});
+
+// Not a pin of the present values: the deploy runs this suite, so an operator
+// must be able to switch recovery off or change the window in one commit.
+test("the recovery variables in wrangler.jsonc are a valid operator setting", () => {
   const configuration = readFileSync(
     new URL("../wrangler.jsonc", import.meta.url),
     "utf8",
   );
   const variable = (name: string) =>
     new RegExp(`^\\s*"${name}": "([^"]*)",$`, "m").exec(configuration)?.[1];
-  assert.deepEqual(
+  const enabled = variable("COMINAVI_REFRESH_RECOVERY_ENABLED");
+  assert.ok(enabled === "true" || enabled === "false", String(enabled));
+  assert.ok(
     refreshRecoveryPolicy({
-      COMINAVI_REFRESH_RECOVERY_ENABLED: variable(
-        "COMINAVI_REFRESH_RECOVERY_ENABLED",
-      ),
+      COMINAVI_REFRESH_RECOVERY_ENABLED: "true",
       COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: variable(
         "COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS",
       ),
     }),
-    { windowSeconds: 86_400 },
   );
-  assert.equal(variable("COMINAVI_REFRESH_RECOVERY_ENABLED"), "true");
-  assert.equal(variable("COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS"), "86400");
 });
 
-test("POST /api/v2/auth/refresh recovers by default and obeys the off switch", async (t) => {
+test("POST /api/v2/auth/refresh obeys the recovery switch", async (t) => {
   const lines: string[] = [];
   t.mock.method(console, "warn", (line: unknown) => {
     lines.push(String(line));
@@ -683,15 +678,11 @@ test("POST /api/v2/auth/refresh recovers by default and obeys the off switch", a
   };
   const tokens: string[] = [];
 
-  // Recovery on: the variables are absent, or have the production values.
-  const on: Record<string, string>[] = [
-    {},
-    {
+  {
+    const variables = {
       COMINAVI_REFRESH_RECOVERY_ENABLED: "true",
       COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: "86400",
-    },
-  ];
-  for (const variables of on) {
+    };
     const { database, session } = await signIn();
     const lost = await refresh(database, variables, session.refreshToken);
     const recovered = await refresh(database, variables, session.refreshToken);
@@ -716,18 +707,16 @@ test("POST /api/v2/auth/refresh recovers by default and obeys the off switch", a
   }
   assert.deepEqual(
     lines.map((line) => JSON.parse(line).event),
-    [
-      "auth_refresh_recovered",
-      "auth_refresh_family_revoked",
-      "auth_refresh_recovered",
-      "auth_refresh_family_revoked",
-    ],
+    ["auth_refresh_recovered", "auth_refresh_family_revoked"],
   );
 
   // Recovery off: the answer and the rows are those of the old behaviour.
   const off: Record<string, string>[] = [
-    { COMINAVI_REFRESH_RECOVERY_ENABLED: "false" },
-    { COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: "0" },
+    {},
+    {
+      COMINAVI_REFRESH_RECOVERY_ENABLED: "false",
+      COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS: "86400",
+    },
   ];
   for (const variables of off) {
     const { database, session } = await signIn();
@@ -750,8 +739,8 @@ test("POST /api/v2/auth/refresh recovers by default and obeys the off switch", a
     );
     tokens.push(session.refreshToken, String(lost.body.refreshToken));
   }
-  assert.equal(lines.length, 6);
-  const { secondsSinceRotation, ...revoked } = JSON.parse(lines[5]!);
+  assert.equal(lines.length, 4);
+  const { secondsSinceRotation, ...revoked } = JSON.parse(lines[3]!);
   assert.deepEqual(revoked, {
     event: "auth_refresh_family_revoked",
     userID: 1,

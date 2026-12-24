@@ -176,12 +176,12 @@ sign in again.
 
 One case is not theft: the rotation is committed, the response is lost
 (timeout, suspended app, network change), and the client presents the only
-token it has. `COMINAVI_REFRESH_RECOVERY_ENABLED` (default `true`) lets that
-request succeed while both conditions hold:
+token it has. With `COMINAVI_REFRESH_RECOVERY_ENABLED` set to `true`, that
+request succeeds while both conditions hold:
 
 - nobody has ever presented the successor of the token, and
-- no more than `COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS` (default `86400`,
-  upper limit `604800`) have passed since the token was first consumed.
+- no more than `COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS` (`1` to `604800`)
+  have passed since the token was first consumed.
 
 A recovery issues a new successor and retires the lost one. The lost successor
 has no successor of its own: if someone presents it later, that is reuse and
@@ -191,21 +191,26 @@ the recovery too, because each of them consumes the successor or advances the
 epoch.
 
 The cost: a copy of a refresh token stays usable for up to the window after
-its owner rotated it, as long as the owner has not refreshed again. The copy
-and the owner then hold different tokens, and the next refresh of the loser
-revokes the family.
+its owner rotated it, as long as the owner has not refreshed again. Whoever
+uses the copy gets a normal session, which the window does not limit. It ends
+when the owner's client presents its own, now superseded token: that revokes
+the family. An owner who never comes back, or who comes back after that token
+expired, does not end it. For this reason no log or monitoring tool may store
+the body of a refresh request.
 
 Off switch: set `COMINAVI_REFRESH_RECOVERY_ENABLED` to `false` in
-`wrangler.jsonc` and deploy. Any value other than `true`, a window of `0`, or a
-window that is not a whole number of seconds also turns recovery off.
+`wrangler.jsonc` and deploy. An absent variable, any value other than `true`,
+and a window outside the limits also turn recovery off. A change in the
+Cloudflare dashboard is lost at the next deploy.
 
 Each recovery and each family revocation writes one JSON line to Workers Logs
 and one Sentry log: `auth_refresh_recovered` or `auth_refresh_family_revoked`
 with the numeric user ID, the reason and the seconds since the rotation. These
 lines never contain a token, a token hash or a family identifier. An
 `auth_refresh_recovered` line followed by `auth_refresh_family_revoked` with
-reason `no_successor` for the same user means that two parties presented tokens
-of one family.
+reason `no_successor` for the same user can mean that two parties presented
+tokens of one family. An abandoned request that reaches the server after its
+retry writes the same two lines, so one pair is not proof of theft.
 
 ## Local server for the iOS app
 

@@ -33,7 +33,6 @@ export interface RefreshRecoveryPolicy {
   windowSeconds: number;
 }
 
-export const defaultRefreshRecoveryWindowSeconds = 24 * 60 * 60;
 export const maximumRefreshRecoveryWindowSeconds = 7 * 24 * 60 * 60;
 
 export interface RefreshRecoveryEnvironment {
@@ -42,27 +41,21 @@ export interface RefreshRecoveryEnvironment {
 }
 
 /**
- * Reads the recovery policy from the Worker environment. Recovery is on when
- * the variables are absent. Every value that is not exactly `true`, and every
- * window that is not a plain positive count of seconds, turns recovery off:
- * a configuration mistake gives the strict behaviour, never a wider window.
+ * Reads the recovery policy from the Worker environment. Recovery is on only
+ * when the switch is exactly `true` and the window is a whole number of seconds
+ * from 1 to the maximum. Everything else, absent variables included, gives the
+ * strict behaviour.
  */
 export function refreshRecoveryPolicy(
   env: RefreshRecoveryEnvironment,
 ): RefreshRecoveryPolicy | null {
-  const enabled = env.COMINAVI_REFRESH_RECOVERY_ENABLED;
-  if (enabled !== undefined && String(enabled).trim() !== "true") return null;
-  const configured = env.COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS;
-  if (configured === undefined) {
-    return { windowSeconds: defaultRefreshRecoveryWindowSeconds };
-  }
-  const text = String(configured).trim();
-  if (!/^[0-9]{1,12}$/.test(text)) return null;
-  const windowSeconds = Math.min(
-    Number(text),
-    maximumRefreshRecoveryWindowSeconds,
-  );
-  return windowSeconds > 0 ? { windowSeconds } : null;
+  if (env.COMINAVI_REFRESH_RECOVERY_ENABLED !== "true") return null;
+  const configured = env.COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS ?? "";
+  if (!/^[1-9][0-9]{0,11}$/.test(configured)) return null;
+  const windowSeconds = Number(configured);
+  return windowSeconds <= maximumRefreshRecoveryWindowSeconds
+    ? { windowSeconds }
+    : null;
 }
 
 export type RefreshRevocationReason =
@@ -321,10 +314,12 @@ export async function rotateSession(
     }
     if (refusal === "lost_race" && attempt < attempts) continue;
 
+    // A rotation that committed meanwhile can have a `created_at` after `now`,
+    // and the table refuses a `consumed_at` before `created_at`.
     await db
       .update(authRefreshTokens)
       .set({
-        consumedAt: sql`coalesce(${authRefreshTokens.consumedAt}, ${now})`,
+        consumedAt: sql`coalesce(${authRefreshTokens.consumedAt}, max(${now}, ${authRefreshTokens.createdAt}))`,
       })
       .where(eq(authRefreshTokens.familyID, existing.familyID))
       .run();

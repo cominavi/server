@@ -31,11 +31,12 @@ interface CominaviWorkerEnv {
   /** "true" rejects Shared Plan sync replicas that present no membership
    * generation (rollout switch, cominavi/cominavi#69 step 5). */
   COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION: string;
-  /** Lost-response recovery for refresh rotation. Absent or "true": on.
-   * Every other value: off (strict single-use rotation). */
+  /** Lost-response recovery for refresh rotation. "true": on. Absent or any
+   * other value: off (strict single-use rotation). */
   COMINAVI_REFRESH_RECOVERY_ENABLED?: string;
   /** Seconds after the first rotation of a token in which it stays
-   * recoverable. Absent: 86400. Upper limit: 604800. */
+   * recoverable: "1" to "604800". Absent or any other value: recovery is
+   * off. */
   COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS?: string;
   TWITTERAPI_IO_API_KEY: string;
   COMINAVI_DB: D1Database;
