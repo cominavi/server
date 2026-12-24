@@ -291,17 +291,25 @@ confirms atomic publication. If the downloaded database is for another Comiket
 than the job, the runner stops that job before any upload and the job fails
 without a retry. The same run then takes the next job, so a job of the wrong
 Comiket does not hold up the others; the run also goes on after a job whose
-provider files changed before the download. Each result is one JSON line on
-stdout, and a job that the run retired has a `retired` field.
+provider files changed before or during the download. Each result is one JSON
+line on stdout, and a job that the run retired has a `retired` field. The exit
+status is 3 when the run failed a job of the wrong Comiket and gave no other
+result, so a caller does not take that run for "no work".
 
-Add `--download-only` to look at a refresh before it is published. The run
-downloads and verifies the files of the next job, sends no publication or
-upload request, and releases the job with the code `download_only`, which
-puts it back in the queue. It prints the paths of the two SQLite files. A
-later run without the flag takes the same job and does not download the files
-again; it decompresses the verified archives again, so a change to the two
-SQLite files is not published. Each run counts as one of the five attempts of
-a job. If the job ends another way, the next run removes its files.
+Use `pnpm catalog:download <https-backend-base-url> <durable-work-root>` to
+look at a refresh before it is published (the same as `catalog:refresh` with
+`--download-only`; `npm run` drops a flag that follows the arguments, so use
+the script). The run downloads and verifies the files of the next job, sends
+no publication or upload request, and releases the job with the code
+`download_only`. It prints the paths of the two SQLite files. Before the next
+job it fails a job of another Comiket for good, as an ordinary run does. Each
+run, also one whose release the service did not receive, counts as one of the
+five attempts of a job: the release puts the job back in the queue for the
+first four and fails it at the fifth. A later run without the flag that gets
+the same job does not download the files again; it decompresses the verified
+archives again, so a change to the two SQLite files is not published. The
+files stay in the work root until a run publishes that job, or until the next
+run gets another job or no job and removes them.
 
 Never point either tool at a non-loopback HTTP
 origin, and never place raw provider databases in a public R2 prefix.

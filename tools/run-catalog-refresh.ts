@@ -302,6 +302,13 @@ async function runCatalogRefreshLocked(
       return "finished";
     }
   } catch (error) {
+    if (isSourceChangedBeforeDownload(error)) {
+      // Circle.ms changed the files while this run minted a download URL.
+      // The service failed the job before it answered, so no release is due.
+      cleanupFinishedWork(workRoot, active, activePath);
+      report({ processed: false, retired: "source_changed_before_download" });
+      return "retired";
+    }
     const mismatch = error instanceof SourceComiketMismatchError ? error : null;
     active = {
       ...active,
@@ -382,6 +389,57 @@ function forgetDownloadOnlyJob(workRoot: string, leasedJobID?: string): void {
     rmSync(join(workRoot, jobID), { recursive: true, force: true });
   }
   rmSync(path, { force: true });
+}
+
+/**
+ * The exit status of a run that failed a job for good because its files
+ * belong to another Comiket, and that neither published nor downloaded
+ * another job. A caller that reads only the status must not take this run
+ * for "no work".
+ */
+export const catalogRefreshOnlyRetiredExitStatus = 3;
+
+export function catalogRefreshExitStatus(
+  events: readonly CatalogRefreshRunEvent[],
+): number {
+  const gaveAResult = events.some(
+    (event) => event.processed || "downloaded" in event,
+  );
+  const failedAJobForGood = events.some(
+    (event) =>
+      "retired" in event && event.retired === catalogSourceComiketMismatch,
+  );
+  return failedAJobForGood && !gaveAResult
+    ? catalogRefreshOnlyRetiredExitStatus
+    : 0;
+}
+
+export function parseCatalogRefreshArguments(values: readonly string[]): {
+  baseURL: string;
+  workRoot: string;
+  downloadOnly: boolean;
+} {
+  // Some package-manager versions pass a bare "--" on to the script.
+  const arguments_ = values.filter((value) => value !== "--");
+  const flags = arguments_.filter((value) => value.startsWith("-"));
+  const [baseURL, workRoot, ...rest] = arguments_.filter(
+    (value) => !value.startsWith("-"),
+  );
+  if (
+    !baseURL ||
+    !workRoot ||
+    rest.length > 0 ||
+    flags.some((flag) => flag !== "--download-only")
+  ) {
+    throw new Error(
+      "Usage: catalog:refresh <backend-base-url> <durable-work-root> [--download-only]",
+    );
+  }
+  return {
+    baseURL,
+    workRoot,
+    downloadOnly: flags.includes("--download-only"),
+  };
 }
 
 class SourceComiketMismatchError extends Error {}
@@ -965,23 +1023,16 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // Some package-manager versions pass a bare "--" on to the script.
-  const arguments_ = process.argv.slice(2).filter((value) => value !== "--");
-  const flags = arguments_.filter((value) => value.startsWith("--"));
-  const [baseURL, workRoot, ...rest] = arguments_.filter(
-    (value) => !value.startsWith("--"),
+  const { baseURL, workRoot, downloadOnly } = parseCatalogRefreshArguments(
+    process.argv.slice(2),
   );
-  if (
-    !baseURL ||
-    !workRoot ||
-    rest.length > 0 ||
-    flags.some((flag) => flag !== "--download-only")
-  ) {
-    throw new Error(
-      "Usage: catalog:refresh <backend-base-url> <durable-work-root> [--download-only]",
-    );
-  }
+  const events: CatalogRefreshRunEvent[] = [];
   await runCatalogRefresh(baseURL, workRoot, {
-    downloadOnly: flags.includes("--download-only"),
+    downloadOnly,
+    report: (event) => {
+      events.push(event);
+      process.stdout.write(`${JSON.stringify(event)}\n`);
+    },
   });
+  process.exitCode = catalogRefreshExitStatus(events);
 }
