@@ -587,6 +587,33 @@ test("a request rebuilds at most one snapshot when publications keep moving", as
   );
 });
 
+test("a render that R2 refuses to store is still served", async () => {
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents(), { prerender: false });
+  const expected = await fetchGeneralFeed(fixture, firstLaunch);
+  const put = fixture.bucket.binding.put;
+  fixture.bucket.binding.put = (async (key: string, ...rest: [Uint8Array]) => {
+    if (key.startsWith("crawler-realtime-rendered/")) {
+      throw new Error(
+        "Reduce your concurrent request rate for the same object.",
+      );
+    }
+    return put(key, ...rest);
+  }) as typeof put;
+  fixture.bucket.reads.length = 0;
+  const served = await fetchFeed(fixture, firstLaunch);
+  assert.equal(isStreamed(served), true);
+  assert.equal(served.text, expected.text);
+  assert.equal(snapshotReads(fixture.bucket.reads), 1);
+  const head = await fetchFeed(fixture, firstLaunch, {}, "HEAD");
+  assert.equal(head.status, 200);
+
+  fixture.bucket.binding.put = put;
+  const stored = await fetchFeed(fixture, firstLaunch);
+  assert.equal(stored.headers.get("ETag"), served.headers.get("ETag"));
+  assert.equal(fixture.bucket.renderedKeys().length, 1);
+});
+
 const renderedWrites = (keys: string[]) =>
   keys.filter((key) => key.startsWith("crawler-realtime-rendered/")).length;
 const snapshotReads = (keys: string[]) =>
@@ -632,11 +659,21 @@ test("a render that hangs blocks the other readers only until its slot expires",
   let offset = 0;
   context.mock.method(Date, "now", () => now + offset);
   let settled = false;
+  const setTimer = globalThis.setTimeout;
+  const polling = new Promise<void>((resolve) => {
+    context.mock.method(globalThis, "setTimeout", ((
+      callback: () => void,
+      delay?: number,
+    ) => {
+      if (delay === 100) resolve();
+      return setTimer(callback, delay);
+    }) as typeof setTimeout);
+  });
   const waiting = openFeed(fixture, firstLaunch).then((response) => {
     settled = true;
     return response;
   });
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await polling;
   assert.equal(settled, false);
   offset = 15_001;
   assert.equal(await (await waiting).text(), expected.text);
