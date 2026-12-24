@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { and, asc, eq, lte, notExists, or, sql } from "drizzle-orm";
 
 import { runDrizzleBatch } from "../db/batch";
@@ -15,6 +17,7 @@ import {
 } from "../db/schema";
 import { parseCrawlerEvent, type CrawlerEvent } from "./crawler-ingest";
 import {
+  ByteSink,
   renderedSnapshotObjectKey,
   renderedSnapshotObjectPrefix,
 } from "./realtime-snapshot-render";
@@ -146,13 +149,51 @@ export function canonicalCrawlerSnapshotJSON(
 export async function calculateCrawlerSnapshotRevision(
   snapshot: CrawlerRealtimeSnapshot,
 ): Promise<string> {
-  return sha256Hex(
-    encoder.encode(canonicalCrawlerSnapshotSemanticJSON(snapshot)),
-  );
+  const { revision: _revision, ...semantic } = snapshot;
+  const hash = createHash("sha256");
+  for (const part of canonicalSnapshotParts(semantic)) hash.update(part);
+  return hash.digest("hex");
+}
+
+/**
+ * The canonical JSON of a snapshot in pieces, one event at a time. A sorted
+ * copy and one string of a whole snapshot take several times its size.
+ */
+function* canonicalSnapshotParts(
+  snapshot: Omit<CrawlerRealtimeSnapshot, "revision">,
+): Generator<string> {
+  const { events, ...rest } = snapshot;
+  const values: Record<string, unknown> = { ...rest, events };
+  let separator = "{";
+  for (const key of Object.keys(values).sort(compareCanonical)) {
+    yield `${separator}${JSON.stringify(key)}:`;
+    separator = ",";
+    if (key !== "events") {
+      yield canonicalJSONString(values[key]);
+      continue;
+    }
+    yield "[";
+    for (let index = 0; index < events.length; index += 1) {
+      yield (index > 0 ? "," : "") + canonicalJSONString(events[index]);
+    }
+    yield "]";
+  }
+  yield "}";
+}
+
+/** The bytes of `canonicalCrawlerSnapshotJSON`. */
+export function canonicalCrawlerSnapshotBytes(
+  snapshot: CrawlerRealtimeSnapshot,
+  capacityHint?: number,
+): Uint8Array {
+  const sink = new ByteSink(capacityHint ?? 1 << 20);
+  for (const part of canonicalSnapshotParts(snapshot)) sink.append(part);
+  return sink.bytes();
 }
 
 export async function parseCrawlerSnapshotPublication(
   rawBody: Uint8Array,
+  validateInput?: (value: unknown) => void,
 ): Promise<CrawlerSnapshotPublication> {
   let value: unknown;
   try {
@@ -160,6 +201,7 @@ export async function parseCrawlerSnapshotPublication(
   } catch {
     throw invalidSnapshot("The snapshot publication is not valid UTF-8 JSON.");
   }
+  validateInput?.(value);
   if (
     !isRecord(value) ||
     !hasExactKeys(value, ["baseRevision", "snapshot"]) ||
@@ -196,7 +238,13 @@ export async function parseCrawlerSnapshotPublication(
     throw invalidSnapshot("The snapshot does not match schema version 1.");
   }
 
-  const events = source.events.map(parseCrawlerSnapshotEvent);
+  // Each raw event is released after its validated copy exists.
+  const rawEvents: unknown[] = source.events;
+  const events: CrawlerEvent[] = [];
+  for (let index = 0; index < rawEvents.length; index += 1) {
+    events.push(parseCrawlerSnapshotEvent(rawEvents[index]));
+    rawEvents[index] = undefined;
+  }
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index]!;
     const isArtwork =
@@ -290,9 +338,27 @@ export async function publishCrawlerSnapshot(
   },
   nowMilliseconds = Date.now(),
 ): Promise<CrawlerSnapshotPublicationResult> {
-  const publication = await parseCrawlerSnapshotPublication(
-    authenticated.rawBody,
+  return publishParsedCrawlerSnapshot(
+    database,
+    bucket,
+    { ...authenticated, byteCount: authenticated.rawBody.byteLength },
+    await parseCrawlerSnapshotPublication(authenticated.rawBody),
+    nowMilliseconds,
   );
+}
+
+/** Publishes a parsed body, so that a caller can release the raw one first. */
+export async function publishParsedCrawlerSnapshot(
+  database: D1Database,
+  bucket: R2Bucket,
+  authenticated: {
+    idempotencyKey: string;
+    payloadSHA256: string;
+    byteCount: number;
+  },
+  publication: CrawlerSnapshotPublication,
+  nowMilliseconds = Date.now(),
+): Promise<CrawlerSnapshotPublicationResult> {
   const replay = await loadPublicationReceipt(
     database,
     authenticated.idempotencyKey,
@@ -304,6 +370,7 @@ export async function publishCrawlerSnapshot(
       bucket,
       publication,
       replay,
+      authenticated.byteCount,
       nowMilliseconds,
     );
     return { ...replay, duplicate: true };
@@ -335,8 +402,9 @@ export async function publishCrawlerSnapshot(
   }
   await assertSnapshotCatalogTargets(database, publication.snapshot);
 
-  const normalizedBytes = encoder.encode(
-    canonicalCrawlerSnapshotJSON(publication.snapshot),
+  const normalizedBytes = canonicalCrawlerSnapshotBytes(
+    publication.snapshot,
+    authenticated.byteCount,
   );
   if (normalizedBytes.byteLength > maximumCrawlerSnapshotPublicationBytes) {
     throw invalidSnapshot("The normalized snapshot is too large.", 413);
@@ -1053,6 +1121,7 @@ async function ensureReceiptObject(
   bucket: R2Bucket,
   publication: CrawlerSnapshotPublication,
   receipt: StoredPublicationResult,
+  byteCount: number,
   nowMilliseconds: number,
 ): Promise<void> {
   if (
@@ -1062,9 +1131,7 @@ async function ensureReceiptObject(
   ) {
     throw snapshotUnavailable("The snapshot receipt payload is inconsistent.");
   }
-  const bytes = encoder.encode(
-    canonicalCrawlerSnapshotJSON(publication.snapshot),
-  );
+  const bytes = canonicalCrawlerSnapshotBytes(publication.snapshot, byteCount);
   const objectSHA256 = await sha256Hex(bytes);
   const objectKey = snapshotObjectKey(receipt.eventNumber, receipt.revision);
   const version = await createDatabase(database)
@@ -1387,7 +1454,13 @@ function compareCanonical(left: string, right: string): number {
 }
 
 async function objectBodySHA256(object: R2ObjectBody): Promise<string> {
-  return sha256Hex(new Uint8Array(await object.arrayBuffer()));
+  const hash = createHash("sha256");
+  const reader = object.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return hash.digest("hex");
+    hash.update(value);
+  }
 }
 
 function hasExactKeys(

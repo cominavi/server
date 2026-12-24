@@ -5,12 +5,17 @@ import {
   loadCrawlerSnapshotAuthority,
   maximumCrawlerSnapshotAuthorityBytes,
   maximumCrawlerSnapshotPublicationBytes,
-  publishCrawlerSnapshot,
+  parseCrawlerSnapshotPublication,
+  publishParsedCrawlerSnapshot,
   serveActiveCrawlerCatalogSource,
 } from "../../lib/server/crawler-snapshots";
 import { describeError } from "../../lib/server/error-description";
 import { ServiceError } from "../../lib/server/service-error";
-import { crawlerSnapshotProcedure, type APIContext } from "../core";
+import {
+  crawlerSnapshotProcedure,
+  type APIContext,
+  type AuthenticatedCrawlerRawRequest,
+} from "../core";
 import { prerenderRealtimeReset } from "../realtime-reset";
 
 const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -78,6 +83,8 @@ const eventSchema = z.object({
   evidence: z.unknown().optional(),
 });
 
+const maximumPublicationEvents = 20_000;
+
 const snapshotSchema = z.object({
   schemaVersion: z.literal(1),
   source: z.literal("cominavi-collector"),
@@ -89,9 +96,18 @@ const snapshotSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/),
   observedAt: z.iso.datetime({ offset: true }),
-  events: z.array(eventSchema).max(20_000),
+  events: z.array(eventSchema).max(maximumPublicationEvents),
 });
 
+const publicationBodySchema = z
+  .object({ baseRevision: revisionSchema, snapshot: snapshotSchema })
+  .strict();
+const publicationBodyWithoutEventsSchema = z
+  .object({
+    baseRevision: revisionSchema,
+    snapshot: snapshotSchema.extend({ events: z.array(z.unknown()).max(0) }),
+  })
+  .strict();
 const publicationResultSchema = z.object({
   eventNumber: eventNumberSchema,
   revision: digestSchema,
@@ -218,13 +234,7 @@ export const publishCrawlerRealtimeSnapshot = crawlerSnapshotProcedure
       },
     }),
   })
-  .input(
-    z.object({
-      body: z
-        .object({ baseRevision: revisionSchema, snapshot: snapshotSchema })
-        .strict(),
-    }),
-  )
+  .input(z.object({ body: publicationBodySchema }))
   .output(
     z.object({
       status: z.literal(202).optional(),
@@ -232,26 +242,106 @@ export const publishCrawlerRealtimeSnapshot = crawlerSnapshotProcedure
     }),
   )
   .handler(async ({ context }) => {
-    const authenticated = await authenticatedSnapshotRequest(context);
-    const result = await publishCrawlerSnapshot(
-      context.env.COMINAVI_DB,
-      context.env.COMINAVI_CATALOGS,
-      authenticated,
-      Date.now(),
-    );
-    // A replay renders too: the first attempt may have ended before it did.
-    context.waitUntil?.(
-      prerenderRealtimeReset(context.env, result).catch((error) => {
-        console.error({
-          event: "realtime_reset_prerender_failed",
-          ...describeError(error),
-        });
-      }),
+    const result = await publishAuthenticatedSnapshot(
+      context,
+      await authenticatedSnapshotRequest(context),
     );
     return result.duplicate
       ? { body: result }
       : { status: 202 as const, body: result };
   });
+
+type PublicationContext = Pick<APIContext, "waitUntil"> & {
+  env: Pick<Cloudflare.Env, "COMINAVI_DB" | "COMINAVI_CATALOGS">;
+};
+
+async function publishAuthenticatedSnapshot(
+  { env, waitUntil }: PublicationContext,
+  authenticated: AuthenticatedCrawlerRawRequest,
+  validateInput?: (value: unknown) => void,
+) {
+  const { idempotencyKey, payloadSHA256 } = authenticated;
+  const byteCount = authenticated.rawBody.byteLength;
+  const publication = await parseCrawlerSnapshotPublication(
+    authenticated.rawBody,
+    validateInput,
+  );
+  // The callers keep `authenticated` until the response. Nothing reads the
+  // body again, and it is as large as the snapshot. A local variable would
+  // keep it too, because this function waits for the publication.
+  authenticated.rawBody = new Uint8Array(0);
+  const result = await publishParsedCrawlerSnapshot(
+    env.COMINAVI_DB,
+    env.COMINAVI_CATALOGS,
+    { idempotencyKey, payloadSHA256, byteCount },
+    publication,
+  );
+  // A replay renders too: the first attempt may have ended before it did.
+  waitUntil?.(
+    prerenderRealtimeReset(env, result).catch((error) => {
+      console.error({
+        event: "realtime_reset_prerender_failed",
+        ...describeError(error),
+      });
+    }),
+  );
+  return result;
+}
+
+/**
+ * The response of `publishCrawlerRealtimeSnapshot` for an authenticated
+ * request, without the oRPC transport. That transport parses the body and
+ * validates it against the input schema before the handler runs, and the
+ * handler then parses the signed bytes itself, because those bytes are the
+ * authority. The first parse stays in memory during the publication, which
+ * an isolate cannot afford for a snapshot of 15 MB. Here the same input
+ * schema is applied to the handler's own parse, one event at a time. Errors
+ * are thrown for the caller to encode.
+ */
+export async function publishCrawlerRealtimeSnapshotResponse(
+  context: PublicationContext,
+  authenticated: AuthenticatedCrawlerRawRequest,
+): Promise<Response> {
+  const result = await publishAuthenticatedSnapshot(
+    context,
+    authenticated,
+    assertPublicationInput,
+  );
+  return Response.json(publicationResultSchema.parse(result), {
+    status: result.duplicate ? 200 : 202,
+    headers: {
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+/** Accepts exactly the bodies that `publicationBodySchema` accepts. */
+function assertPublicationInput(value: unknown): void {
+  const snapshot = isRecord(value) ? value.snapshot : undefined;
+  const events = isRecord(snapshot) ? snapshot.events : undefined;
+  if (
+    !isRecord(value) ||
+    !isRecord(snapshot) ||
+    !Array.isArray(events) ||
+    events.length > maximumPublicationEvents ||
+    !publicationBodyWithoutEventsSchema.safeParse({
+      ...value,
+      snapshot: { ...snapshot, events: [] },
+    }).success ||
+    !events.every((event) => eventSchema.safeParse(event).success)
+  ) {
+    throw new ServiceError(
+      "invalid_crawler_snapshot",
+      400,
+      "The snapshot publication does not match its schema.",
+    );
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export const getCrawlerRealtimeSnapshotAuthority = crawlerSnapshotProcedure
   .route({

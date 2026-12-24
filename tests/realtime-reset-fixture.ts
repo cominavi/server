@@ -377,12 +377,22 @@ export async function snapshotOf(
 }
 
 /** Sends a signed publication through the HTTP route. */
-export async function postSnapshot(
+export function postSnapshot(
   fixture: Fixture,
   snapshot: CrawlerRealtimeSnapshot,
 ): Promise<Response> {
-  const body = JSON.stringify({ baseRevision: "none", snapshot });
-  const idempotencyKey = `snapshot:c108:g${snapshot.generation}:fixture`;
+  return postSnapshotBody(
+    fixture,
+    JSON.stringify({ baseRevision: "none", snapshot }),
+    `snapshot:c108:g${snapshot.generation}:fixture`,
+  );
+}
+
+export async function postSnapshotBody(
+  fixture: Fixture,
+  body: string,
+  idempotencyKey: string,
+): Promise<Response> {
   const timestamp = String(Math.floor(Date.now() / 1_000));
   const signature = createHmac("sha256", snapshotSecret)
     .update(`${timestamp}.${idempotencyKey}.`)
