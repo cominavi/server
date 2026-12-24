@@ -31,6 +31,11 @@ interface CominaviWorkerEnv {
   /** "true" rejects Shared Plan sync replicas that present no membership
    * generation (rollout switch, cominavi/cominavi#69 step 5). */
   COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION: string;
+  /** "true" records register conflicts of Shared Plans (two concurrent writes
+   * to one field) in the conflict ledger and notifies the members of them.
+   * Production never did either, and no released client was tested with it, so
+   * the variable is not set and only delete-versus-edit conflicts are. */
+  COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED?: string;
   TWITTERAPI_IO_API_KEY: string;
   COMINAVI_DB: D1Database;
   COMINAVI_FOLLOWING_SNAPSHOTS: KVNamespace;

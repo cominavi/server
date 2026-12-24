@@ -5,6 +5,7 @@
 // Object storage, and the D1 revoke/reinstate code in shared-plans.ts.
 import * as Automerge from "@automerge/automerge";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -14,9 +15,11 @@ import { scrubPlanSyncEvent } from "../src/lib/server/plan-sync-diagnostics";
 import {
   applyPlanOperation,
   type PlanDocument,
+  type PlanOperation,
 } from "../src/lib/server/plan-document";
 import { setPlanMemberRevoked } from "../src/lib/server/shared-plans";
 import { SQLiteD1Database } from "./sqlite-d1";
+import { turnTakingFixture } from "./turn-taking-history";
 
 // PlanSyncObject extends the Workers runtime base class. Only its constructor
 // contract (ctx, env) matters here.
@@ -32,6 +35,18 @@ registerHooks({
   },
 });
 const { PlanSyncObject } = await import("../src/lib/server/plan-sync-object");
+
+// Automerge `fork_at` is `fork` with heads. It must not run in the Durable
+// Object (see replayHistory in plan-document.ts), so here it always fails,
+// and not only on the histories that make it panic.
+const automergeHandle = Object.getPrototypeOf(
+  Automerge.getBackend(Automerge.init()),
+) as Record<string, (...parameters: unknown[]) => unknown>;
+const plainFork = automergeHandle.fork!;
+automergeHandle.fork = function (actor, heads) {
+  assert.equal(heads, undefined, "Automerge fork_at was called.");
+  return plainFork.call(this, actor);
+};
 
 const planID = "11111111-1111-4111-8111-111111111111";
 const ownerPublicID = "00000000000000000000000000000001";
@@ -318,6 +333,264 @@ test("a dead origin socket cannot abort fanout or throw from the rejection path"
   assert.ok(plan.notificationCount() > 0);
 });
 
+// The rest are not fence checks, but they need the same harness. Automerge 3.2.6 `fork_at` panicked on the history that
+// two devices make when they edit in turn, and the object called it for every
+// frame. About every second such plan rejected every later frame as
+// `invalid_sync_frame`, which a 1.0 client treats as final.
+test("two devices that edit in turn keep committing", async () => {
+  const plan = await planFixture();
+  const devices = [await plan.bootstrapDevice(), await plan.bootstrapDevice()];
+  const sessions = [
+    await plan.connect(devices[0]!),
+    await plan.connect(devices[1]!),
+  ];
+  let redundantDependencies = 0;
+  for (let turn = 0; turn < 14; turn += 1) {
+    const device = devices[turn % 2]!;
+    const session = sessions[turn % 2]!;
+    // The server announces the other device's commit; the device asks for
+    // the change in its next exchange and then has it.
+    for (let exchange = 0; exchange < 2; exchange += 1)
+      assert.equal(await plan.syncUntilQuiet(device, session), null);
+    const operationID = device.edit(9100 + turn);
+    const change = Automerge.decodeChange(
+      Automerge.getLastLocalChange(device.document)!,
+    );
+    if (change.deps.length === 2) redundantDependencies += 1;
+    assert.equal(
+      await plan.syncUntilQuiet(device, session),
+      null,
+      `turn ${turn}`,
+    );
+    assert.equal(plan.serverHasOperation(operationID), true, `turn ${turn}`);
+    assert.equal(session.socket.closed, null);
+  }
+  // From the third edit on, a change depends on the other device's last
+  // change and on the device's own previous change, an ancestor of it. The
+  // order of the two decided whether `fork_at` panicked, so twelve of them
+  // make this test fail on the old code in all but one run in 4,096.
+  assert.equal(redundantDependencies, 12);
+});
+
+// Stored documents are never rewritten, so a plan that two devices already
+// edited in turn must work as it is.
+test("a plan with any stored iOS history opens and accepts frames", async () => {
+  const stored: Array<[string, Uint8Array]> = [
+    ["turn-taking", readFileSync(turnTakingFixture)],
+    ["ios-undo", readFileSync("tests/fixtures/ios-undo.am")],
+    ...[
+      "automerge-swift-authored-v1",
+      "automerge-swift-named-need-v1",
+      "automerge-swift-scalar-conflicts-v1",
+    ].flatMap((name) =>
+      documentsIn(
+        JSON.parse(readFileSync(`tests/fixtures/${name}.json`, "utf8")),
+        name,
+      ),
+    ),
+  ];
+  assert.equal(stored.length, 67);
+  for (const [name, bytes] of stored) {
+    const history = Automerge.getChangesMetaSince(
+      Automerge.load<PlanDocument>(new Uint8Array(bytes)),
+      [],
+    );
+    const plan = await planFixture({ stored: bytes });
+    // A new device, then each device of the history as it returns: a change of
+    // that one also depends on its own previous change.
+    const actors = new Set(history.slice(1).map((change) => change.actor));
+    for (const [index, actor] of [undefined, ...actors].entries()) {
+      const device = await plan.bootstrapDevice(actor);
+      const session = await plan.connect(device);
+      assert.equal(await plan.syncUntilQuiet(device, session), null, name);
+      if (index === 0)
+        assert.deepEqual(plan.storedBytes(), new Uint8Array(bytes), name);
+      const operationID = device.edit(9500 + index);
+      assert.equal(await plan.syncUntilQuiet(device, session), null, name);
+      assert.equal(plan.serverHasOperation(operationID), true, name);
+    }
+    const kept = new Set(
+      Automerge.getChangesMetaSince(
+        Automerge.load<PlanDocument>(plan.storedBytes()),
+        [],
+      ).map((change) => change.hash),
+    );
+    assert.ok(
+      history.every((change) => kept.has(change.hash)),
+      name,
+    );
+  }
+});
+
+// Automerge reads conflicts from the newest state of a handle. While the
+// object received a frame on the handle of the stored document, a resolution
+// removed its own conflict from the document it was checked against, and
+// every one was rejected as `invalid_plan_operation`.
+test("a resolution of a parent conflict is accepted", async () => {
+  const fixtures = ["automerge-swift-authored-v1", "automerge-sync-v1"].map(
+    (name) => JSON.parse(readFileSync(`tests/fixtures/${name}.json`, "utf8")),
+  );
+  const vectors: Array<{ beforeDocument: string; afterDocument: string }> = [
+    ...fixtures[0].resolverVectors,
+    ...fixtures[1].parentResolutionVectors,
+    ...fixtures[1].nestedParentResolutionVectors,
+  ];
+  assert.equal(vectors.length, 10);
+  for (const vector of vectors) {
+    const before = Buffer.from(vector.beforeDocument, "base64url");
+    const known = Automerge.load<PlanDocument>(new Uint8Array(before));
+    const resolution = Object.entries(
+      Automerge.load<PlanDocument>(
+        new Uint8Array(Buffer.from(vector.afterDocument, "base64url")),
+      ).operations,
+    ).find(([operationID]) => !(operationID in known.operations))![1];
+    assert.match(resolution.type, /resolve_parent/);
+    const plan = await planFixture({ stored: before });
+    const device = await plan.bootstrapDevice();
+    const session = await plan.connect(device);
+    assert.equal(await plan.syncUntilQuiet(device, session), null);
+    const operationID = device.apply({
+      type: resolution.type,
+      payload: JSON.parse(JSON.stringify(resolution.payload)),
+    });
+    assert.equal(await plan.syncUntilQuiet(device, session), null);
+    assert.equal(plan.serverHasOperation(operationID), true);
+  }
+});
+
+// A client treats an error with `retryable: false` and a code that it does not
+// know as final and blocks the plan. A trap says nothing about its edit.
+for (const method of [
+  "receiveSyncMessage",
+  "getChanges",
+  "fork",
+  "applyChanges",
+  "save",
+  "generateSyncMessage",
+]) {
+  test(`a WebAssembly trap in ${method} persists nothing and lets the client retry`, async () => {
+    const plan = await planFixture();
+    const device = await plan.bootstrapDevice();
+    const session = await plan.connect(device);
+    assert.equal(await plan.syncUntilQuiet(device, session), null);
+    const observer = await plan.connectObserver();
+    const operationID = device.edit(9600);
+    const before = plan.dumpStorage();
+    plan.trapNextFrame(method);
+    const error = await plan.syncUntilQuiet(device, session);
+    assert.equal(error?.code, "sync_temporarily_unavailable");
+    assert.equal(error?.retryable, true);
+    assert.equal(session.socket.closed?.code, 4503);
+    assert.deepEqual(plan.dumpStorage(), before);
+    assert.equal(observer.socket.sent.some(isSync), false);
+
+    const resumed = await plan.connect(device);
+    assert.equal(await plan.syncUntilQuiet(device, resumed), null);
+    assert.equal(plan.serverHasOperation(operationID), true);
+    assert.equal(plan.ledgerSize(), 1);
+  });
+}
+
+test("the reply to a change without its dependency asks for the dependency", async () => {
+  const plan = await planFixture();
+  const device = await plan.bootstrapDevice();
+  const session = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, session), null);
+  const operationIDs = [device.edit(9601)];
+  const missing = Automerge.getLastLocalChange(device.document)!;
+  operationIDs.push(device.edit(9602));
+  // What a device sends when the Bloom filter of the server wrongly says that
+  // the server has the first change.
+  await plan.deliver(
+    device,
+    session,
+    Automerge.encodeSyncMessage({
+      heads: Automerge.getHeads(device.document),
+      need: [],
+      have: [],
+      changes: [Automerge.getLastLocalChange(device.document)!],
+    }),
+  );
+  const reply = session.socket.sent.findLast(isSync)!;
+  assert.deepEqual(
+    Automerge.decodeSyncMessage(
+      new Uint8Array(Buffer.from(reply.payload!, "base64url")),
+    ).need,
+    [Automerge.decodeChange(missing).hash],
+  );
+  assert.equal(await plan.syncUntilQuiet(device, session), null);
+  for (const operationID of operationIDs)
+    assert.equal(plan.serverHasOperation(operationID), true);
+});
+
+test("register conflicts are recorded only when their switch is on", async () => {
+  const wcID = 9603;
+  const needID = crypto.randomUUID();
+  const wanted = (wantedQuantity: number) => ({
+    type: "shared_plan.need.wanted_quantity.v1" as const,
+    payload: { v: 1, wcID, needID, wantedQuantity },
+  });
+  for (const registerConflicts of [undefined, "false", "true"]) {
+    const plan = await planFixture({ registerConflicts });
+    const devices = [
+      await plan.bootstrapDevice(),
+      await plan.bootstrapDevice(),
+    ];
+    const sessions = [
+      await plan.connect(devices[0]!),
+      await plan.connect(devices[1]!),
+    ];
+    const syncBoth = async () => {
+      for (const index of [0, 1, 0, 0, 1, 1])
+        assert.equal(
+          await plan.syncUntilQuiet(devices[index]!, sessions[index]!),
+          null,
+        );
+      assert.deepEqual(
+        Automerge.getHeads(devices[0]!.document),
+        Automerge.getHeads(devices[1]!.document),
+      );
+    };
+    devices[0]!.edit(wcID);
+    devices[0]!.apply({
+      type: "shared_plan.need.create.v1",
+      payload: {
+        v: 1,
+        wcID,
+        needID,
+        requesterUserID: editorPublicID,
+        wantedQuantity: 1,
+      },
+    });
+    await syncBoth();
+    assert.deepEqual(plan.conflictPaths(), { ledger: [], events: [] });
+
+    // Two concurrent writes to one register.
+    devices[0]!.apply(wanted(2));
+    devices[1]!.apply(wanted(3));
+    await syncBoth();
+    const register =
+      registerConflicts === "true"
+        ? [`circles/${wcID}/needs/${needID}/wantedQuantity`]
+        : [];
+    assert.deepEqual(plan.conflictPaths(), {
+      ledger: register,
+      events: register,
+    });
+
+    // A removal against a concurrent edit is recorded in both positions, as
+    // it was before the switch existed.
+    devices[0]!.apply({
+      type: "shared_plan.need.delete.v1",
+      payload: { v: 1, wcID, needID },
+    });
+    devices[1]!.apply(wanted(4));
+    await syncBoth();
+    const both = [...register, `circles/${wcID}/needs/${needID}/presence`];
+    assert.deepEqual(plan.conflictPaths(), { ledger: both, events: both });
+  }
+});
+
 interface ServerMessage {
   retryable?: boolean;
   type: string;
@@ -359,13 +632,25 @@ class FakeSocket {
   }
 }
 
+/** Every saved plan document in a JSON fixture. */
+function documentsIn(
+  value: unknown,
+  path: string,
+): Array<[string, Uint8Array]> {
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    /document$/i.test(key) && typeof child === "string"
+      ? [[`${path}.${key}`, Buffer.from(child, "base64url")]]
+      : documentsIn(child, `${path}.${key}`),
+  );
+}
+
 function isSync(message: ServerMessage): boolean {
   return message.type === "sync";
 }
 
 class Device {
   readonly replicaID = crypto.randomUUID();
-  readonly actorID = randomHex(16);
   document: Automerge.Doc<PlanDocument>;
 
   // generation: the membership generation that the bootstrap snapshot sent,
@@ -373,6 +658,7 @@ class Device {
   constructor(
     bytes: Uint8Array,
     readonly generation: number,
+    readonly actorID = randomHex(16),
   ) {
     this.document = Automerge.load<PlanDocument>(bytes, {
       actor: this.actorID,
@@ -380,15 +666,21 @@ class Device {
   }
 
   edit(wcID: number): string {
+    return this.apply({
+      type: "shared_plan.circle.presence.v1",
+      payload: { v: 1, wcID, state: "active" },
+    });
+  }
+
+  apply(operation: Pick<PlanOperation, "type" | "payload">): string {
     const operationID = crypto.randomUUID();
     this.document = Automerge.change(
       this.document,
       { message: `operation:${operationID}` },
       (draft) =>
         applyPlanOperation(draft, operationID, {
-          type: "shared_plan.circle.presence.v1",
+          ...operation,
           actorUserID: editorPublicID,
-          payload: { v: 1, wcID, state: "active" },
         }),
     );
     return operationID;
@@ -413,7 +705,13 @@ class Session {
 }
 
 async function planFixture(
-  options: { requireGeneration?: boolean; events?: Sentry.ErrorEvent[] } = {},
+  options: {
+    requireGeneration?: boolean;
+    events?: Sentry.ErrorEvent[];
+    /** The saved document that the object finds in its storage. */
+    stored?: Uint8Array;
+    registerConflicts?: string;
+  } = {},
 ) {
   const d1 = new SQLiteD1Database(d1Schema);
   d1.native.exec(`
@@ -493,6 +791,7 @@ async function planFixture(
     COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION: String(
       options.requireGeneration ?? false,
     ),
+    COMINAVI_SHARED_PLAN_REGISTER_CONFLICTS_ENABLED: options.registerConflicts,
     COMINAVI_PUSH_QUEUE: {
       send: async () => {
         queued += 1;
@@ -533,8 +832,13 @@ async function planFixture(
     webSocketClose(socket: FakeSocket): Promise<void>;
     operations: { run<T>(operation: () => Promise<T>): Promise<T> };
   };
+  if (options.stored)
+    storage
+      .prepare("INSERT INTO plan_document VALUES (1, ?, 108, ?)")
+      .run(planID, options.stored);
   let revision = 1;
   let requestNumber = 0;
+  let trap: string | null = null;
 
   const drain = async () => {
     while (background.length > 0) await background.shift();
@@ -617,7 +921,7 @@ async function planFixture(
   };
 
   return {
-    async bootstrapDevice(): Promise<Device> {
+    async bootstrapDevice(actorID?: string): Promise<Device> {
       const response = await object.fetch(
         new Request("https://plan-sync.internal/snapshot", {
           headers: headers(),
@@ -630,6 +934,7 @@ async function planFixture(
       return new Device(
         Uint8Array.from(Buffer.from(body.document, "base64url")),
         body.membershipGeneration,
+        actorID,
       );
     },
 
@@ -695,21 +1000,48 @@ async function planFixture(
       );
       session.syncState = state;
       if (!message) return false;
-      await object.webSocketMessage(
-        session.socket,
-        JSON.stringify({
-          v: 1,
-          type: "sync",
-          planID,
-          sessionID: session.sessionID,
-          replicaID: device.replicaID,
-          actorID: device.actorID,
-          seq: session.nextSeq++,
-          frameID: crypto.randomUUID(),
-          payload: Buffer.from(message).toString("base64url"),
-        }),
-      );
+      await this.deliver(device, session, message);
       return true;
+    },
+
+    async deliver(
+      device: Device,
+      session: Session,
+      message: Uint8Array,
+    ): Promise<void> {
+      const method = trap;
+      trap = null;
+      const original = method ? automergeHandle[method]! : null;
+      if (method)
+        automergeHandle[method] = () => {
+          automergeHandle[method] = original!;
+          throw new WebAssembly.RuntimeError("unreachable");
+        };
+      try {
+        await object.webSocketMessage(
+          session.socket,
+          JSON.stringify({
+            v: 1,
+            type: "sync",
+            planID,
+            sessionID: session.sessionID,
+            replicaID: device.replicaID,
+            actorID: device.actorID,
+            seq: session.nextSeq++,
+            frameID: crypto.randomUUID(),
+            payload: Buffer.from(message).toString("base64url"),
+          }),
+        );
+        if (method)
+          assert.equal(automergeHandle[method], original, "no trap occurred");
+      } finally {
+        if (method) automergeHandle[method] = original!;
+      }
+    },
+
+    /** The first call of an Automerge handle method in the next frame traps. */
+    trapNextFrame(method: string): void {
+      trap = method;
     },
 
     async syncUntilQuiet(
@@ -761,6 +1093,49 @@ async function planFixture(
           count: number;
         }
       ).count;
+    },
+
+    storedBytes(): Uint8Array {
+      const row = storage
+        .prepare("SELECT bytes FROM plan_document WHERE singleton = 1")
+        .get() as { bytes: Uint8Array };
+      return new Uint8Array(row.bytes);
+    },
+
+    dumpStorage(): Record<string, unknown[]> {
+      return Object.fromEntries(
+        storage
+          .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+          .all()
+          .map(({ name }) => [
+            String(name),
+            storage.prepare(`SELECT * FROM ${name}`).all(),
+          ]),
+      );
+    },
+
+    // The D1 schema of this fixture has no event columns, so prepared events
+    // stay in the storage of the object.
+    conflictPaths(): { ledger: string[]; events: string[] } {
+      const rows = (query: string) =>
+        storage
+          .prepare(query)
+          .all()
+          .flatMap(({ json }) => JSON.parse(String(json)) as unknown[]);
+      const ledger = rows(
+        "SELECT entries_json AS json FROM conflict_ledger_batches_v2 ORDER BY rowid",
+      ) as Array<{ path: string[] }>;
+      const events = rows(
+        "SELECT events_json AS json FROM local_notification_event_batches_v3 ORDER BY rowid",
+      ) as Array<{ eventType: string; payloadJSON: string }>;
+      return {
+        ledger: ledger.map(({ path }) => path.join("/")),
+        events: events
+          .filter(({ eventType }) => eventType === "shared_plan.conflict.v1")
+          .map(({ payloadJSON }) =>
+            (JSON.parse(payloadJSON) as { path: string[] }).path.join("/"),
+          ),
+      };
     },
 
     // Notification events that the Durable Object prepared or sent.
