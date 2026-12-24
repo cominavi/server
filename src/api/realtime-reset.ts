@@ -102,7 +102,9 @@ export async function prerenderRealtimeReset(
  * rendering request, which the runtime can end without settling it. For the
  * same reason the slot expires.
  */
-const renderSlotMilliseconds = 15_000;
+const renderSlotMilliseconds = 8_000;
+/** Longer than a slot, so that a waiter can still take over a lost render. */
+const renderWaitMilliseconds = 16_000;
 const renderSlotPollMilliseconds = 100;
 let renderSlotOwner: symbol | null = null;
 let renderSlotExpiresAt = 0;
@@ -121,7 +123,7 @@ async function ensureRenderedSnapshot(
   row: SnapshotVersionRow,
   identity: RenderedSnapshotIdentity,
 ): Promise<StoredRenderedSnapshot | null> {
-  const giveUpAt = Date.now() + renderSlotMilliseconds;
+  const giveUpAt = Date.now() + renderWaitMilliseconds;
   for (;;) {
     while (renderSlotIsTaken()) {
       if (Date.now() >= giveUpAt) {

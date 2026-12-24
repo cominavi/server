@@ -675,7 +675,7 @@ test("a render that hangs blocks the other readers only until its slot expires",
   });
   await polling;
   assert.equal(settled, false);
-  offset = 15_001;
+  offset = 8_001;
   assert.equal(await (await waiting).text(), expected.text);
   // The first request can still finish after it lost the slot.
   resume();
