@@ -20,6 +20,8 @@ const renderedSnapshotContentType =
  * not served as the new format.
  */
 const rendererVersion = "1";
+/** Covers every renderer version, so cleanup also removes older formats. */
+export const renderedSnapshotObjectPrefix = "crawler-realtime-rendered/";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -58,7 +60,7 @@ export interface StoredRenderedSnapshot extends RenderedSnapshotMetadata {
 export function renderedSnapshotObjectKey(
   identity: RenderedSnapshotIdentity,
 ): string {
-  return `crawler-realtime-rendered/v${rendererVersion}/events/${identity.eventNumber}/sha256/${identity.revision}/cursor-${identity.publicationCursor}.json`;
+  return `${renderedSnapshotObjectPrefix}v${rendererVersion}/events/${identity.eventNumber}/sha256/${identity.revision}/cursor-${identity.publicationCursor}.json`;
 }
 
 /**
@@ -186,6 +188,31 @@ export async function openRenderedSnapshot(
 ): Promise<StoredRenderedSnapshot | null> {
   const object = await bucket.get(renderedSnapshotObjectKey(identity));
   if (!object) return null;
+  const metadata = usableMetadata(object, identity, expectedUpdateCount);
+  if (!metadata) {
+    await object.body.cancel().catch(() => undefined);
+    return null;
+  }
+  return { ...metadata, body: object.body };
+}
+
+export async function hasRenderedSnapshot(
+  bucket: R2Bucket,
+  identity: RenderedSnapshotIdentity,
+  expectedUpdateCount: number,
+): Promise<boolean> {
+  const object = await bucket.head(renderedSnapshotObjectKey(identity));
+  return (
+    object !== null &&
+    usableMetadata(object, identity, expectedUpdateCount) !== null
+  );
+}
+
+function usableMetadata(
+  object: R2Object,
+  identity: RenderedSnapshotIdentity,
+  expectedUpdateCount: number,
+): RenderedSnapshotMetadata | null {
   const metadata = object.customMetadata ?? {};
   if (
     metadata.rendererVersion !== rendererVersion ||
@@ -197,11 +224,9 @@ export async function openRenderedSnapshot(
     typeof metadata.firstEventKey !== "string" ||
     typeof metadata.lastEventKey !== "string"
   ) {
-    await object.body.cancel().catch(() => undefined);
     return null;
   }
   return {
-    body: object.body,
     sha256: metadata.sha256!,
     byteCount: object.size,
     updateCount: expectedUpdateCount,

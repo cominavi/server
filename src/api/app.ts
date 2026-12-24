@@ -53,6 +53,7 @@ import {
   realtimeUpdatesBrowserCacheControl,
   realtimeUpdatesCDNCacheControl,
   serveRealtimeReset,
+  shouldReportRealtimeResetFailure,
 } from "./realtime-reset";
 import type {
   AuthenticatedCatalogPublisherRequest,
@@ -514,18 +515,17 @@ export function createHomepageApp(
         const response = await serveRealtimeReset(
           context.req.raw,
           context.env,
-          (promise) => {
-            try {
-              context.executionCtx.waitUntil(promise);
-            } catch {
-              // No execution context (plain Node tests): the response body
-              // itself keeps the work alive.
-            }
-          },
+          (promise) => keepAlive(context, promise),
         );
         if (response) return response;
       } catch (error) {
-        if (!(error instanceof ServiceError)) Sentry.captureException(error);
+        console.error("Realtime reset feed fell back.", error);
+        if (
+          !(error instanceof ServiceError) &&
+          shouldReportRealtimeResetFailure()
+        ) {
+          Sentry.captureException(error);
+        }
       }
     }
     return handleOpenAPIRequest(context);
@@ -545,6 +545,17 @@ export function createHomepageApp(
   return app;
 }
 
+function keepAlive(
+  context: Context<{ Bindings: Cloudflare.Env }>,
+  promise: Promise<unknown>,
+): void {
+  try {
+    context.executionCtx.waitUntil(promise);
+  } catch {
+    // No execution context (plain Node tests): the promise runs unattended.
+  }
+}
+
 async function handleOpenAPIRequest(
   context: Context<{ Bindings: Cloudflare.Env }>,
   authenticated?: {
@@ -558,6 +569,7 @@ async function handleOpenAPIRequest(
     context: {
       request: context.req.raw,
       env: context.env,
+      waitUntil: (promise) => keepAlive(context, promise),
       ...authenticated,
     },
   });

@@ -3,7 +3,6 @@ import {
   loadActiveSnapshotVersionRow,
   loadSnapshotObjectBytes,
   parseCrawlerSnapshotEvent,
-  type CrawlerSnapshotPrerender,
   type SnapshotVersionRow,
 } from "../lib/server/crawler-snapshots";
 import {
@@ -12,6 +11,7 @@ import {
 } from "../lib/server/realtime-api";
 import {
   decodeSnapshotEventSlice,
+  hasRenderedSnapshot,
   openRenderedSnapshot,
   renderSnapshotUpdates,
   snapshotEventSlices,
@@ -48,19 +48,53 @@ const encoder = new TextEncoder();
 const serializeSnapshotUpdate: SnapshotUpdateSerializer = (event, cursor) =>
   serializeRealtimeUpdate(snapshotEventResponse(event, cursor));
 
-/** Renders the reset feed of a snapshot while its publication is validated. */
-export function realtimeResetPrerender(
-  bucket: R2Bucket,
-): CrawlerSnapshotPrerender {
-  return async (input) => {
-    const rendered = await renderSnapshotUpdates(
-      input.events,
-      input.publicationCursor,
-      serializeSnapshotUpdate,
-      input.byteCount,
-    );
-    await storeRenderedSnapshot(bucket, input, rendered);
+const failureReportIntervalMilliseconds = 5 * 60 * 1_000;
+let lastFailureReportAt = Number.NEGATIVE_INFINITY;
+
+/**
+ * Every request on this public route meets the same D1 or R2 incident, so one
+ * isolate reports at most one failure in each interval and logs the others.
+ */
+export function shouldReportRealtimeResetFailure(now = Date.now()): boolean {
+  if (now - lastFailureReportAt < failureReportIntervalMilliseconds) {
+    return false;
+  }
+  lastFailureReportAt = now;
+  return true;
+}
+
+/**
+ * Renders the reset feed of an activated publication. It runs after the
+ * publication is committed, so running out of memory or CPU here costs the
+ * next reader a rebuild and never the publication. It reads the stored
+ * snapshot, as that rebuild does, so both write the same bytes.
+ */
+export async function prerenderRealtimeReset(
+  env: Pick<Cloudflare.Env, "COMINAVI_DB" | "COMINAVI_CATALOGS">,
+  publication: RenderedSnapshotIdentity,
+): Promise<void> {
+  const row = await loadActiveSnapshotVersionRow(
+    env.COMINAVI_DB,
+    publication.eventNumber,
+  );
+  if (
+    row?.revision !== publication.revision ||
+    row.publicationCursor !== publication.publicationCursor
+  ) {
+    return; // A later publication is active and renders itself.
+  }
+  const bucket = env.COMINAVI_CATALOGS;
+  const identity: RenderedSnapshotIdentity = {
+    eventNumber: publication.eventNumber,
+    revision: row.revision,
+    publicationCursor: row.publicationCursor,
   };
+  if (await hasRenderedSnapshot(bucket, identity, row.updateCount)) return;
+  await storeRenderedSnapshot(
+    bucket,
+    identity,
+    await renderStoredSnapshot(bucket, row, identity),
+  );
 }
 
 /**
@@ -81,6 +115,7 @@ export async function serveRealtimeReset(
   const database = env.COMINAVI_DB;
   const bucket = env.COMINAVI_CATALOGS;
 
+  let rebuilt = false;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const row = await loadActiveSnapshotVersionRow(database, eventNumber);
     if (!row) return null;
@@ -104,148 +139,153 @@ export async function serveRealtimeReset(
       identity,
       row.updateCount,
     );
-    let rendered: RenderedSnapshot | null = null;
-    if (!stored) {
-      rendered = await renderStoredSnapshot(bucket, row, identity);
-      waitUntil(
-        storeRenderedSnapshot(bucket, identity, rendered).catch((error) => {
-          console.error("Realtime reset feed could not be stored.", error);
-        }),
-      );
-    }
-    const snapshot = stored ?? rendered!;
-    const cancelStored = () => stored?.body.cancel().catch(() => undefined);
-
-    if (
-      !(await activeCrawlerSnapshotStillCurrent(database, eventNumber, row))
-    ) {
-      await cancelStored();
-      continue;
-    }
-
-    // Updates that share the publication cursor ascend by event key. State
-    // rows come from the append log; their keys normally sort entirely after
-    // or before the snapshot's, so they join the rendered run at one end.
-    const stateRows = rows.baselineStateRows;
-    let before: typeof stateRows = [];
-    let after: typeof stateRows = [];
-    if (snapshot.updateCount === 0 || stateRows.length === 0) {
-      after = stateRows;
-    } else if (stateRows[0]!.eventKey > snapshot.lastEventKey) {
-      after = stateRows;
-    } else if (
-      stateRows[stateRows.length - 1]!.eventKey < snapshot.firstEventKey
-    ) {
-      before = stateRows;
-    } else {
-      await cancelStored();
-      return null;
-    }
-    const beforeJSON = before.map(serializeRealtimeUpdate).join(",");
-    const afterJSON = [...after, ...rows.deltaRows]
-      .map(serializeRealtimeUpdate)
-      .join(",");
-
-    const head =
-      `{"eventNumber":${eventNumber},"hasMore":false,` +
-      `"publicationRevision":"${row.revision}",` +
-      `"publicationGeneration":${row.generation},` +
-      `"publicationCursor":${row.publicationCursor},` +
-      `"resetRequired":${resetRequired},"updates":[`;
-    let tagStatus: TagOverlayStatus | undefined = overlay?.status;
-    const overlayObject: TagOverlayObjectRow | undefined =
-      overlay?.status === "current" ? overlay.object : undefined;
-
-    const headers = new Headers({
-      "Content-Type": "application/json",
-      "X-Content-Type-Options": "nosniff",
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Expose-Headers": "Cache-Control, CDN-Cache-Control, ETag",
-    });
-    const cacheable = () => {
-      headers.set("Cache-Control", realtimeUpdatesBrowserCacheControl);
-      headers.set("CDN-Cache-Control", realtimeUpdatesCDNCacheControl);
-      headers.set(
-        "Cloudflare-CDN-Cache-Control",
-        realtimeUpdatesCDNCacheControl,
-      );
-    };
-    const uncacheable = () => {
-      headers.set("Cache-Control", "private, no-store");
-      headers.set("CDN-Cache-Control", "no-store");
-      headers.set("Cloudflare-CDN-Cache-Control", "no-store");
-      headers.delete("ETag");
-    };
-
-    let overlayBytes: Uint8Array | null = null;
-    if (tagStatus === "invalidated") {
-      uncacheable();
-    } else {
-      // The ETag covers every byte through content digests, so a matching
-      // conditional request is answered without reading either R2 body.
-      const etag = await resetETag([
-        head,
-        await sha256Hex(beforeJSON),
-        snapshot.sha256,
-        await sha256Hex(afterJSON),
-        tagStatus ?? "",
-        overlayObject?.objectSHA256 ?? "",
-      ]);
-      cacheable();
-      headers.set("ETag", etag);
-      if (ifNoneMatchMatches(request.headers.get("If-None-Match"), etag)) {
-        await cancelStored();
-        return new Response(null, { status: 304, headers });
-      }
-      if (overlayObject) {
-        overlayBytes = await loadTagOverlayObjectBytes(
-          bucket,
-          eventNumber,
-          overlayObject,
+    let bodyStreamed = false;
+    try {
+      let rendered: RenderedSnapshot | null = null;
+      if (!stored) {
+        // One request parses the snapshot at most once on this path.
+        if (rebuilt) return null;
+        rebuilt = true;
+        rendered = await renderStoredSnapshot(bucket, row, identity);
+        waitUntil(
+          storeRenderedSnapshot(bucket, identity, rendered).catch((error) => {
+            console.error("Realtime reset feed could not be stored.", error);
+          }),
         );
-        if (!overlayBytes) {
-          tagStatus = "unavailable";
-          uncacheable();
+      }
+      const snapshot = stored ?? rendered!;
+
+      if (
+        !(await activeCrawlerSnapshotStillCurrent(database, eventNumber, row))
+      ) {
+        continue;
+      }
+
+      // Updates that share the publication cursor ascend by event key. State
+      // rows come from the append log; their keys normally sort entirely after
+      // or before the snapshot's, so they join the rendered run at one end.
+      const stateRows = rows.baselineStateRows;
+      let before: typeof stateRows = [];
+      let after: typeof stateRows = [];
+      if (snapshot.updateCount === 0 || stateRows.length === 0) {
+        after = stateRows;
+      } else if (stateRows[0]!.eventKey > snapshot.lastEventKey) {
+        after = stateRows;
+      } else if (
+        stateRows[stateRows.length - 1]!.eventKey < snapshot.firstEventKey
+      ) {
+        before = stateRows;
+      } else {
+        return null;
+      }
+      const beforeJSON = before.map(serializeRealtimeUpdate).join(",");
+      const afterJSON = [...after, ...rows.deltaRows]
+        .map(serializeRealtimeUpdate)
+        .join(",");
+
+      const head =
+        `{"eventNumber":${eventNumber},"hasMore":false,` +
+        `"publicationRevision":"${row.revision}",` +
+        `"publicationGeneration":${row.generation},` +
+        `"publicationCursor":${row.publicationCursor},` +
+        `"resetRequired":${resetRequired},"updates":[`;
+      let tagStatus: TagOverlayStatus | undefined = overlay?.status;
+      const overlayObject: TagOverlayObjectRow | undefined =
+        overlay?.status === "current" ? overlay.object : undefined;
+
+      const headers = new Headers({
+        "Content-Type": "application/json",
+        "X-Content-Type-Options": "nosniff",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers":
+          "Cache-Control, CDN-Cache-Control, ETag",
+      });
+      const cacheable = () => {
+        headers.set("Cache-Control", realtimeUpdatesBrowserCacheControl);
+        headers.set("CDN-Cache-Control", realtimeUpdatesCDNCacheControl);
+        headers.set(
+          "Cloudflare-CDN-Cache-Control",
+          realtimeUpdatesCDNCacheControl,
+        );
+      };
+      const uncacheable = () => {
+        headers.set("Cache-Control", "private, no-store");
+        headers.set("CDN-Cache-Control", "no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+        headers.delete("ETag");
+      };
+
+      let overlayBytes: Uint8Array | null = null;
+      if (tagStatus === "invalidated") {
+        uncacheable();
+      } else {
+        // The ETag covers every byte through content digests, so a matching
+        // conditional request is answered without transferring either R2 body.
+        const etag = await resetETag([
+          head,
+          await sha256Hex(beforeJSON),
+          snapshot.sha256,
+          await sha256Hex(afterJSON),
+          tagStatus ?? "",
+          overlayObject?.objectSHA256 ?? "",
+        ]);
+        cacheable();
+        headers.set("ETag", etag);
+        if (ifNoneMatchMatches(request.headers.get("If-None-Match"), etag)) {
+          return new Response(null, { status: 304, headers });
+        }
+        if (overlayObject) {
+          overlayBytes = await loadTagOverlayObjectBytes(
+            bucket,
+            eventNumber,
+            overlayObject,
+          );
+          if (!overlayBytes) {
+            tagStatus = "unavailable";
+            uncacheable();
+          }
         }
       }
-    }
 
-    const tail =
-      "]" +
-      (tagStatus === undefined ? "" : `,"tagOverlayStatus":"${tagStatus}"`) +
-      (overlayBytes ? `,"tagOverlay":` : "");
-    const parts: Array<Uint8Array | ReadableStream<Uint8Array>> = [
-      encoder.encode(
-        head +
-          beforeJSON +
-          (beforeJSON && snapshot.updateCount > 0 ? "," : ""),
-      ),
-    ];
-    if (snapshot.updateCount > 0) parts.push(stored?.body ?? rendered!.bytes);
-    else await cancelStored();
-    parts.push(
-      encoder.encode(
-        (afterJSON && (beforeJSON || snapshot.updateCount > 0) ? "," : "") +
-          afterJSON +
-          tail,
-      ),
-    );
-    if (overlayBytes) parts.push(overlayBytes);
-    parts.push(encoder.encode("}"));
-    if (request.method === "HEAD") {
-      await cancelStored();
-      return new Response(null, { status: 200, headers });
+      const tail =
+        "]" +
+        (tagStatus === undefined ? "" : `,"tagOverlayStatus":"${tagStatus}"`) +
+        (overlayBytes ? `,"tagOverlay":` : "");
+      const parts: Array<Uint8Array | ReadableStream<Uint8Array>> = [
+        encoder.encode(
+          head +
+            beforeJSON +
+            (beforeJSON && snapshot.updateCount > 0 ? "," : ""),
+        ),
+      ];
+      if (snapshot.updateCount > 0) parts.push(stored?.body ?? rendered!.bytes);
+      parts.push(
+        encoder.encode(
+          (afterJSON && (beforeJSON || snapshot.updateCount > 0) ? "," : "") +
+            afterJSON +
+            tail,
+        ),
+      );
+      if (overlayBytes) parts.push(overlayBytes);
+      parts.push(encoder.encode("}"));
+      if (request.method === "HEAD") {
+        return new Response(null, { status: 200, headers });
+      }
+      const byteCount = parts.reduce(
+        (total, part) =>
+          total +
+          (part instanceof Uint8Array ? part.byteLength : snapshot.byteCount),
+        0,
+      );
+      const body = concatenate(parts, byteCount, waitUntil);
+      bodyStreamed = snapshot.updateCount > 0;
+      return new Response(body, { status: 200, headers });
+    } finally {
+      // R2 keeps an unread body open until the request ends.
+      if (stored && !bodyStreamed) {
+        await stored.body.cancel().catch(() => undefined);
+      }
     }
-    const byteCount = parts.reduce(
-      (total, part) =>
-        total +
-        (part instanceof Uint8Array ? part.byteLength : snapshot.byteCount),
-      0,
-    );
-    return new Response(concatenate(parts, byteCount, waitUntil), {
-      status: 200,
-      headers,
-    });
   }
   return null;
 }

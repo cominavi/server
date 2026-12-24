@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { createHomepageApp } from "../src/api/app";
-import { realtimeResetPrerender } from "../src/api/realtime-reset";
+import { prerenderRealtimeReset } from "../src/api/realtime-reset";
 import {
   calculateCrawlerSnapshotRevision,
   publishCrawlerSnapshot,
@@ -18,12 +18,41 @@ import { SQLiteD1Database } from "./sqlite-d1";
 
 /** Shared state for tests of the streamed complete-snapshot feed. */
 
+/**
+ * Node has no `FixedLengthStream`. This one keeps workerd's contract: a body
+ * that is longer or shorter than the declared length is an error.
+ */
+class StrictFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+  constructor(expected: number) {
+    let seen = 0;
+    super({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > expected) {
+          throw new TypeError("The body is longer than its declared length.");
+        }
+        controller.enqueue(chunk);
+      },
+      flush() {
+        if (seen !== expected) {
+          throw new TypeError("The body is shorter than its declared length.");
+        }
+      },
+    });
+    declaredLengths.push(expected);
+  }
+}
+/** The length of every streamed response body, in order. */
+export const declaredLengths: number[] = [];
+Object.assign(globalThis, { FixedLengthStream: StrictFixedLengthStream });
+
 export const eventNumber = 108;
 export const catalogDigest = "c".repeat(64);
 export const feedURL = `https://cominavi.net/api/v2/events/${eventNumber}/updates`;
 export const circleIDs = [101, 202, 303] as const;
 
 export type SnapshotEvent = CrawlerRealtimeSnapshot["events"][number];
+const snapshotSecret = "snapshot-secret-is-independent-and-long-enough";
 
 export interface RealtimeUpdate {
   cursor: number;
@@ -74,25 +103,53 @@ export class MemoryBucket {
       bytes: Uint8Array;
       contentType?: string;
       customMetadata: Record<string, string>;
+      uploaded: Date;
     }
   >();
   /** Keys of every `get`, in order. */
   readonly reads: string[] = [];
   readonly writes: string[] = [];
+  /** Keys of bodies that were opened and neither read to the end nor cancelled. */
+  readonly openBodies: string[] = [];
+  /** Runs before a `get` returns, so a test can change state during a read. */
+  beforeGet?: (key: string) => void | Promise<void>;
+  /** Makes the body of a matching object fail after its first chunk. */
+  failBodyOf?: (key: string) => boolean;
   readonly binding = {
     get: async (key: string) => {
       this.reads.push(key);
+      await this.beforeGet?.(key);
       const stored = this.objects.get(key);
       if (!stored) return null;
+      const bytes = Uint8Array.from(stored.bytes);
       return {
         key,
         size: stored.bytes.byteLength,
         httpMetadata: { contentType: stored.contentType },
         customMetadata: { ...stored.customMetadata },
-        body: new Response(Uint8Array.from(stored.bytes)).body!,
-        arrayBuffer: async () => Uint8Array.from(stored.bytes).buffer,
+        body: this.trackedBody(key, bytes),
+        arrayBuffer: async () => {
+          this.closeBody(key);
+          return bytes.buffer;
+        },
       } as unknown as R2ObjectBody;
     },
+    head: async (key: string) => {
+      const stored = this.objects.get(key);
+      return stored
+        ? ({
+            key,
+            size: stored.bytes.byteLength,
+            customMetadata: { ...stored.customMetadata },
+          } as unknown as R2Object)
+        : null;
+    },
+    list: async ({ prefix = "" }: R2ListOptions = {}) => ({
+      objects: [...this.objects]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, { uploaded }]) => ({ key, uploaded })),
+      truncated: false,
+    }),
     put: async (key: string, value: Uint8Array, options?: R2PutOptions) => {
       this.writes.push(key);
       this.objects.set(key, {
@@ -100,13 +157,49 @@ export class MemoryBucket {
         contentType: (options?.httpMetadata as R2HTTPMetadata | undefined)
           ?.contentType,
         customMetadata: { ...options?.customMetadata },
+        uploaded: new Date(),
       });
-      return this.binding.get(key);
+      return this.binding.head(key);
     },
-    delete: async (key: string) => {
-      this.objects.delete(key);
+    delete: async (keys: string | string[]) => {
+      for (const key of [keys].flat()) this.objects.delete(key);
     },
   } as unknown as R2Bucket;
+
+  private closeBody(key: string): void {
+    const index = this.openBodies.indexOf(key);
+    if (index >= 0) this.openBodies.splice(index, 1);
+  }
+
+  /** Small pull-based chunks, so a cancel can arrive in the middle. */
+  private trackedBody(
+    key: string,
+    bytes: Uint8Array,
+  ): ReadableStream<Uint8Array> {
+    this.openBodies.push(key);
+    const fails = this.failBodyOf?.(key) ?? false;
+    let offset = 0;
+    return new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          if (fails && offset > 0) {
+            this.closeBody(key);
+            controller.error(new Error("R2 body failed."));
+            return;
+          }
+          if (offset >= bytes.byteLength) {
+            this.closeBody(key);
+            controller.close();
+            return;
+          }
+          controller.enqueue(bytes.slice(offset, offset + 256));
+          offset += 256;
+        },
+        cancel: () => this.closeBody(key),
+      },
+      { highWaterMark: 0 },
+    );
+  }
 
   renderedKeys(): string[] {
     return [...this.objects.keys()].filter((key) =>
@@ -171,6 +264,7 @@ export function createFixture(): Fixture {
     environment: {
       COMINAVI_DB: database.binding,
       COMINAVI_CATALOGS: bucket.binding,
+      COMINAVI_CRAWLER_SNAPSHOT_SECRET: snapshotSecret,
     } as unknown as Cloudflare.Env,
   };
 }
@@ -208,7 +302,8 @@ export function artworkEvent(
           previewURL: `https://pbs.twimg.com/media/${postID}.jpg?name=small`,
           width: 1200,
           height: 1600,
-          palette: { dominant: "#aabbcc", swatches: [[1, 2, 3], "]}"] },
+          // Not in canonical key order, as a publisher may send it.
+          palette: { swatches: [[1, 2, 3], "]}"], dominant: "#aabbcc" },
           payloadSHA256: "d".repeat(64),
         },
       ],
@@ -260,6 +355,58 @@ export const defaultEvents = (): SnapshotEvent[] => [
   }),
 ];
 
+export async function snapshotOf(
+  events: SnapshotEvent[],
+  generation = 1,
+): Promise<CrawlerRealtimeSnapshot> {
+  const snapshot: CrawlerRealtimeSnapshot = {
+    schemaVersion: 1,
+    source: "cominavi-collector",
+    eventNumber,
+    revision: "0".repeat(64),
+    generation,
+    catalogPayloadSHA256: catalogDigest,
+    matchingPolicyRevision: "c108-shinagaki-placement-v5",
+    observedAt: "2026-08-15T03:00:00Z",
+    events: [...events].sort((left, right) =>
+      left.eventKey < right.eventKey ? -1 : 1,
+    ),
+  };
+  snapshot.revision = await calculateCrawlerSnapshotRevision(snapshot);
+  return snapshot;
+}
+
+/** Sends a signed publication through the HTTP route. */
+export async function postSnapshot(
+  fixture: Fixture,
+  snapshot: CrawlerRealtimeSnapshot,
+): Promise<Response> {
+  const body = JSON.stringify({ baseRevision: "none", snapshot });
+  const idempotencyKey = `snapshot:c108:g${snapshot.generation}:fixture`;
+  const timestamp = String(Math.floor(Date.now() / 1_000));
+  const signature = createHmac("sha256", snapshotSecret)
+    .update(`${timestamp}.${idempotencyKey}.`)
+    .update(body)
+    .digest("hex");
+  return streamedApp.fetch(
+    new Request(
+      "https://cominavi.net/api/v2/internal/crawler/realtime-snapshots",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+          "X-ComiNavi-Timestamp": timestamp,
+          "X-ComiNavi-Signature": `v1=${signature}`,
+        },
+        body,
+      },
+    ),
+    fixture.environment,
+    executionContext,
+  );
+}
+
 export async function publishSnapshot(
   fixture: Fixture,
   events: SnapshotEvent[],
@@ -269,27 +416,14 @@ export async function publishSnapshot(
     prerender?: boolean;
   } = {},
 ): Promise<CrawlerRealtimeSnapshot> {
-  const snapshot: CrawlerRealtimeSnapshot = {
-    schemaVersion: 1,
-    source: "cominavi-collector",
-    eventNumber,
-    revision: "0".repeat(64),
-    generation: options.generation ?? 1,
-    catalogPayloadSHA256: catalogDigest,
-    matchingPolicyRevision: "c108-shinagaki-placement-v5",
-    observedAt: "2026-08-15T03:00:00Z",
-    events: [...events].sort((left, right) =>
-      left.eventKey < right.eventKey ? -1 : 1,
-    ),
-  };
-  snapshot.revision = await calculateCrawlerSnapshotRevision(snapshot);
+  const snapshot = await snapshotOf(events, options.generation);
   const rawBody = new TextEncoder().encode(
     JSON.stringify({
       baseRevision: options.baseRevision ?? "none",
       snapshot,
     }),
   );
-  await publishCrawlerSnapshot(
+  const result = await publishCrawlerSnapshot(
     fixture.database.binding,
     fixture.bucket.binding,
     {
@@ -297,11 +431,10 @@ export async function publishSnapshot(
       rawBody,
       payloadSHA256: createHash("sha256").update(rawBody).digest("hex"),
     },
-    Date.now(),
-    options.prerender === false
-      ? undefined
-      : realtimeResetPrerender(fixture.bucket.binding),
   );
+  if (options.prerender !== false) {
+    await prerenderRealtimeReset(fixture.environment, result);
+  }
   return snapshot;
 }
 
@@ -407,8 +540,17 @@ export function appendStateEvent(
   return id;
 }
 
+const background: Promise<unknown>[] = [];
+
+/** Waits for the work that responses so far handed to `waitUntil`. */
+export async function settleBackground(): Promise<void> {
+  while (background.length > 0) await Promise.all(background.splice(0));
+}
+
 const executionContext = {
-  waitUntil() {},
+  waitUntil(promise: Promise<unknown>) {
+    background.push(promise);
+  },
   passThroughOnException() {},
   props: {},
   exports: {},
@@ -427,6 +569,18 @@ export interface FeedResponse {
   text: string;
 }
 
+/** A streamed response whose body the test reads or cancels itself. */
+export async function openFeed(
+  fixture: Fixture,
+  query: string,
+): Promise<Response> {
+  return streamedApp.fetch(
+    new Request(`${feedURL}${query}`),
+    fixture.environment,
+    executionContext,
+  );
+}
+
 async function fetchWith(
   app: typeof streamedApp,
   fixture: Fixture,
@@ -440,6 +594,8 @@ async function fetchWith(
     executionContext,
   );
   const bytes = new Uint8Array(await response.arrayBuffer());
+  await settleBackground();
+  assert.deepEqual(fixture.bucket.openBodies, [], "an R2 body stayed open");
   return {
     status: response.status,
     headers: response.headers,
@@ -467,7 +623,10 @@ export function fetchGeneralFeed(
   return fetchWith(generalApp, fixture, query, headers);
 }
 
-/** Whether a response came from the streamed path (it has its own ETag). */
+/**
+ * Whether a response came from the streamed path (it has its own ETag). An
+ * uncacheable response has no ETag; check `bucket.reads` for those.
+ */
 export function isStreamed(response: FeedResponse): boolean {
   return /^"reset1-[0-9a-f]{64}"$/.test(response.headers.get("ETag") ?? "");
 }
@@ -565,7 +724,9 @@ export function assertShippedClientAccepts(
     assert.ok(update.sourceRevision > 0);
     assert.ok(update.eventKey.length > 0 && update.updateKind.length > 0);
     assert.ok(update.stateValue.length > 0);
-    assert.ok(["high", "medium", "low", "unmatched"].includes(update.confidence));
+    assert.ok(
+      ["high", "medium", "low", "unmatched"].includes(update.confidence),
+    );
     assert.ok(Number.isFinite(Date.parse(update.occurredAt)));
     assert.equal(typeof update.post.id, "string");
     assert.equal(typeof update.post.text, "string");

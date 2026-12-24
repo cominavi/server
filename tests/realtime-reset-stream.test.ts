@@ -7,6 +7,11 @@ import {
   renderedSnapshotObjectKey,
   snapshotEventSlices,
 } from "../src/lib/server/realtime-snapshot-render";
+import {
+  prerenderRealtimeReset,
+  shouldReportRealtimeResetFailure,
+} from "../src/api/realtime-reset";
+import { processPendingCrawlerSnapshotCleanup } from "../src/lib/server/crawler-snapshots";
 import { canonicalTagOverlayJSON } from "../src/lib/server/tag-overlays";
 import {
   appendStateEvent,
@@ -15,14 +20,19 @@ import {
   attendanceEvent,
   assertShippedClientAccepts,
   createFixture,
+  declaredLengths,
   defaultEvents,
   eventNumber,
   fetchFeed,
   fetchGeneralFeed,
   isStreamed,
+  openFeed,
+  postSnapshot,
   publishOverlay,
   publishSnapshot,
+  settleBackground,
   ShippedClient,
+  snapshotOf,
   type RealtimePage,
 } from "./realtime-reset-fixture";
 
@@ -113,9 +123,14 @@ test("a streamed complete snapshot is byte-identical to the oRPC handler's respo
   ) as RealtimePage;
   assert.equal(current.tagOverlayStatus, "current");
   assert.equal(current.tagOverlay, undefined);
+  fixture.bucket.reads.length = 0;
   const invalidated = await fetchFeed(
     fixture,
     `${firstLaunch}&tagRevision=${"e".repeat(64)}`,
+  );
+  // The general handler would have read the snapshot object.
+  assert.ok(
+    fixture.bucket.reads.every((key) => !key.startsWith("crawler-realtime/")),
   );
   assert.equal(invalidated.headers.get("Cache-Control"), "private, no-store");
   assert.equal(invalidated.headers.get("ETag"), null);
@@ -227,10 +242,11 @@ test("a HEAD request gets the headers of the complete snapshot without a body", 
 
 test("the rendered format is pinned to its renderer version", async () => {
   // Rendered objects outlive deployments. If this JSON changes, increase
-  // `rendererVersion` in realtime-snapshot-render.ts and then update both
+  // `rendererVersion` in realtime-snapshot-render.ts and then update these
   // literals, so that objects from older code are rendered again.
   const fixture = createFixture();
   const snapshot = await publishSnapshot(fixture, [
+    artworkEvent("2083143746695401565", [101]),
     attendanceEvent("2090000000000000001", 303),
   ]);
   const key = renderedSnapshotObjectKey({
@@ -241,7 +257,30 @@ test("the rendered format is pinned to its renderer version", async () => {
   assert.match(key, /^crawler-realtime-rendered\/v1\/events\/108\/sha256\//);
   assert.equal(
     new TextDecoder().decode(fixture.bucket.objects.get(key)!.bytes),
-    '{"cursor":0,"eventKey":"snapshot:108:2090000000000000001:attendance:v1",' +
+    // An artwork event with every optional field.
+    String.raw`{"cursor":0,"eventKey":"snapshot:108:2083143746695401565:shinagaki:v1",` +
+      '"updateKind":"shinagaki_published","stateKind":"shinagaki",' +
+      '"stateValue":"2083143746695401565","confidence":"high",' +
+      '"occurredAt":"2026-07-31T10:52:26+00:00","sourceRevision":1,' +
+      '"post":{"id":"2083143746695401565",' +
+      '"url":"https://x.com/Circle_101/status/2083143746695401565",' +
+      String.raw`"text":"C108おしながき \"できました\"！\n【2日目東ア30ab】 {a,b} [c] \\ 🔥",` +
+      '"author":{"xUserID":"5175071","handle":"Circle_101",' +
+      '"name":"サークル@2日目",' +
+      '"profileImageURL":"https://pbs.twimg.com/profile_images/1/a_normal.jpg"},' +
+      '"media":[{"key":"76d021e5f6096ed514b7b683847f3a2671939821fbca6b53af3f5400acab71e9",' +
+      '"type":"photo","role":"shinagaki",' +
+      '"url":"https://pbs.twimg.com/media/2083143746695401565.jpg",' +
+      '"previewURL":"https://pbs.twimg.com/media/2083143746695401565.jpg?name=small",' +
+      '"width":1200,"height":1600,' +
+      '"palette":{"dominant":"#aabbcc","swatches":[[1,2,3],"]}"]},' +
+      `"payloadSHA256":"${"d".repeat(64)}"}]},` +
+      '"circles":[{"eventNumber":108,"wcID":101,"circleID":1101,' +
+      '"circleName":"サークル 101","day":2,"areaName":"東１２３壁",' +
+      '"blockName":"ア","spaceNo":30,"spaceNoSub":0,' +
+      '"location":"東１２３壁 ア30a"}]},' +
+      // An attendance event with only the required fields.
+      '{"cursor":0,"eventKey":"snapshot:108:2090000000000000001:attendance:v1",' +
       '"updateKind":"attendance_absent","stateKind":"attendance",' +
       '"stateValue":"absent","confidence":"medium",' +
       '"occurredAt":"2026-08-15T03:00:00Z","sourceRevision":2,' +
@@ -355,6 +394,242 @@ test("a missing rendered feed is rebuilt from the snapshot object and stored", a
   );
 });
 
+test("publication and rebuild render the same bytes from unsorted publisher JSON", async () => {
+  const published = createFixture();
+  const snapshot = await snapshotOf(defaultEvents());
+  assert.deepEqual(
+    Object.keys(snapshot.events[0]!.post.media[0]!.palette as object),
+    ["swatches", "dominant"],
+  );
+  assert.equal((await postSnapshot(published, snapshot)).status, 202);
+  await settleBackground();
+  const [key] = published.bucket.renderedKeys();
+  const eager = published.bucket.objects.get(key!)!;
+  const served = await assertSameAsGeneralFeed(published, firstLaunch);
+  assert.match(served.text, /"palette":\{"dominant":"#aabbcc","swatches":/);
+
+  published.bucket.objects.delete(key!);
+  const rebuilt = await assertSameAsGeneralFeed(published, firstLaunch);
+  assert.equal(rebuilt.headers.get("ETag"), served.headers.get("ETag"));
+  const lazy = published.bucket.objects.get(key!)!;
+  assert.deepEqual(lazy.bytes, eager.bytes);
+  assert.deepEqual(lazy.customMetadata, eager.customMetadata);
+});
+
+test("the publication is active before it is rendered and survives a failed render", async () => {
+  const fixture = createFixture();
+  const snapshot = await snapshotOf(defaultEvents());
+  let activeAtRender: unknown;
+  const put = fixture.bucket.binding.put;
+  fixture.bucket.binding.put = (async (key: string, ...rest: [Uint8Array]) => {
+    if (key.startsWith("crawler-realtime-rendered/")) {
+      activeAtRender = fixture.database.native
+        .prepare("SELECT revision FROM crawler_snapshot_heads")
+        .get();
+      throw new Error("R2 is unavailable.");
+    }
+    return put(key, ...rest);
+  }) as typeof put;
+  assert.equal((await postSnapshot(fixture, snapshot)).status, 202);
+  await settleBackground();
+  assert.equal(
+    (activeAtRender as { revision: string }).revision,
+    snapshot.revision,
+  );
+  assert.deepEqual(fixture.bucket.renderedKeys(), []);
+
+  // The publisher's retry is a replay, and it renders what is missing.
+  fixture.bucket.binding.put = put;
+  assert.equal((await postSnapshot(fixture, snapshot)).status, 200);
+  await settleBackground();
+  assert.equal(fixture.bucket.renderedKeys().length, 1);
+  fixture.bucket.writes.length = 0;
+  assert.equal((await postSnapshot(fixture, snapshot)).status, 200);
+  await settleBackground();
+  assert.deepEqual(fixture.bucket.writes, []);
+});
+
+test("a render for a superseded publication writes nothing", async () => {
+  const fixture = createFixture();
+  const first = await publishSnapshot(fixture, defaultEvents(), {
+    prerender: false,
+  });
+  await publishSnapshot(fixture, defaultEvents().slice(1), {
+    generation: 2,
+    baseRevision: first.revision,
+    prerender: false,
+  });
+  await prerenderRealtimeReset(fixture.environment, {
+    eventNumber,
+    revision: first.revision,
+    publicationCursor: 0,
+  });
+  assert.deepEqual(fixture.bucket.renderedKeys(), []);
+});
+
+test("scheduled cleanup deletes rendered feeds that no active publication uses", async () => {
+  const fixture = createFixture();
+  const first = await publishSnapshot(fixture, defaultEvents());
+  const [superseded] = fixture.bucket.renderedKeys();
+  await publishSnapshot(fixture, defaultEvents().slice(1), {
+    generation: 2,
+    baseRevision: first.revision,
+  });
+  const active = fixture.bucket
+    .renderedKeys()
+    .find((key) => key !== superseded)!;
+  const older = superseded!.replace("/v1/", "/v0/");
+  fixture.bucket.objects.set(older, fixture.bucket.objects.get(superseded!)!);
+  const sources = () =>
+    [...fixture.bucket.objects.keys()].filter((key) =>
+      key.startsWith("crawler-realtime/"),
+    );
+  const before = sources();
+  assert.equal(before.length, 2);
+  const cleanUp = (minutes: number) =>
+    processPendingCrawlerSnapshotCleanup(
+      fixture.database.binding,
+      fixture.bucket.binding,
+      Date.now() + minutes * 60_000,
+    );
+  // A request that overlaps the publication can still use the old object.
+  assert.equal(await cleanUp(59), 0);
+  assert.equal(fixture.bucket.renderedKeys().length, 3);
+  assert.equal(await cleanUp(61), 2);
+  assert.deepEqual(fixture.bucket.renderedKeys(), [active]);
+  assert.deepEqual(sources(), before);
+  assert.equal(await cleanUp(120), 0);
+});
+
+test("every path that does not send the rendered body closes it", async () => {
+  // `fetchFeed` itself asserts that no R2 body stays open.
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents());
+  const etag = (await fetchFeed(fixture, firstLaunch)).headers.get("ETag")!;
+  const conditional = await fetchFeed(fixture, firstLaunch, {
+    "If-None-Match": etag,
+  });
+  assert.equal(conditional.status, 304);
+  await fetchFeed(fixture, firstLaunch, {}, "HEAD");
+
+  // A row that the public schema refuses throws after the body was opened.
+  appendStateEvent(fixture, {
+    eventKey: "twitterapi:9:presence_present:v1:" + "9".repeat(64),
+    wcID: 101,
+    stateKind: "presence",
+    stateValue: "present",
+  });
+  fixture.database.native.exec(
+    "UPDATE social_posts SET author_handle = 'longer_than_fifteen_characters'",
+  );
+  const refused = await assertSameAsGeneralFeed(fixture, firstLaunch);
+  assert.equal(refused.status, 500);
+  assert.ok(
+    fixture.bucket.reads.some((key) =>
+      key.startsWith("crawler-realtime-rendered/"),
+    ),
+  );
+});
+
+test("a publication that activates during a read is served whole", async () => {
+  const fixture = createFixture();
+  const first = await publishSnapshot(fixture, defaultEvents());
+  let next: Awaited<ReturnType<typeof publishSnapshot>> | undefined;
+  fixture.bucket.beforeGet = async (key) => {
+    if (!key.startsWith("crawler-realtime-rendered/")) return;
+    fixture.bucket.beforeGet = undefined;
+    next = await publishSnapshot(fixture, defaultEvents().slice(1), {
+      generation: 2,
+      baseRevision: first.revision,
+    });
+  };
+  const response = await fetchFeed(fixture, firstLaunch);
+  assert.equal(isStreamed(response), true);
+  const page = JSON.parse(response.text) as RealtimePage;
+  assert.equal(page.publicationRevision, next!.revision);
+  assert.equal(page.updates.length, 2);
+});
+
+test("a request rebuilds at most one snapshot when publications keep moving", async () => {
+  const fixture = createFixture();
+  let current = await publishSnapshot(fixture, defaultEvents(), {
+    prerender: false,
+  });
+  let publications = 1;
+  fixture.bucket.beforeGet = async (key) => {
+    if (!key.startsWith("crawler-realtime-rendered/") || publications >= 3) {
+      return;
+    }
+    publications += 1;
+    current = await publishSnapshot(
+      fixture,
+      defaultEvents().slice(publications - 1),
+      {
+        generation: publications,
+        baseRevision: current.revision,
+        prerender: false,
+      },
+    );
+  };
+  fixture.bucket.writes.length = 0;
+  const response = await fetchFeed(fixture, firstLaunch);
+  assert.equal(response.status, 200);
+  assert.equal(
+    (JSON.parse(response.text) as RealtimePage).publicationRevision,
+    current.revision,
+  );
+  assert.equal(isStreamed(response), false);
+  assert.equal(
+    fixture.bucket.writes.filter((key) =>
+      key.startsWith("crawler-realtime-rendered/"),
+    ).length,
+    1,
+  );
+});
+
+test("a client that leaves and a source that fails release the R2 body", async () => {
+  const fixture = createFixture();
+  const events = Array.from({ length: 200 }, (_, index) =>
+    artworkEvent(String(2_083_143_746_695_401_000n + BigInt(index)), [101]),
+  );
+  await publishSnapshot(fixture, events);
+  const cancelled = await openFeed(fixture, firstLaunch);
+  const reader = cancelled.body!.getReader();
+  await reader.read();
+  assert.equal(fixture.bucket.openBodies.length, 1);
+  await reader.cancel();
+  await settleBackground();
+  assert.deepEqual(fixture.bucket.openBodies, []);
+
+  // A source failure after the headers is an error, not shorter JSON.
+  fixture.bucket.failBodyOf = (key) =>
+    key.startsWith("crawler-realtime-rendered/");
+  const broken = await openFeed(fixture, firstLaunch);
+  assert.equal(broken.status, 200);
+  await assert.rejects(broken.arrayBuffer(), /R2 body failed/);
+  await settleBackground();
+  assert.deepEqual(fixture.bucket.openBodies, []);
+  fixture.bucket.failBodyOf = undefined;
+  await assertSameAsGeneralFeed(fixture, firstLaunch);
+});
+
+test("the declared length of a streamed body is its length in bytes", async () => {
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents());
+  await publishOverlay(fixture);
+  for (const query of ["", firstLaunch, `${firstLaunch}&tagRevision=none`]) {
+    const response = await fetchFeed(fixture, query);
+    assert.equal(declaredLengths.at(-1), response.bytes.byteLength);
+  }
+});
+
+test("repeated failures of the streamed path are reported once per interval", () => {
+  const start = Date.now() + 86_400_000;
+  assert.equal(shouldReportRealtimeResetFailure(start), true);
+  assert.equal(shouldReportRealtimeResetFailure(start + 299_999), false);
+  assert.equal(shouldReportRealtimeResetFailure(start + 300_000), true);
+});
+
 test("an append event that commits during publication moves the cursor and the feed follows", async () => {
   const fixture = createFixture();
   fixture.database.beforeNextBatch = () => {
@@ -366,20 +641,18 @@ test("an append event that commits during publication moves the cursor and the f
     });
   };
   const snapshot = await publishSnapshot(fixture, defaultEvents());
-  // Publication rendered for cursor 0; activation fenced the append at 1.
+  // Activation fenced the append at 1, and the render used that cursor.
   const response = await assertSameAsGeneralFeed(fixture, firstLaunch);
   const page = JSON.parse(response.text) as RealtimePage;
   assert.equal(page.publicationCursor, 1);
   assert.ok(page.updates.every((update) => update.cursor === 1));
-  assert.ok(
-    fixture.bucket.renderedKeys().includes(
-      renderedSnapshotObjectKey({
-        eventNumber,
-        revision: snapshot.revision,
-        publicationCursor: 1,
-      }),
-    ),
-  );
+  assert.deepEqual(fixture.bucket.renderedKeys(), [
+    renderedSnapshotObjectKey({
+      eventNumber,
+      revision: snapshot.revision,
+      publicationCursor: 1,
+    }),
+  ]);
 });
 
 test("an unavailable snapshot or overlay object degrades as the handler does", async () => {
@@ -414,7 +687,10 @@ test("an unavailable snapshot or overlay object degrades as the handler does", a
   assert.equal(page.tagOverlay, undefined);
   assert.equal(page.publicationRevision, snapshot.revision);
   assert.equal(page.updates.length, 3);
-  assert.equal(withoutOverlay.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(
+    withoutOverlay.headers.get("Cache-Control"),
+    "private, no-store",
+  );
   assert.equal(withoutOverlay.headers.get("ETag"), null);
 });
 
@@ -507,10 +783,12 @@ test("the shipped client converges on the streamed feed across publications", as
   await reference.refresh();
   assert.equal(client.requests, 1, "a first launch is one request");
   assert.deepEqual(client.heads, reference.heads);
-  assert.deepEqual(
-    [...client.heads.keys()].sort(),
-    ["101:shinagaki", "202:shinagaki", "303:attendance", "303:cover"],
-  );
+  assert.deepEqual([...client.heads.keys()].sort(), [
+    "101:shinagaki",
+    "202:shinagaki",
+    "303:attendance",
+    "303:cover",
+  ]);
 
   // New live state arrives as an incremental page.
   appendStateEvent(fixture, {
@@ -521,7 +799,10 @@ test("the shipped client converges on the streamed feed across publications", as
   });
   await client.refresh();
   await reference.refresh();
-  assert.equal(client.heads.get("101:inventory"), reference.heads.get("101:inventory"));
+  assert.equal(
+    client.heads.get("101:inventory"),
+    reference.heads.get("101:inventory"),
+  );
   assert.equal(client.publicationRevision, first.revision);
 
   // The next publication drops one artwork target and keeps live state.
@@ -539,10 +820,12 @@ test("the shipped client converges on the streamed feed across publications", as
   await client.refresh();
   await reference.refresh();
   assert.deepEqual(client.heads, reference.heads);
-  assert.deepEqual(
-    [...client.heads.keys()].sort(),
-    ["101:inventory", "101:shinagaki", "303:cover", "303:presence"],
-  );
+  assert.deepEqual([...client.heads.keys()].sort(), [
+    "101:inventory",
+    "101:shinagaki",
+    "303:cover",
+    "303:presence",
+  ]);
   assert.equal(client.publicationGeneration, 2);
   assert.equal(client.cursor, reference.cursor);
 
@@ -555,7 +838,11 @@ test("the shipped client converges on the streamed feed across publications", as
 
 test("snapshot events are split from stored JSON without parsing the snapshot", () => {
   const events = [
-    { eventKey: 'a"}]', text: "quote \" brace } bracket ] slash \\", n: [1, [2]] },
+    {
+      eventKey: 'a"}]',
+      text: 'quote " brace } bracket ] slash \\',
+      n: [1, [2]],
+    },
     { eventKey: "b", nested: { events: [{ eventKey: "not top level" }] } },
     { eventKey: "c", text: "末尾のバックスラッシュ\\" },
   ];

@@ -30,6 +30,8 @@ export interface AuthenticatedCatalogPublisherRequest {
 export interface APIContext {
   request: Request;
   env: Cloudflare.Env;
+  /** Keeps work alive after the response, when the runtime supports that. */
+  waitUntil?: (promise: Promise<unknown>) => void;
   authenticatedCrawlerRequest?:
     AuthenticatedCrawlerRawRequest | AuthenticatedCrawlerRequest;
   authenticatedCatalogPublisherRequest?: AuthenticatedCatalogPublisherRequest;

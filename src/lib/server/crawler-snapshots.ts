@@ -14,6 +14,10 @@ import {
   crawlerSnapshotVersions,
 } from "../db/schema";
 import { parseCrawlerEvent, type CrawlerEvent } from "./crawler-ingest";
+import {
+  renderedSnapshotObjectKey,
+  renderedSnapshotObjectPrefix,
+} from "./realtime-snapshot-render";
 import { ServiceError } from "./service-error";
 
 export interface CrawlerRealtimeSnapshot {
@@ -124,6 +128,7 @@ const catalogSourceDownloadPath =
 export const maximumCrawlerSnapshotPublicationBytes = 16 * 1024 * 1024;
 export const maximumCrawlerSnapshotAuthorityBytes = 32 * 1024;
 export const maximumCrawlerCatalogSourceBytes = 256 * 1024 * 1024;
+const renderedSnapshotRetentionMilliseconds = 60 * 60 * 1_000;
 
 export function canonicalCrawlerSnapshotSemanticJSON(
   snapshot: CrawlerRealtimeSnapshot,
@@ -275,19 +280,6 @@ export function parseCrawlerSnapshotEvent(value: unknown): CrawlerEvent {
   };
 }
 
-/**
- * Derives per-publication data (the rendered reset feed) from a snapshot that
- * is about to activate. `publicationCursor` is the cursor activation will
- * assign unless an append event commits first.
- */
-export type CrawlerSnapshotPrerender = (input: {
-  eventNumber: number;
-  revision: string;
-  publicationCursor: number;
-  byteCount: number;
-  events: CrawlerEvent[];
-}) => Promise<void>;
-
 export async function publishCrawlerSnapshot(
   database: D1Database,
   bucket: R2Bucket,
@@ -297,7 +289,6 @@ export async function publishCrawlerSnapshot(
     rawBody: Uint8Array;
   },
   nowMilliseconds = Date.now(),
-  prerender?: CrawlerSnapshotPrerender,
 ): Promise<CrawlerSnapshotPublicationResult> {
   const publication = await parseCrawlerSnapshotPublication(
     authenticated.rawBody,
@@ -371,21 +362,6 @@ export async function publishCrawlerSnapshot(
     bytes: normalizedBytes,
     snapshot: publication.snapshot,
   });
-  if (prerender) {
-    // Readers rebuild a missing rendered feed, so a failure here must not
-    // reject an otherwise valid publication.
-    try {
-      await prerender({
-        eventNumber: publication.snapshot.eventNumber,
-        revision: publication.snapshot.revision,
-        publicationCursor: await currentAppendCursor(database),
-        byteCount: normalizedBytes.byteLength,
-        events: publication.snapshot.events,
-      });
-    } catch (error) {
-      console.error("Realtime reset feed prerender failed.", error);
-    }
-  }
 
   const now = Math.floor(nowMilliseconds / 1_000);
   const publishedAt = new Date(now * 1_000).toISOString();
@@ -1349,21 +1325,43 @@ export async function processPendingCrawlerSnapshotCleanup(
         .run();
     }
   }
-  return removed;
+  return (
+    removed +
+    (await deleteSupersededRenderedSnapshots(database, bucket, nowMilliseconds))
+  );
 }
 
-/** The same expression activation stores as `publication_cursor`. */
-async function currentAppendCursor(database: D1Database): Promise<number> {
-  const row = await createDatabase(database).get<{ cursor: number }>(
-    sql`SELECT MAX(
-      COALESCE((SELECT MAX(${circleUpdateEvents.id}) FROM ${circleUpdateEvents}), 0),
-      COALESCE((
-        SELECT seq FROM sqlite_sequence
-        WHERE name = 'circle_update_events'
-      ), 0)
-    ) AS cursor`,
+/**
+ * Deletes rendered reset feeds that no active publication uses. They are
+ * derived data, so a reader that still wants one renders it again; the age
+ * limit only avoids that for requests that overlap a publication.
+ */
+async function deleteSupersededRenderedSnapshots(
+  database: D1Database,
+  bucket: R2Bucket,
+  nowMilliseconds: number,
+): Promise<number> {
+  const listed = await bucket.list({ prefix: renderedSnapshotObjectPrefix });
+  const expired = listed.objects.filter(
+    (object) =>
+      object.uploaded.getTime() <
+      nowMilliseconds - renderedSnapshotRetentionMilliseconds,
   );
-  return Number(row?.cursor ?? 0);
+  if (expired.length === 0) return 0;
+  const heads = await createDatabase(database)
+    .select({
+      eventNumber: crawlerSnapshotHeads.eventNumber,
+      revision: crawlerSnapshotHeads.revision,
+      publicationCursor: crawlerSnapshotHeads.publicationCursor,
+    })
+    .from(crawlerSnapshotHeads)
+    .all();
+  const active = new Set(heads.map(renderedSnapshotObjectKey));
+  const superseded = expired
+    .map((object) => object.key)
+    .filter((key) => !active.has(key));
+  if (superseded.length > 0) await bucket.delete(superseded);
+  return superseded.length;
 }
 
 function snapshotObjectKey(eventNumber: number, revision: string): string {
@@ -1434,7 +1432,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function sha256Hex(value: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", Uint8Array.from(value));
+  // The digest reads the view in place; a copy would double a snapshot.
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    value as Uint8Array<ArrayBuffer>,
+  );
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
