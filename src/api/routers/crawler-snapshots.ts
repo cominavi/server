@@ -8,6 +8,7 @@ import {
   publishCrawlerSnapshot,
   serveActiveCrawlerCatalogSource,
 } from "../../lib/server/crawler-snapshots";
+import { describeError } from "../../lib/server/error-description";
 import { ServiceError } from "../../lib/server/service-error";
 import { crawlerSnapshotProcedure, type APIContext } from "../core";
 import { prerenderRealtimeReset } from "../realtime-reset";
@@ -241,7 +242,10 @@ export const publishCrawlerRealtimeSnapshot = crawlerSnapshotProcedure
     // A replay renders too: the first attempt may have ended before it did.
     context.waitUntil?.(
       prerenderRealtimeReset(context.env, result).catch((error) => {
-        console.error("Realtime reset feed prerender failed.", error);
+        console.error({
+          event: "realtime_reset_prerender_failed",
+          ...describeError(error),
+        });
       }),
     );
     return result.duplicate

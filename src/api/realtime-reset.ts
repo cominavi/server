@@ -89,12 +89,61 @@ export async function prerenderRealtimeReset(
     revision: row.revision,
     publicationCursor: row.publicationCursor,
   };
-  if (await hasRenderedSnapshot(bucket, identity, row.updateCount)) return;
-  await storeRenderedSnapshot(
-    bucket,
-    identity,
-    await renderStoredSnapshot(bucket, row, identity),
-  );
+  await ensureRenderedSnapshot(bucket, row, identity);
+}
+
+/**
+ * One render keeps the snapshot and the rendered bytes in memory, about 35 MB
+ * at 15 MB of snapshot, and the first readers after a publication arrive
+ * together. An isolate therefore renders one snapshot at a time. Other
+ * requests poll with their own timers and never await a promise of the
+ * rendering request, which the runtime can end without settling it. For the
+ * same reason the slot expires.
+ */
+const renderSlotMilliseconds = 15_000;
+const renderSlotPollMilliseconds = 100;
+let renderSlotOwner: symbol | null = null;
+let renderSlotExpiresAt = 0;
+
+const renderSlotIsTaken = () =>
+  renderSlotOwner !== null && Date.now() < renderSlotExpiresAt;
+
+/** Returns when the rendered object is stored, by this request or another. */
+async function ensureRenderedSnapshot(
+  bucket: R2Bucket,
+  row: SnapshotVersionRow,
+  identity: RenderedSnapshotIdentity,
+): Promise<void> {
+  const giveUpAt = Date.now() + renderSlotMilliseconds;
+  for (;;) {
+    while (renderSlotIsTaken()) {
+      if (Date.now() >= giveUpAt) {
+        throw new ServiceError(
+          "crawler_snapshot_unavailable",
+          503,
+          "The realtime snapshot is still being prepared.",
+        );
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, renderSlotPollMilliseconds),
+      );
+    }
+    if (await hasRenderedSnapshot(bucket, identity, row.updateCount)) return;
+    // Another request can take the slot during the check.
+    if (!renderSlotIsTaken()) break;
+  }
+  const owner = Symbol("render");
+  renderSlotOwner = owner;
+  renderSlotExpiresAt = Date.now() + renderSlotMilliseconds;
+  try {
+    await storeRenderedSnapshot(
+      bucket,
+      identity,
+      await renderStoredSnapshot(bucket, row, identity),
+    );
+  } finally {
+    if (renderSlotOwner === owner) renderSlotOwner = null;
+  }
 }
 
 /**
@@ -134,27 +183,21 @@ export async function serveRealtimeReset(
       revision: row.revision,
       publicationCursor: row.publicationCursor,
     };
-    const stored = await openRenderedSnapshot(
-      bucket,
-      identity,
-      row.updateCount,
-    );
+    let stored = await openRenderedSnapshot(bucket, identity, row.updateCount);
+    if (!stored) {
+      // One request parses the snapshot at most once on this path.
+      if (rebuilt) return null;
+      rebuilt = true;
+      const render = ensureRenderedSnapshot(bucket, row, identity);
+      // The render outlives a client that leaves, because others wait for it.
+      waitUntil(render.catch(() => undefined));
+      await render;
+      stored = await openRenderedSnapshot(bucket, identity, row.updateCount);
+      if (!stored) return null;
+    }
+    const snapshot = stored;
     let bodyStreamed = false;
     try {
-      let rendered: RenderedSnapshot | null = null;
-      if (!stored) {
-        // One request parses the snapshot at most once on this path.
-        if (rebuilt) return null;
-        rebuilt = true;
-        rendered = await renderStoredSnapshot(bucket, row, identity);
-        waitUntil(
-          storeRenderedSnapshot(bucket, identity, rendered).catch((error) => {
-            console.error("Realtime reset feed could not be stored.", error);
-          }),
-        );
-      }
-      const snapshot = stored ?? rendered!;
-
       if (
         !(await activeCrawlerSnapshotStillCurrent(database, eventNumber, row))
       ) {
@@ -258,7 +301,7 @@ export async function serveRealtimeReset(
             (beforeJSON && snapshot.updateCount > 0 ? "," : ""),
         ),
       ];
-      if (snapshot.updateCount > 0) parts.push(stored?.body ?? rendered!.bytes);
+      if (snapshot.updateCount > 0) parts.push(snapshot.body);
       parts.push(
         encoder.encode(
           (afterJSON && (beforeJSON || snapshot.updateCount > 0) ? "," : "") +
@@ -282,8 +325,8 @@ export async function serveRealtimeReset(
       return new Response(body, { status: 200, headers });
     } finally {
       // R2 keeps an unread body open until the request ends.
-      if (stored && !bodyStreamed) {
-        await stored.body.cancel().catch(() => undefined);
+      if (!bodyStreamed) {
+        await snapshot.body.cancel().catch(() => undefined);
       }
     }
   }

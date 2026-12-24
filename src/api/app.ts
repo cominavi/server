@@ -20,7 +20,10 @@ import { apiRouter } from "./router";
 import { canonicalErrorResponseBody } from "./core";
 import { apiErrorResponse } from "../lib/server/api-response";
 import { reportUnhandledAPIError } from "../lib/server/api-error-report";
-import { scrubBoundValuesFromSentryEvent } from "../lib/server/error-description";
+import {
+  describeError,
+  scrubBoundValuesFromSentryEvent,
+} from "../lib/server/error-description";
 import { serveHealth } from "../lib/server/health";
 import { ServiceError } from "../lib/server/service-error";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
@@ -519,13 +522,21 @@ export function createHomepageApp(
         );
         if (response) return response;
       } catch (error) {
-        console.error("Realtime reset feed fell back.", error);
-        if (
-          !(error instanceof ServiceError) &&
-          shouldReportRealtimeResetFailure()
-        ) {
-          Sentry.captureException(error);
+        const response = await handleOpenAPIRequest(context);
+        // A 5xx of the general handler has its own report of the same cause.
+        if (response.status < 500) {
+          console.error({
+            event: "realtime_reset_fell_back",
+            ...describeError(error),
+          });
+          if (
+            !(error instanceof ServiceError) &&
+            shouldReportRealtimeResetFailure()
+          ) {
+            Sentry.captureException(error);
+          }
         }
+        return response;
       }
     }
     return handleOpenAPIRequest(context);

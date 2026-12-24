@@ -587,6 +587,109 @@ test("a request rebuilds at most one snapshot when publications keep moving", as
   );
 });
 
+const renderedWrites = (keys: string[]) =>
+  keys.filter((key) => key.startsWith("crawler-realtime-rendered/")).length;
+const snapshotReads = (keys: string[]) =>
+  keys.filter((key) => key.startsWith("crawler-realtime/")).length;
+
+test("parallel first readers share one render", async () => {
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents(), { prerender: false });
+  const expected = await fetchGeneralFeed(fixture, firstLaunch);
+  fixture.bucket.reads.length = 0;
+  fixture.bucket.writes.length = 0;
+  const responses = await Promise.all(
+    Array.from({ length: 10 }, () => openFeed(fixture, firstLaunch)),
+  );
+  for (const response of responses) {
+    assert.equal(await response.text(), expected.text);
+  }
+  await settleBackground();
+  assert.equal(snapshotReads(fixture.bucket.reads), 1);
+  assert.equal(renderedWrites(fixture.bucket.writes), 1);
+  assert.deepEqual(fixture.bucket.openBodies, []);
+});
+
+test("a render that hangs blocks the other readers only until its slot expires", async (context) => {
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents(), { prerender: false });
+  const expected = await fetchGeneralFeed(fixture, firstLaunch);
+  let entered = () => {};
+  let resume = () => {};
+  const rendering = new Promise<void>((resolve) => (entered = resolve));
+  fixture.bucket.beforeGet = (key) => {
+    if (!key.startsWith("crawler-realtime/")) return;
+    fixture.bucket.beforeGet = undefined;
+    entered();
+    return new Promise<void>((resolve) => (resume = resolve));
+  };
+  // A failed assertion must not leave work that later tests wait for.
+  context.after(() => resume());
+  const hanging = openFeed(fixture, firstLaunch);
+  await rendering;
+  // Only the clock moves; the polling timers stay real.
+  const now = Date.now();
+  let offset = 0;
+  context.mock.method(Date, "now", () => now + offset);
+  let settled = false;
+  const waiting = openFeed(fixture, firstLaunch).then((response) => {
+    settled = true;
+    return response;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(settled, false);
+  offset = 15_001;
+  assert.equal(await (await waiting).text(), expected.text);
+  // The first request can still finish after it lost the slot.
+  resume();
+  assert.equal(await (await hanging).text(), expected.text);
+});
+
+test("a failure of the streamed path is logged once, without bound values", async (context) => {
+  const fixture = createFixture();
+  await publishSnapshot(fixture, defaultEvents());
+  const logged: unknown[][] = [];
+  context.mock.method(console, "error", (...values: unknown[]) => {
+    logged.push(values);
+  });
+  const get = fixture.bucket.binding.get;
+  fixture.bucket.binding.get = (async (key: string) => {
+    if (key.startsWith("crawler-realtime-rendered/")) {
+      throw new Error("Failed query: SELECT 1\nparams: secret-value");
+    }
+    return get(key);
+  }) as typeof get;
+  const recovered = await fetchFeed(fixture, firstLaunch);
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(logged, [
+    [
+      {
+        event: "realtime_reset_fell_back",
+        errorType: "Error",
+        message: "Failed query: SELECT 1",
+      },
+    ],
+  ]);
+
+  // When the general handler fails too, only its own report remains.
+  logged.length = 0;
+  fixture.bucket.binding.get = get;
+  appendStateEvent(fixture, {
+    eventKey: "twitterapi:9:presence_present:v1:" + "9".repeat(64),
+    wcID: 101,
+    stateKind: "presence",
+    stateValue: "present",
+  });
+  fixture.database.native.exec(
+    "UPDATE social_posts SET author_handle = 'longer_than_fifteen_characters'",
+  );
+  assert.equal((await fetchFeed(fixture, firstLaunch)).status, 500);
+  assert.deepEqual(
+    logged.map(([line]) => (line as { event: string }).event),
+    ["api_output_invalid"],
+  );
+});
+
 test("a client that leaves and a source that fails release the R2 body", async () => {
   const fixture = createFixture();
   const events = Array.from({ length: 200 }, (_, index) =>
