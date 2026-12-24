@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import {
   AuthenticationError,
   authenticateCirclems,
   issueCominaviJWT,
   verifyCominaviJWT,
+  type CirclemsIdentity,
   type CominaviAuthBindings,
   type CominaviIdentity,
 } from "../src/lib/server/cominavi-auth";
@@ -77,4 +78,94 @@ test("Circle.ms authentication validates the bearer token against User Info", as
     circlemsUserID: 42,
     nickname: "Galvin",
   });
+});
+
+const circlemsBindings: CominaviAuthBindings = {
+  COMINAVI_CIRCLEMS_PRODUCTION_API_ORIGIN: "https://api1.circle.ms",
+  COMINAVI_CIRCLEMS_SANDBOX_API_ORIGIN: "https://api1-sandbox.circle.ms",
+  COMINAVI_JWT_SECRET: secret,
+};
+
+/** Runs one sign-in check against scripted Circle.ms answers, without waits. */
+async function userInfo(t: TestContext, answers: (() => Response)[]) {
+  const waits: number[] = [];
+  const timeouts: number[] = [];
+  const lines: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "setTimeout", (run: () => void, wait: number) => {
+    waits.push(wait);
+    queueMicrotask(run);
+  });
+  t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
+    timeouts.push(milliseconds);
+    return new AbortController().signal;
+  });
+  t.mock.method(console, "warn", (line: Record<string, unknown>) => {
+    lines.push(line);
+  });
+  let requests = 0;
+  const result = await authenticateCirclems(
+    "circle-token",
+    "production",
+    circlemsBindings,
+    async () => answers[requests++]!(),
+  ).catch((error: unknown) => error);
+  t.mock.restoreAll();
+  assert.doesNotMatch(JSON.stringify(lines), /circle-token/);
+  return { result, requests, waits, timeouts, lines };
+}
+
+const profile = () =>
+  Response.json({ status: "success", response: { pid: 42 } });
+const networkError = () => {
+  throw new TypeError("network failure with circle-token");
+};
+const cutOff = () =>
+  new Response(
+    new ReadableStream({
+      start: (controller) => controller.error(new Error("connection lost")),
+    }),
+  );
+
+test("a transient Circle.ms profile failure is repeated", async (t) => {
+  for (const failure of [
+    networkError,
+    cutOff,
+    () => new Response("busy", { status: 503 }),
+    () => new Response("slow down", { status: 429 }),
+  ]) {
+    const run = await userInfo(t, [failure, failure, profile]);
+    assert.equal((run.result as CirclemsIdentity).circlemsUserID, 42);
+    assert.equal(run.requests, 3);
+    assert.deepEqual(
+      run.lines.map(({ event, attempt }) => [event, attempt]),
+      [
+        ["circlems_request_failed", 1],
+        ["circlems_request_failed", 2],
+      ],
+    );
+  }
+});
+
+test("Circle.ms profile attempts end after three, inside the time of a browser", async (t) => {
+  const run = await userInfo(t, [networkError, networkError, networkError]);
+  assert.ok(run.result instanceof AuthenticationError);
+  assert.equal(run.result.code, "authentication_unavailable");
+  assert.equal(run.requests, 3);
+  const total = [...run.waits, ...run.timeouts].reduce((sum, ms) => sum + ms);
+  // The token request before it can take 15 s.
+  assert.ok(total + 15_000 <= 45_000, String(total));
+});
+
+test("a Circle.ms answer that refuses the token is final", async (t) => {
+  for (const answer of [
+    () => new Response("no", { status: 401 }),
+    () => new Response("not JSON"),
+    () => Response.json({ status: "error" }),
+  ]) {
+    const run = await userInfo(t, [answer]);
+    assert.ok(run.result instanceof AuthenticationError);
+    assert.equal(run.result.code, "invalid_circlems_token");
+    assert.equal(run.requests, 1);
+    assert.deepEqual(run.lines, []);
+  }
 });

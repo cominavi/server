@@ -475,6 +475,45 @@ test("explicit OAuth replaces a legacy credential and result replay follows refr
   );
 });
 
+test("a failed callback never sends the authorization code again by itself", async () => {
+  for (const failure of [
+    () => {
+      throw new DOMException("timed out", "TimeoutError");
+    },
+    () => new Response("unavailable", { status: 503 }),
+    () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+  ]) {
+    const database = setup();
+    const configured = bindings(database);
+    const start = await startCirclemsOAuth(
+      configured,
+      "authenticate",
+      {
+        requestId,
+        clientInstanceID,
+        environment: "production",
+        codeChallenge: challenge,
+      },
+      undefined,
+      100,
+    );
+    const paths: string[] = [];
+    await assert.rejects(
+      finishCirclemsOAuthCallback(
+        configured,
+        new URL(start.authorizationURL).searchParams.get("state")!,
+        "provider-code",
+        async (input) => {
+          paths.push(new URL(String(input)).pathname);
+          return failure();
+        },
+        101,
+      ),
+    );
+    assert.deepEqual(paths, ["/OAuth2/Token"]);
+  }
+});
+
 test("production callback exposes no provider tokens", () => {
   const landing = readFileSync("src/pages/oauth/circlems/landing.ts", "utf8");
   for (const forbidden of ["access_token", "refresh_token", "token_type"]) {

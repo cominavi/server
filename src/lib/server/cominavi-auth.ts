@@ -55,6 +55,62 @@ const appJWTLifetimeSeconds = 15 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+// The first attempt keeps the time that a slow answer always had. With the
+// single token request before it (15 s) the callback answers within 45 s, before
+// a browser gives up on the page.
+const userInfoAttempts = [
+  { waitMilliseconds: 0, timeoutMilliseconds: 15_000 },
+  { waitMilliseconds: 250, timeoutMilliseconds: 8_000 },
+  { waitMilliseconds: 1_000, timeoutMilliseconds: 5_000 },
+];
+
+/**
+ * Reads the Circle.ms profile. The request changes nothing at Circle.ms, so a
+ * transient failure (no answer, an incomplete answer, 429 or 5xx) is repeated:
+ * the authorization code is already spent, and without the profile the person
+ * must start the sign-in again. Returns nothing when no attempt got an answer.
+ */
+async function fetchCirclemsUserInfo(
+  url: URL,
+  accessToken: string,
+  fetcher: typeof fetch,
+): Promise<{ ok: boolean; body: unknown } | undefined> {
+  for (const [index, attempt] of userInfoAttempts.entries()) {
+    if (attempt.waitMilliseconds > 0) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, attempt.waitMilliseconds),
+      );
+    }
+    let status: number | null = null;
+    let errorType: string | null = null;
+    try {
+      const response = await fetcher(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(attempt.timeoutMilliseconds),
+      });
+      status = response.status;
+      const text = await response.text();
+      if (status !== 429 && status < 500) {
+        return { ok: response.ok, body: parseJSON(text) };
+      }
+    } catch (error) {
+      errorType = error instanceof Error ? error.name : typeof error;
+    }
+    console.warn({
+      event: "circlems_request_failed",
+      endpoint: "user_info",
+      attempt: index + 1,
+      status,
+      errorType,
+    });
+  }
+  return undefined;
+}
+
 export async function authenticateCirclems(
   accessToken: string,
   environment: CirclemsEnvironment,
@@ -81,17 +137,12 @@ export async function authenticateCirclems(
     );
   }
 
-  let response: Response;
-  try {
-    response = await fetcher(new URL("/User/Info", origin), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
+  const answer = await fetchCirclemsUserInfo(
+    new URL("/User/Info", origin),
+    accessToken,
+    fetcher,
+  );
+  if (!answer) {
     throw new AuthenticationError(
       "authentication_unavailable",
       503,
@@ -99,9 +150,9 @@ export async function authenticateCirclems(
     );
   }
 
-  const body = await readJSON(response);
+  const { body } = answer;
   if (
-    !response.ok ||
+    !answer.ok ||
     !isCirclemsUserInfoResponse(body) ||
     body.status !== "success"
   ) {
@@ -361,9 +412,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-async function readJSON(response: Response): Promise<unknown> {
+function parseJSON(text: string): unknown {
   try {
-    return await response.json();
+    return JSON.parse(text);
   } catch {
     return null;
   }
