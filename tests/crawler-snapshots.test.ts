@@ -1001,7 +1001,7 @@ test("imported labels stay visible through every later publication", async (t) =
   // The package of crawl 1 can still go live after crawl 2.
   const imported = await plan(first, 1);
   assert.equal(imported.refusal, undefined);
-  database.native.exec(imported.importSQL);
+  database.native.exec(imported.importParts.join(""));
   const served = () => loadPostShinagakiAnalysis(database.binding, 108, post);
   const before = await served();
   assert.equal(before.analysis?.products[0]?.priceJPY, 500);

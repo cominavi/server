@@ -68,8 +68,8 @@ test("Shinagaki analysis import binds raw results to production WCIDs and activa
   assert.ok(summary.maximumStatementBytes < 100_000);
 
   const { database } = target;
-  database.exec(plan.importSQL);
-  database.exec(plan.importSQL);
+  database.exec(plan.importParts.join(""));
+  database.exec(plan.importParts.join(""));
   assert.deepEqual(
     rows(
       database,
@@ -126,7 +126,8 @@ test("Shinagaki analysis import binds raw results to production WCIDs and activa
 
   // A file that lost a row on the way never becomes active.
   const second = fixture(t);
-  const partial = (await second.plan(labels)).importSQL
+  const partial = (await second.plan(labels)).importParts
+    .join("")
     .split("\n")
     .filter((line) => !line.includes(",'102',"))
     .join("\n");
@@ -215,7 +216,7 @@ test("a label older than the live label of the same post and model needs --allow
         label("104", { labeledAt: at(12), products: [500] }),
         label("105", { products: [500] }),
       ])
-    ).importSQL,
+    ).importParts.join(""),
   );
   const live = target.head();
   const next = [
@@ -244,15 +245,15 @@ test("a label older than the live label of the same post and model needs --allow
       .refusal ?? "",
     /--allow-older/,
   );
-  const output = join(target.directory, "refused.sql");
+  const output = join(target.directory, "refused");
   await assert.rejects(writeShinagakiAnalysisImport(refused, output), /older/);
-  assert.deepEqual(sqlFiles(target.directory), []);
+  assert.deepEqual(outputs(target.directory), []);
   assert.equal(target.head(), live);
 
   const allowed = await target.plan(next, { allowOlder: true });
   assert.equal(allowed.refusal, undefined);
   assert.deepEqual(allowed.changes.older, ["101"]);
-  target.database.exec(allowed.importSQL);
+  target.database.exec(allowed.importParts.join(""));
   assert.equal(target.head(), allowed.summary.revision);
 
   // Without a time on both sides, the tool does not guess.
@@ -282,7 +283,7 @@ test("a label older than the live label of the same post and model needs --allow
   );
 });
 
-test("a package from an earlier crawl than the live labels needs --allow-older", async (t) => {
+test("a package from an earlier crawl than the live labels needs its own flag", async (t) => {
   const target = fixture(t);
   const newer = "b".repeat(64);
   addCrawl(target.database, 109, newer, 2, catalogSHA256);
@@ -292,7 +293,7 @@ test("a package from an earlier crawl than the live labels needs --allow-older",
         snapshotRevision: newer,
         snapshotGeneration: 2,
       })
-    ).importSQL,
+    ).importParts.join(""),
   );
   // The labels are equal, so only the crawl shows that this package is old.
   const labels = [label("101"), label("102")];
@@ -304,10 +305,18 @@ test("a package from an earlier crawl than the live labels needs --allow-older",
   );
   // The report still says so when the flag permits it.
   addCrawl(target.database, 109, "c".repeat(64), 3, catalogSHA256);
-  const permitted = await target.plan(labels, { allowOlder: true });
+  assert.match(
+    (await target.plan(labels, { allowOlder: true, allowUnknownAge: true }))
+      .refusal ?? "",
+    /--allow-earlier-crawl/,
+  );
+  const permitted = await target.plan(labels, { allowEarlierCrawl: true });
   assert.equal(permitted.refusal, undefined);
   const report = describeShinagakiAnalysisImport(permitted);
-  assert.match(report, /PERMITTED \(--allow-older\): .*crawl 1.*crawl 2/);
+  assert.match(
+    report,
+    /PERMITTED \(--allow-earlier-crawl\): .*crawl 1.*crawl 2/,
+  );
   assert.match(report, /package is from crawl 1, the target serves crawl 3/);
   assert.match(report, /Live labels: 2 posts from crawl 2,/);
 });
@@ -315,7 +324,7 @@ test("a package from an earlier crawl than the live labels needs --allow-older",
 test("a package that takes labels away needs their exact number", async (t) => {
   const target = fixture(t);
   const labels = [label("101"), label("102"), label("103")];
-  target.database.exec((await target.plan(labels)).importSQL);
+  target.database.exec((await target.plan(labels)).importParts.join(""));
   // An old package of the same crawl: equal labels, but fewer.
   const plan = (allowRemoved?: number) =>
     target.plan(
@@ -340,7 +349,7 @@ test("the report counts what an import changes before a file exists", async (t) 
   ]);
   assert.match(describeShinagakiAnalysisImport(first), /Live labels: none/);
   assert.deepEqual(first.changes.added, ["101", "102", "103"]);
-  target.database.exec(first.importSQL);
+  target.database.exec(first.importParts.join(""));
 
   const plan = await target.plan([
     label("101", { products: [500] }),
@@ -381,10 +390,10 @@ test("the report counts what an import changes before a file exists", async (t) 
     "  103",
   ])
     assert.ok(report.split("\n").includes(line), `${line}\n---\n${report}`);
-  assert.deepEqual(sqlFiles(target.directory), []);
+  assert.deepEqual(outputs(target.directory), []);
 
   // The same package again is no import.
-  target.database.exec(plan.importSQL);
+  target.database.exec(plan.importParts.join(""));
   const again = await target.plan([
     label("101", { products: [500] }),
     label("102", { products: [600, null, 300], offers: [1000] }),
@@ -395,7 +404,9 @@ test("the report counts what an import changes before a file exists", async (t) 
 
 test("a post that moved to another circle is replaced, not unchanged", async (t) => {
   const target = fixture(t);
-  target.database.exec((await target.plan([label("101")])).importSQL);
+  target.database.exec(
+    (await target.plan([label("101")])).importParts.join(""),
+  );
   const moved = await target.plan([label("101", { wcIDs: [9002] })]);
   assert.deepEqual(moved.changes.replaced, ["101"]);
   // The label itself is the same, so its age does not matter.
@@ -426,7 +437,7 @@ test("items are compared by their printed name, also when a name repeats", async
           ]),
         }),
       ])
-    ).importSQL,
+    ).importParts.join(""),
   );
   // Another order and other ids; one of the two prices of a repeated name.
   const { changes } = await target.plan([
@@ -470,6 +481,18 @@ test("items are compared by their printed name, also when a name repeats", async
     describeShinagakiAnalysisImport(variants),
     /Prices changed: 1 items in 1 posts/,
   );
+  const both = await target.plan([
+    label("101", {
+      ...named([
+        ["グッズ", 301],
+        ["グッズ", 801],
+      ]),
+    }),
+  ]);
+  assert.match(
+    describeShinagakiAnalysisImport(both),
+    /Prices changed: 2 items in 1 posts/,
+  );
 });
 
 test("the way back restores the earlier labels, also when there were none", async (t) => {
@@ -485,13 +508,13 @@ test("the way back restores the earlier labels, also when there were none", asyn
   const first = await target.plan([label("101", { model: "text" })]);
   const firstFiles = await writeShinagakiAnalysisImport(
     first,
-    join(target.directory, "first.sql"),
+    join(target.directory, "first"),
   );
   assert.equal(
     firstFiles.wayBackPath,
-    join(target.directory, "first.way-back.sql"),
+    join(target.directory, "first/way-back.sql"),
   );
-  database.exec(readFileSync(firstFiles.importPath, "utf8"));
+  database.exec(partsOf(firstFiles));
   const before = live();
   assert.equal(before.length, 1);
 
@@ -501,9 +524,9 @@ test("the way back restores the earlier labels, also when there were none", asyn
   ]);
   const secondFiles = await writeShinagakiAnalysisImport(
     second,
-    join(target.directory, "second.sql"),
+    join(target.directory, "second"),
   );
-  database.exec(readFileSync(secondFiles.importPath, "utf8"));
+  database.exec(partsOf(secondFiles));
   assert.equal(live().length, 2);
 
   // The way back of the first import must not remove the second one.
@@ -519,17 +542,14 @@ test("the way back restores the earlier labels, also when there were none", asyn
   assert.deepEqual(live(), before);
 
   // The withdrawn import can go live again, and be withdrawn again.
-  database.exec(readFileSync(secondFiles.importPath, "utf8"));
+  database.exec(partsOf(secondFiles));
   assert.equal(live().length, 2);
   database.exec(readFileSync(secondFiles.wayBackPath, "utf8"));
   database.exec(readFileSync(firstFiles.wayBackPath, "utf8"));
   assert.equal(target.head(), undefined);
 
   // The second import was checked against the first one, which is gone now.
-  assert.throws(
-    () => database.exec(readFileSync(secondFiles.importPath, "utf8")),
-    /constraint failed/,
-  );
+  assert.throws(() => database.exec(partsOf(secondFiles)), /constraint failed/);
   assert.equal(target.head(), undefined);
 });
 
@@ -537,12 +557,12 @@ test("an old file does not act on a later import of the same package", async (t)
   const target = fixture(t);
   const flags = { allowOlder: true, allowUnknownAge: true };
   const first = await target.plan([label("101")]);
-  target.database.exec(first.importSQL);
+  target.database.exec(first.importParts.join(""));
   const other = await target.plan([label("101", { products: [900] })], flags);
-  target.database.exec(other.importSQL);
+  target.database.exec(other.importParts.join(""));
   const again = await target.plan([label("101")], flags);
   assert.equal(again.summary.revision, first.summary.revision);
-  target.database.exec(again.importSQL);
+  target.database.exec(again.importParts.join(""));
   // The first way back leads to no labels at all.
   assert.throws(
     () => target.database.exec(first.wayBackSQL),
@@ -556,9 +576,9 @@ test("an old file does not act on a later import of the same package", async (t)
 test("the way back refuses when the earlier labels are not complete", async (t) => {
   const target = fixture(t);
   const first = await target.plan([label("101", { model: "text" })]);
-  target.database.exec(first.importSQL);
+  target.database.exec(first.importParts.join(""));
   const second = await target.plan([label("101"), label("102")]);
-  target.database.exec(second.importSQL);
+  target.database.exec(second.importParts.join(""));
   target.database.exec(
     `DELETE FROM shinagaki_analysis_records WHERE revision = '${first.summary.revision}'`,
   );
@@ -574,9 +594,12 @@ test("the SQL stops when the target changed after the check", async (t) => {
   const { database } = target;
   const old = await target.plan([label("101", { products: [500] })]);
   const newer = await target.plan([label("101", { products: [900] })]);
-  database.exec(newer.importSQL);
+  database.exec(newer.importParts.join(""));
   // An old SQL file after a newer import: the finding F5.
-  assert.throws(() => database.exec(old.importSQL), /constraint failed/);
+  assert.throws(
+    () => database.exec(old.importParts.join("")),
+    /constraint failed/,
+  );
   assert.equal(target.head(), newer.summary.revision);
   assert.equal(
     rows(database, "SELECT * FROM shinagaki_analysis_versions").length,
@@ -588,42 +611,85 @@ test("the SQL stops when the target changed after the check", async (t) => {
     [label("101", { products: [700] }), label("102")],
     { allowUnknownAge: true },
   );
-  const statements = next.importSQL.trim().split("\n");
-  database.exec(statements.slice(0, -3).join("\n"));
+  const parts = next.importParts;
+  database.exec(parts.slice(0, -1).join(""));
   database.exec("DELETE FROM shinagaki_analysis_heads");
-  assert.throws(
-    () => database.exec(statements.slice(-3).join("\n")),
-    /constraint failed/,
-  );
+  assert.throws(() => database.exec(parts.at(-1)!), /constraint failed/);
   assert.equal(target.head(), undefined);
 
   const replaced = fixture(t);
   const plan = await replaced.plan([label("101")]);
   addCatalog(replaced.database, 109, "c109-v2-new", "8".repeat(64), [9001]);
-  assert.throws(() => replaced.database.exec(plan.importSQL), /constraint/);
+  assert.throws(
+    () => replaced.database.exec(plan.importParts.join("")),
+    /constraint/,
+  );
   assert.equal(replaced.head(), undefined);
 });
 
-test("writing never replaces a file and leaves no half pair", async (t) => {
+test("the import is written in small files that can run again", async (t) => {
+  const target = fixture(t);
+  const { database } = target;
+  const labels = Array.from({ length: 30 }, (_, index) => {
+    const large = label(String(101 + index), { products: [500] });
+    large.result.evidence = "あ".repeat(27_000);
+    return large;
+  });
+  const plan = await target.plan(labels);
+  const directory = join(target.directory, "import");
+  const files = await writeShinagakiAnalysisImport(plan, directory);
+  assert.deepEqual(readdirSync(directory), [
+    "part-01.sql",
+    "part-02.sql",
+    "part-03.sql",
+    "part-04.sql",
+    "way-back.sql",
+  ]);
+  const parts = files.partPaths.map((path) => readFileSync(path, "utf8"));
+  for (const part of parts) {
+    assert.ok(Buffer.byteLength(part) <= 1_000_000);
+    // Each file checks the target before it does anything.
+    assert.match(part, /^INSERT INTO shinagaki_analysis_heads .*REFUSED/);
+  }
+  // The activation and its two guards are alone in the last file.
+  assert.equal(parts.at(-1)!.trim().split("\n").length, 3);
+
+  // The last file too early, or with a part missing: loud, and nothing is live.
+  assert.throws(() => database.exec(parts.at(-1)!), /constraint failed/);
+  database.exec(parts[0]!);
+  database.exec(parts[2]!);
+  assert.throws(() => database.exec(parts.at(-1)!), /constraint failed/);
+  assert.equal(target.head(), undefined);
+  // Every file can run a second time.
+  for (const part of [...parts, ...parts]) database.exec(part);
+  assert.equal(target.head(), plan.summary.revision);
+  assert.equal(
+    rows(database, "SELECT * FROM shinagaki_analysis_records").length,
+    30,
+  );
+  // When the live labels change between two files, the next one stops.
+  const next = await target.plan(labels.slice(1), { allowRemoved: 1 });
+  database.exec(next.importParts[0]!);
+  database.exec("UPDATE shinagaki_analysis_heads SET updated_at = 1");
+  assert.throws(() => database.exec(next.importParts[1]!), /constraint failed/);
+});
+
+test("an import is never written into a directory that exists", async (t) => {
   const target = fixture(t);
   const plan = await target.plan([label("101")]);
-  const output = join(target.directory, "import.sql");
-  writeFileSync(output, "kept");
-  await assert.rejects(writeShinagakiAnalysisImport(plan, output), /EEXIST/);
-  assert.equal(readFileSync(output, "utf8"), "kept");
-  assert.ok(!existsSync(join(target.directory, "import.way-back.sql")));
-
-  rmSync(output);
-  writeFileSync(join(target.directory, "import.way-back.sql"), "kept");
-  await assert.rejects(writeShinagakiAnalysisImport(plan, output), /EEXIST/);
-  assert.ok(!existsSync(output));
+  const directory = join(target.directory, "import");
+  const { partPaths } = await writeShinagakiAnalysisImport(plan, directory);
+  assert.equal(partPaths.length, 2);
+  writeFileSync(partPaths[0]!, "kept");
+  await assert.rejects(writeShinagakiAnalysisImport(plan, directory), /EEXIST/);
+  assert.equal(readFileSync(partPaths[0]!, "utf8"), "kept");
 });
 
 test("the live state must be a complete answer to the live query", async (t) => {
   const target = fixture(t);
   assert.throws(() => liveStateQuery(0), /Event number/);
   target.database.exec(
-    (await target.plan([label("101"), label("102")])).importSQL,
+    (await target.plan([label("101"), label("102")])).importParts.join(""),
   );
   const answer = JSON.parse(readFileSync(target.liveState(), "utf8")) as [
     { results: { kind: string }[]; success: boolean },
@@ -682,6 +748,7 @@ test("the import command never guesses the event and writes only with --write", 
       neverShowPath: "n.txt",
       eventNumber: 109,
       allowOlder: false,
+      allowEarlierCrawl: false,
       allowUnknownAge: false,
     },
   });
@@ -690,6 +757,10 @@ test("the import command never guesses the event and writes only with --write", 
   assert.equal(written.outputPath, "o.sql");
   assert.equal(written.options.allowOlder, true);
   assert.equal(written.options.allowUnknownAge, false);
+  assert.equal(written.options.allowEarlierCrawl, false);
+  const earlier = parse([...paths, ...event, "--allow-earlier-crawl"]);
+  assert.ok(earlier.action === "prepare");
+  assert.equal(earlier.options.allowEarlierCrawl, true);
   const flagged = parse([
     ...paths,
     ...event,
@@ -740,7 +811,7 @@ test("a post of the left-out list is refused at the listed circle", async (t) =>
     /still has 1 posts.*left-out list: 101\./,
   );
   await assert.rejects(
-    writeShinagakiAnalysisImport(refused, join(target.directory, "x.sql")),
+    writeShinagakiAnalysisImport(refused, join(target.directory, "x")),
     /left-out/,
   );
   // No flag permits it.
@@ -754,7 +825,7 @@ test("a post of the left-out list is refused at the listed circle", async (t) =>
 test("a post of the never-show list is refused at every circle", async (t) => {
   const target = fixture(t);
   const labels = [label("101"), label("102")];
-  target.database.exec((await target.plan(labels)).importSQL);
+  target.database.exec((await target.plan(labels)).importParts.join(""));
 
   for (const allowOlder of [false, true]) {
     const refused = await target.plan(labels, {
@@ -764,7 +835,7 @@ test("a post of the never-show list is refused at every circle", async (t) => {
     assert.deepEqual(refused.hidden.neverShow, ["102"]);
     assert.match(refused.refusal ?? "", /1 posts.*never-show list: 102\./);
     await assert.rejects(
-      writeShinagakiAnalysisImport(refused, join(target.directory, "x.sql")),
+      writeShinagakiAnalysisImport(refused, join(target.directory, "x")),
       /never-show/,
     );
   }
@@ -796,6 +867,10 @@ test("a list of hidden posts is read completely or not at all", async (t) => {
     parseNeverShow("# head\n1\n2 # x\n1\n"),
     new Set(["1", "2"]),
   );
+  for (const empty of ["", "\n", "# only a head\n"]) {
+    assert.throws(() => parseLeftOut(empty), /left-out list is empty/);
+    assert.throws(() => parseNeverShow(empty), /never-show list is empty/);
+  }
   // Also when the two files are swapped.
   for (const line of ["1 5", "x", "1,2", "-1"])
     assert.throws(() => parseNeverShow(`9\n${line}\n`), /Line 2.*never-show/);
@@ -832,6 +907,7 @@ interface PackageOverrides {
 
 interface ImportFlags {
   allowOlder?: boolean;
+  allowEarlierCrawl?: boolean;
   allowUnknownAge?: boolean;
   allowRemoved?: number;
 }
@@ -870,6 +946,7 @@ function fixture(t: TestContext) {
       labels: FixtureLabel[],
       {
         allowOlder,
+        allowEarlierCrawl,
         allowUnknownAge,
         allowRemoved,
         ...overrides
@@ -880,6 +957,7 @@ function fixture(t: TestContext) {
         liveStatePath: liveState(),
         importedAt: 1_798_000_000 + count,
         ...(allowOlder === undefined ? {} : { allowOlder }),
+        ...(allowEarlierCrawl === undefined ? {} : { allowEarlierCrawl }),
         ...(allowUnknownAge === undefined ? {} : { allowUnknownAge }),
         ...(allowRemoved === undefined ? {} : { allowRemoved }),
       }),
@@ -932,6 +1010,10 @@ function label(
   };
 }
 
+function partsOf(files: { partPaths: string[] }): string {
+  return files.partPaths.map((path) => readFileSync(path, "utf8")).join("");
+}
+
 function rows(database: DatabaseSync, query: string) {
   return database
     .prepare(query)
@@ -939,6 +1021,8 @@ function rows(database: DatabaseSync, query: string) {
     .map((row) => ({ ...row }));
 }
 
-function sqlFiles(directory: string): string[] {
-  return readdirSync(directory).filter((name) => name.endsWith(".sql"));
+function outputs(directory: string): string[] {
+  return readdirSync(directory).filter(
+    (name) => !name.startsWith("package-") && name !== "live.json",
+  );
 }

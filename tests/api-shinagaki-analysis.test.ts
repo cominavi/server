@@ -512,7 +512,7 @@ async function importedDatabase(): Promise<{
       [9001, 9002, 9003],
     );
     addCrawl(database.native, 109, snapshotRevision, 2, catalog);
-    const { summary, importSQL } = await planShinagakiAnalysisImport({
+    const { summary, importParts } = await planShinagakiAnalysisImport({
       ...options,
       liveStatePath: writeLiveState(
         database.native,
@@ -521,7 +521,7 @@ async function importedDatabase(): Promise<{
       ),
       importedAt: 1_798_000_000,
     });
-    database.native.exec(importSQL);
+    database.native.exec(importParts.join(""));
     return { database, revision: summary.revision };
   } finally {
     rmSync(directory, { recursive: true, force: true });

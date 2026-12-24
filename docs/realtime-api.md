@@ -151,8 +151,9 @@ pnpm exec wrangler d1 execute COMINAVI_DB --local --json \
 pnpm shinagaki:prepare --event-number 109 --archive package.tar --extracted package/ \
   --production-snapshot updates.json --live-state live.json \
   --left-out left-out.txt --never-show never-show.txt
-# 3. The same command with --write --output import.sql writes import.sql and import.way-back.sql.
-pnpm exec wrangler d1 execute COMINAVI_DB --local --file import.sql
+# 3. The same command with --write --output import-1/ writes part-01.sql, ... and way-back.sql.
+#    Run the parts in their order. Stop at the first error.
+pnpm exec wrangler d1 execute COMINAVI_DB --local --file import-1/part-01.sql
 ```
 
 `--extracted` is the output root of `package`, with `manifest.json` beside
@@ -164,44 +165,46 @@ whose price changes. The tool refuses:
 - a package for another event or another crawl snapshot than its snapshot file,
   or whose catalog is not the active catalog of the target;
 - a label whose `labeling.labeled_at` (RFC 3339) is before that of the live
-  label of the same post and model, or a package from an earlier crawl than the
-  live labels, without `--allow-older`;
+  label of the same post and model, without `--allow-older`;
+- a package from an earlier crawl than the live labels, without
+  `--allow-earlier-crawl`;
 - a changed label of the same model when one of the two times is missing,
   without `--allow-unknown-age`;
 - a package that takes the label from a live post, without
   `--allow-removed <count>` with the exact number;
 - a post of the `--never-show` list (one post id for each line), and a post that
   the snapshot of the package still has at a circle of the `--left-out` list
-  (`<post> <circle>`). No flag permits these. Both files are necessary, `#`
-  starts a comment, and a line in another form stops the tool. The lists are
-  operator data and stay out of this repository.
+  (`<post> <circle>`). No flag permits these. The tool stops when a file is
+  missing or empty, or has a line in another form; `#` starts a comment. The
+  lists are operator data and stay out of this repository.
 
 The report names each case, also when a flag permits it. While the
 active crawl is still on the former catalog after a catalog change, no package
 passes: publish a crawl on the new catalog and package again.
 
-The SQL checks the target again, before its first row and before the
-activation. When the live labels or the catalog changed after step 1, or a row
-is missing at the end, it stops with `CHECK constraint failed` and the labels
-that clients see do not change; start again at step 1. The rows of earlier
-imports stay in the database, so the way-back file only moves the event back to
-them, or to no labels after a first import. It stops in the same way when
-another import is live.
+Each part has at most 1 MB and first checks the target again. When the live
+labels or the catalog changed after step 1, or a row is missing at the end, it
+stops with `CHECK constraint failed`, and the labels that clients see do not
+change; start again at step 1. Clients see the earlier labels until the last
+part. A part can run a second time after a lost connection.
 
-The statements may run in several files, in their order, each one again after a
-failure. The guard before the activation, the activation, and the guard after it
-must stay together in the last file.
+The rows of earlier imports stay in the database, so `way-back.sql` only moves
+the event back to them, or to no labels after a first import. It stops in the
+same way when another import is live.
 
 A new crawl publication needs no new import. The labels belong to the post, a
 publication never deletes an earlier snapshot, and the foreign key of an import
 names the snapshot of its package, not the active one. Import again for new or
-changed labels, when a post moved to another circle, and when a label must no
-longer be served: the route does not look at the active snapshot, so the label
-of a post that left the feed stays until an import without it. The way-back file
-of that import, or an older package, serves the label again. The package may be
-from an earlier crawl than the active one. `wrangler d1 execute --remote --file`
-makes the database unavailable for all requests while it runs, so choose a quiet
-time.
+changed labels, and when a post moved to another circle.
+
+**A hidden or removed post needs a new import without it.** The route does not
+look at the active snapshot, so it serves the label of a post that left the
+feed. The way-back file of that import, or of an earlier one, does not read the
+lists and can make the label public again. Caches can serve the old answer for about ten minutes.
+
+The package may be from an earlier crawl than the active one.
+`wrangler d1 execute --remote --file` makes the database unavailable for all
+requests while it runs, so choose a quiet time.
 
 One archive imports once per event (`source_archive_sha256` is unique), so a
 later import needs a new tar. A post that the snapshot attaches to several

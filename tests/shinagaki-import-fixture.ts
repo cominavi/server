@@ -158,8 +158,8 @@ export function writePackage(
       })),
     }),
   );
-  writeFileSync(join(directory, "left-out.txt"), input.leftOut ?? "");
-  writeFileSync(join(directory, "never-show.txt"), input.neverShow ?? "");
+  writeFileSync(join(directory, "left-out.txt"), input.leftOut ?? "9 9\n");
+  writeFileSync(join(directory, "never-show.txt"), input.neverShow ?? "9\n");
   return {
     leftOutPath: join(directory, "left-out.txt"),
     neverShowPath: join(directory, "never-show.txt"),

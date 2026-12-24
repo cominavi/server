@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -104,8 +104,10 @@ export interface ShinagakiAnalysisImportOptions {
   neverShowPath: string;
   eventNumber: number;
   importedAt?: number;
-  /** Permits older labels, and a package from an earlier crawl. */
+  /** Permits labels that are older than the live ones. */
   allowOlder?: boolean;
+  /** Permits a package from an earlier crawl than the live labels. */
+  allowEarlierCrawl?: boolean;
   /** Permits changed labels when one of the two does not state its time. */
   allowUnknownAge?: boolean;
   /** Permits exactly this number of posts to lose their label. */
@@ -138,7 +140,8 @@ export interface ShinagakiAnalysisImportPlan {
   hidden: HiddenPosts;
   /** Why the import must not be written; undefined when it can be. */
   refusal?: string;
-  importSQL: string;
+  /** The SQL files of the import, to run in this order. */
+  importParts: string[];
   wayBackSQL: string;
 }
 
@@ -168,6 +171,8 @@ const postIDPattern = /^[0-9]{1,24}$/;
 const handlePattern = /^[A-Za-z0-9_]{1,15}$/;
 const resultFilePattern = /^[0-9]{1,24}\.json$/;
 const maximumSQLStatementBytes = 100_000;
+/** Of one SQL file; the time that D1 is blocked grows with it. */
+const maximumPartBytes = 1_000_000;
 const maximumListedChanges = 20;
 
 /** Checks a package against its target. Writes nothing. */
@@ -310,7 +315,7 @@ export async function planShinagakiAnalysisImport(
     records,
   });
   const counts = analysisCounts(records);
-  const statements = analysisImportStatements({
+  const { guard, rows, activation } = analysisImportStatements({
     eventNumber,
     importedAt,
     revision,
@@ -325,7 +330,7 @@ export async function planShinagakiAnalysisImport(
     condition: importCondition(live, revision, importedAt),
   });
   let maximumStatementBytes = 0;
-  for (const statement of statements) {
+  for (const statement of [guard, ...rows, ...activation]) {
     const byteCount = Buffer.byteLength(statement);
     maximumStatementBytes = Math.max(maximumStatementBytes, byteCount);
     if (byteCount > maximumSQLStatementBytes) {
@@ -334,7 +339,7 @@ export async function planShinagakiAnalysisImport(
       );
     }
   }
-  const importSQL = `${statements.join("\n")}\n`;
+  const importParts = splitStatements(guard, rows, activation);
   const changes = compareLabels(live.labels, labels);
   const risks = importRisks(options, live, changes, packageCrawlGeneration);
   const open = risks.filter((risk) => !risk.permitted);
@@ -356,7 +361,7 @@ export async function planShinagakiAnalysisImport(
       sourceSnapshotGeneration: productionSnapshot.publicationGeneration,
       models: modelCounts,
       ...counts,
-      sqlBytes: Buffer.byteLength(importSQL),
+      sqlBytes: Buffer.byteLength(importParts.join("")),
       maximumStatementBytes,
     },
     live,
@@ -364,33 +369,56 @@ export async function planShinagakiAnalysisImport(
     risks,
     hidden,
     ...(refusal === undefined ? {} : { refusal }),
-    importSQL,
+    importParts,
     wayBackSQL: wayBackSQL(live, revision, importedAt),
   };
 }
 
-/** Writes the import and its way back. Never replaces a file. */
+/**
+ * D1 answers no other request while a file runs, so the rows go in small
+ * files. Clients see the earlier labels until the last file, which must stay
+ * one file: a guard, the activation, and a guard.
+ */
+function splitStatements(
+  guard: string,
+  rows: string[],
+  activation: string[],
+): string[] {
+  const parts: string[] = [];
+  let part = `${guard}\n`;
+  for (const row of rows) {
+    if (Buffer.byteLength(part) + Buffer.byteLength(row) >= maximumPartBytes) {
+      parts.push(part);
+      part = `${guard}\n`;
+    }
+    part += `${row}\n`;
+  }
+  return [...parts, part, `${[guard, ...activation].join("\n")}\n`];
+}
+
+/** Writes the import and its way back into a new directory. */
 export async function writeShinagakiAnalysisImport(
   plan: ShinagakiAnalysisImportPlan,
-  outputPath: string,
-): Promise<{ importPath: string; wayBackPath: string }> {
+  outputDirectory: string,
+): Promise<{ partPaths: string[]; wayBackPath: string }> {
   if (plan.refusal !== undefined) fail(plan.refusal);
-  const importPath = resolve(outputPath);
-  const wayBackPath = `${importPath.replace(/\.sql$/, "")}.way-back.sql`;
-  await writeFile(wayBackPath, plan.wayBackSQL, {
-    encoding: "utf8",
-    flag: "wx",
-  });
+  const directory = resolve(outputDirectory);
+  // Fails when it exists: files of two imports must never mix.
+  await mkdir(directory);
+  const width = Math.max(2, String(plan.importParts.length).length);
+  const partPaths = plan.importParts.map((_, index) =>
+    join(directory, `part-${String(index + 1).padStart(width, "0")}.sql`),
+  );
+  const wayBackPath = join(directory, "way-back.sql");
   try {
-    await writeFile(importPath, plan.importSQL, {
-      encoding: "utf8",
-      flag: "wx",
-    });
+    await writeFile(wayBackPath, plan.wayBackSQL, "utf8");
+    for (const [index, path] of partPaths.entries())
+      await writeFile(path, plan.importParts[index]!, "utf8");
   } catch (error) {
-    await rm(wayBackPath);
+    await rm(directory, { recursive: true });
     throw error;
   }
-  return { importPath, wayBackPath };
+  return { partPaths, wayBackPath };
 }
 
 /** What the operator reads before a file is written. */
@@ -493,7 +521,7 @@ function listEntries(
   pattern: RegExp,
   list: string,
 ): string[][] {
-  return contents.split(/\r?\n/).flatMap((line, index) => {
+  const entries = contents.split(/\r?\n/).flatMap((line, index) => {
     const entry = line.replace(/#.*$/, "").trim();
     if (!entry) return [];
     const match = pattern.exec(entry);
@@ -501,6 +529,9 @@ function listEntries(
     if (!match) fail(`Line ${index + 1} of the ${list} list is invalid.`);
     return [match.slice(1)];
   });
+  // The lists only grow. An empty one is a file that was not written.
+  if (entries.length === 0) fail(`The ${list} list is empty.`);
+  return entries;
 }
 
 async function readManifest(directory: string): Promise<PackageManifest> {
@@ -592,21 +623,20 @@ function importRisks(
 ): ImportRisk[] {
   const { older, removed, unknownAge } = changes;
   const risks: ImportRisk[] = [];
-  const allowOlder = options.allowOlder ?? false;
   if (
     live.activeImport &&
     packageCrawlGeneration < live.activeImport.crawlGeneration
   )
     risks.push({
       text: `the package is from crawl ${packageCrawlGeneration}, the live labels are from crawl ${live.activeImport.crawlGeneration}`,
-      flag: "--allow-older",
-      permitted: allowOlder,
+      flag: "--allow-earlier-crawl",
+      permitted: options.allowEarlierCrawl ?? false,
     });
   if (older.length > 0)
     risks.push({
       text: `${older.length} labels are older than the live label of the same post and model`,
       flag: "--allow-older",
-      permitted: allowOlder,
+      permitted: options.allowOlder ?? false,
     });
   if (unknownAge.length > 0)
     risks.push({
@@ -863,28 +893,23 @@ function analysisImportStatements(input: {
   records: PreparedRecord[];
   counts: ReturnType<typeof analysisCounts>;
   condition: string;
-}): string[] {
+}): { guard: string; rows: string[]; activation: string[] } {
   const { counts } = input;
-  // Once before the first row, and again before the activation: the live
-  // labels can change while a file of many megabytes runs.
+  // In front of each file: the live labels can change between two of them.
   const guard = guardStatement(
     input.eventNumber,
     input.condition,
     "the live labels or the catalog changed after the check, prepare again",
   );
-  const statements = [
-    "PRAGMA foreign_keys = ON;",
-    `-- Immutable Shinagaki analysis ${input.revision} for C${input.eventNumber}.`,
-    guard,
+  const rows = [
     `INSERT INTO shinagaki_analysis_versions (event_number,revision,schema_version,source_archive_sha256,source_index_sha256,source_snapshot_revision,source_snapshot_generation,models_json,model_count,record_count,complete_count,partial_count,insufficient_count,product_count,offer_count,conflict_record_count,conflict_count,result_json_bytes,imported_at) VALUES (${input.eventNumber},${quote(input.revision)},1,${quote(input.sourceArchiveSHA256)},${quote(input.sourceIndexSHA256)},${quote(input.sourceSnapshotRevision)},${input.sourceSnapshotGeneration},${quote(input.modelsJSON)},${input.modelCount},${counts.recordCount},${counts.completeCount},${counts.partialCount},${counts.insufficientCount},${counts.productCount},${counts.offerCount},${counts.conflictRecordCount},${counts.conflictCount},${counts.resultJSONBytes},${input.importedAt}) ON CONFLICT(event_number,revision) DO NOTHING;`,
   ];
   for (const record of input.records) {
-    statements.push(
+    rows.push(
       `INSERT INTO shinagaki_analysis_records (event_number,revision,post_id,wc_id,author_handle,model,status,overall_confidence,product_count,offer_count,conflict_count,result_sha256,result_json) VALUES (${input.eventNumber},${quote(input.revision)},${quote(record.postID)},${record.wcID},${quote(record.authorHandle)},${quote(record.model)},${quote(record.status)},${record.overallConfidence},${record.productCount},${record.offerCount},${record.conflictCount},${quote(record.resultSHA256)},${quote(record.resultJSON)}) ON CONFLICT(event_number,revision,post_id) DO NOTHING;`,
     );
   }
-  statements.push(
-    guard,
+  const activation = [
     `INSERT INTO shinagaki_analysis_heads (event_number,revision,updated_at) SELECT version.event_number,version.revision,${input.importedAt} FROM shinagaki_analysis_versions AS version WHERE version.event_number=${input.eventNumber} AND version.revision=${quote(input.revision)} AND version.record_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.complete_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='complete') AND version.partial_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='partial') AND version.insufficient_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='insufficient') AND version.product_count=(SELECT SUM(record.product_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.offer_count=(SELECT SUM(record.offer_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.conflict_record_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.conflict_count>0) AND version.conflict_count=(SELECT SUM(record.conflict_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.result_json_bytes=(SELECT SUM(length(CAST(record.result_json AS BLOB))) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) ON CONFLICT(event_number) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at;`,
     // The activation changes nothing when a row is missing. Say so.
     guardStatement(
@@ -892,8 +917,8 @@ function analysisImportStatements(input: {
       activeCondition(input.eventNumber, input.revision),
       "the rows of this import are not complete, the earlier labels stay live",
     ),
-  );
-  return statements;
+  ];
+  return { guard, rows, activation };
 }
 
 function analysisStatus(value: unknown, label: string): AnalysisStatus {
@@ -946,6 +971,7 @@ const valueFlags = [
 const switches = [
   "--print-live-query",
   "--allow-older",
+  "--allow-earlier-crawl",
   "--allow-unknown-age",
   "--write",
 ];
@@ -1016,6 +1042,7 @@ export function parseShinagakiAnalysisImportArguments(
       neverShowPath,
       eventNumber: Number(eventNumber),
       allowOlder: flags.has("--allow-older"),
+      allowEarlierCrawl: flags.has("--allow-earlier-crawl"),
       allowUnknownAge: flags.has("--allow-unknown-age"),
       ...(allowRemoved === undefined
         ? {}
@@ -1039,16 +1066,16 @@ async function main(): Promise<void> {
   if (plan.refusal !== undefined) fail(plan.refusal);
   if (command.outputPath === undefined) {
     process.stdout.write(
-      "Dry run: no file was written. Add --write --output <file.sql> to write the import and its way back.\n",
+      "Dry run: no file was written. Add --write --output <new directory> to write the import and its way back.\n",
     );
     return;
   }
-  const { importPath, wayBackPath } = await writeShinagakiAnalysisImport(
+  const { partPaths, wayBackPath } = await writeShinagakiAnalysisImport(
     plan,
     command.outputPath,
   );
   process.stdout.write(
-    `${JSON.stringify(plan.summary, null, 2)}\nImport:   ${importPath}\nWay back: ${wayBackPath}\n`,
+    `${JSON.stringify(plan.summary, null, 2)}\nRun in this order, and stop at the first error:\n${partPaths.join("\n")}\nWay back:\n${wayBackPath}\n`,
   );
 }
 
