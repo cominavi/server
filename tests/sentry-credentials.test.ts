@@ -174,6 +174,8 @@ test("invitation tokens in a path are replaced", async () => {
     [`/join/${secret}/avatar?size=2`, "/join/[token]/avatar?size=2"],
     [`//join/${secret}`, "//join/[token]"],
     [`/%6Aoin/${secret}`, "/join/[token]"],
+    [`/%6Aoin/${secret}?x=%ZZ&q=%E3%81%82`, "/join/[token]?x=%ZZ&q=%E3%81%82"],
+    [`/join/%20${secret}`, "/join/[token]"],
     [`/api/v2/invitations/${secret}`, "/api/v2/invitations/[token]"],
     [
       `/api/v2/invitations/${secret}/accept`,

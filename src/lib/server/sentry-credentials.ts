@@ -4,8 +4,10 @@
 const credentialRoutePattern =
   /^\/(?:api\/v2\/(?:auth|me\/identities)|auth|oauth)(?:\/|$)/i;
 
-// Routes with a live Shared Plan invitation token as a path segment.
-const pathTokenPattern = /(\/+(?:join|api\/+v2\/+invitations)\/+)[^/?#\s]+/gi;
+// Routes with a live Shared Plan invitation token as a path segment. One slash
+// before the group: `\/+` there is quadratic on a long run of slashes, and
+// anybody can send one.
+const pathTokenPattern = /(\/(?:join|api\/+v2\/+invitations)\/+)[^/]+/gi;
 
 const urlAttributes = [
   "url.path",
@@ -71,9 +73,11 @@ function decodeRepeatedly(value: string): string {
 
 /** Replaces an invitation token in a URL, a path or a transaction name. */
 function withoutPathToken(value: string): string {
-  const decoded = decodeRepeatedly(value);
+  // Only the path is decoded: a malformed query must not stop the match.
+  const path = value.split(/[?#]/, 1)[0]!;
+  const decoded = decodeRepeatedly(path);
   const redacted = decoded.replace(pathTokenPattern, "$1[token]");
-  return redacted === decoded ? value : redacted;
+  return redacted === decoded ? value : redacted + value.slice(path.length);
 }
 
 /**
@@ -107,7 +111,7 @@ export function scrubCredentialsFromSentryEvent(event: EventFields): void {
       ) {
         delete request.headers![header];
       } else if (/^referer$/i.test(header)) {
-        // The invitation page is the referrer of the requests that it makes.
+        // The invitation page sends `no-referrer`; this covers other clients.
         request.headers![header] = withoutPathToken(request.headers![header]!);
       }
     }
