@@ -112,7 +112,9 @@ content sections generally stay open and rely on spacing rather than boxes.
 - **Invitation action state:** valid and unavailable invitations use the same
   full-page composition. The valid state's decoration is the route alone, and
   phones drop it so nothing runs behind the text. The unavailable state swaps in the iOS-like red status
-  strip and ambient warning symbol without becoming a generic error card.
+  strip and ambient warning symbol without becoming a generic error card. A link
+  that the server could not check uses the same composition, says that the link
+  may be good, and has "Open in ComiNavi" as its primary action.
 
 - **Readiness steps:** the "before you go" passage after the homepage hero. An
   accent capsule names the Comiket, the event days stand in hairline rows, and

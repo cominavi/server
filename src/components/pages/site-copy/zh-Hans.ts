@@ -195,7 +195,7 @@ export const zhHans: SiteCopy = {
     privacy:
       "加入前，|请在应用中登录，|并确认|你自己的|显示名称和头像。|此邀请链接|不限定|特定的接收人",
     unavailable: {
-      status: "无法确认此链接",
+      status: "此链接已失效",
       title: "此邀请无法使用",
       lead: "链接可能无效、|已过期|或已被撤销。|请向邀请人|索取新的链接",
       aboutAction: "了解 ComiNavi",
