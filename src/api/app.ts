@@ -26,6 +26,8 @@ import {
 } from "../lib/server/error-description";
 import { serveHealth } from "../lib/server/health";
 import { ServiceError } from "../lib/server/service-error";
+import { AuthenticationError } from "../lib/server/cominavi-auth";
+import { publishCrawlerRealtimeSnapshotResponse } from "./routers/crawler-snapshots";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
 import {
@@ -371,15 +373,19 @@ export function createHomepageApp(
         Date.now(),
         maximumCrawlerSnapshotPublicationBytes,
       );
-      return handleOpenAPIRequest(
-        context,
-        { authenticatedCrawlerRequest },
-        crawlerJSONTransportRequest(
-          context.req.raw,
-          authenticatedCrawlerRequest.rawBody,
-        ),
+      return await publishCrawlerRealtimeSnapshotResponse(
+        {
+          env: context.env,
+          waitUntil: (promise) => keepAlive(context, promise),
+        },
+        authenticatedCrawlerRequest,
       );
     } catch (error) {
+      if (!(
+        error instanceof ServiceError || error instanceof AuthenticationError
+      )) {
+        reportUnhandledAPIError(error, { path: ["crawlerSnapshots.publish"] });
+      }
       return apiErrorResponse(error);
     }
   });

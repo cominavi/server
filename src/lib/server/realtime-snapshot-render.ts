@@ -236,7 +236,7 @@ function usableMetadata(
 }
 
 /** Appends UTF-8 text to one growing buffer instead of keeping the strings. */
-class ByteSink {
+export class ByteSink {
   private buffer: Uint8Array;
   private length = 0;
 
@@ -245,17 +245,24 @@ class ByteSink {
   }
 
   append(text: string): void {
-    // One UTF-16 code unit encodes to at most three UTF-8 bytes.
-    const required = this.length + text.length * 3;
-    if (required > this.buffer.length) {
-      const grown = new Uint8Array(Math.max(required, this.buffer.length * 2));
+    for (let rest = text; ;) {
+      const { read, written } = encoder.encodeInto(
+        rest,
+        this.buffer.subarray(this.length),
+      );
+      this.length += written;
+      if (read === rest.length) return;
+      rest = rest.slice(read);
+      // One UTF-16 code unit encodes to at most three UTF-8 bytes.
+      const grown = new Uint8Array(
+        Math.max(
+          this.length + rest.length * 3,
+          Math.ceil(this.buffer.length * 1.25),
+        ),
+      );
       grown.set(this.buffer.subarray(0, this.length));
       this.buffer = grown;
     }
-    this.length += encoder.encodeInto(
-      text,
-      this.buffer.subarray(this.length),
-    ).written;
   }
 
   bytes(): Uint8Array {
