@@ -1,4 +1,5 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import { onError } from "@orpc/server";
 import * as Sentry from "@sentry/hono/cloudflare";
 import {
   planSyncHTTP,
@@ -13,6 +14,9 @@ import { generateOpenAPIDocument } from "./openapi";
 import { apiRouter } from "./router";
 import { canonicalErrorResponseBody } from "./core";
 import { apiErrorResponse } from "../lib/server/api-response";
+import { reportUnhandledAPIError } from "../lib/server/api-error-report";
+import { scrubBoundValuesFromSentryEvent } from "../lib/server/error-description";
+import { serveHealth } from "../lib/server/health";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
 import {
@@ -52,6 +56,9 @@ export type AstroFetch = (
 
 const openAPIHandler = new OpenAPIHandler(apiRouter, {
   customErrorResponseBodyEncoder: canonicalErrorResponseBody,
+  // oRPC turns every thrown error into a response. Without this, a defect in
+  // a procedure is a bare 500 that no log and no Sentry issue explains.
+  clientInterceptors: [onError(reportUnhandledAPIError)],
 });
 
 const realtimeUpdatesPathPattern =
@@ -143,9 +150,23 @@ export function ignoresSentryRequestBody(url: string): boolean {
   );
 }
 
+export function isHealthyProbeTransaction(event: {
+  transaction?: string;
+  contexts?: { trace?: { data?: Record<string, unknown> } };
+}): boolean {
+  return (
+    (event.transaction === "GET /api/v2/health" ||
+      event.transaction === "HEAD /api/v2/health") &&
+    event.contexts?.trace?.data?.["http.response.status_code"] === 200
+  );
+}
+
 export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
   return {
     dsn: serverSentryDSN,
+    // Only a deployed build reports. The test suite and `astro dev` construct
+    // this app too, and their requests must not count as production traffic.
+    enabled: import.meta.env?.PROD === true,
     tracesSampleRate: 1.0,
     enableLogs: true,
     dataCollection: {
@@ -164,11 +185,16 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
       event.logger === "shared_plan_sync" ||
       isSyncRequest(event.request, event.transaction)
         ? scrubPlanSyncEvent(event)
-        : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
+        : scrubSensitiveCrawlerHeadersFromSentryEvent(
+            scrubBoundValuesFromSentryEvent(event),
+          ),
     // The general HTTP collector includes headers and response bodies.
     // A bootstrap response can contain the entire Automerge save.
+    // A healthy probe of the health route is dropped too: a monitor sends one
+    // each minute, and its trace says nothing.
     beforeSendTransaction: (event) =>
-      isSyncRequest(event.request, event.transaction)
+      isSyncRequest(event.request, event.transaction) ||
+      isHealthyProbeTransaction(event)
         ? null
         : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
     beforeSendSpan: (span) => {
@@ -251,6 +277,12 @@ export function createHomepageApp(astroFetch: AstroFetch) {
         return apiErrorResponse(error);
       }
     },
+  );
+
+  // Public and uncached, for uptime monitors and the event watcher. See
+  // lib/server/health.ts for what it reports and when it answers 503.
+  app.on(["GET", "HEAD"], "/api/v2/health", (context) =>
+    serveHealth(context.req.raw, context.env),
   );
 
   // Served outside the oRPC handler so the precomputed bytes keep their ETag

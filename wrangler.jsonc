@@ -19,14 +19,19 @@
     "enabled": true,
     "cross_version_cache": false,
   },
+  // Workers Logs keeps the structured console lines (`event: ...`) and
+  // uncaught exceptions. Invocation logs stay off: they store each request
+  // URL and its headers, and Cloudflare's redaction does not cover invitation
+  // tokens in a path, OAuth values in a query string, or the crawler
+  // signature header. Traces stay in Sentry.
   "observability": {
-    "enabled": false,
+    "enabled": true,
     "head_sampling_rate": 1,
     "logs": {
       "enabled": true,
       "head_sampling_rate": 1,
       "persist": true,
-      "invocation_logs": true,
+      "invocation_logs": false,
     },
     "traces": {
       "enabled": false,

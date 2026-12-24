@@ -1,6 +1,7 @@
 import { AuthenticationError } from "./cominavi-auth";
 import { FollowingImportError } from "./following-import";
 import { ServiceError } from "./service-error";
+import { withoutBoundValues } from "./error-description";
 
 export function jsonResponse(value: unknown, status = 200): Response {
   return Response.json(value, {
@@ -40,7 +41,7 @@ export function apiErrorResponse(
   if (logUnhandled)
     console.error(
       "Unhandled ComiNavi API error",
-      error instanceof Error ? error.message : error,
+      error instanceof Error ? withoutBoundValues(error.message) : error,
     );
   return jsonResponse(
     { error: "internal_error", message: "The request could not be completed." },

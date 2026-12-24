@@ -105,6 +105,24 @@ function baseHeaders(
   });
 }
 
+/** Whether the stored object is the artifact that the download route serves. */
+export function isDownloadableArtifactObject(
+  object: R2Object | R2ObjectBody | null,
+  artifact: {
+    byte_count: number;
+    content_type: string;
+    sha256: string;
+  },
+): boolean {
+  return (
+    object !== null &&
+    object.size === artifact.byte_count &&
+    object.httpMetadata?.contentType === artifact.content_type &&
+    object.customMetadata?.sha256 === artifact.sha256 &&
+    object.customMetadata?.visibility === "authenticated_download"
+  );
+}
+
 function assertObject(
   object: R2Object | R2ObjectBody | null,
   artifact: {
@@ -113,13 +131,7 @@ function assertObject(
     sha256: string;
   },
 ): asserts object is R2ObjectBody {
-  if (
-    !object ||
-    object.size !== artifact.byte_count ||
-    object.httpMetadata?.contentType !== artifact.content_type ||
-    object.customMetadata?.sha256 !== artifact.sha256 ||
-    object.customMetadata?.visibility !== "authenticated_download"
-  ) {
+  if (!isDownloadableArtifactObject(object, artifact)) {
     throw new ServiceError(
       "catalog_artifact_unavailable",
       503,

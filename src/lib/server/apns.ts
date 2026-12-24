@@ -984,6 +984,7 @@ async function retryDelivery(
     message.ack();
     return;
   }
+  logPushFailure("circle_update", "retry", reason);
   const delay = Math.min(3_600, 15 * 2 ** Math.min(delivery.attempt_count, 8));
   await createDatabase(database)
     .update(notificationDeliveries)
@@ -999,6 +1000,28 @@ async function retryDelivery(
   message.retry({ delaySeconds: delay });
 }
 
+/**
+ * One line for Workers Logs. The consumer handles every APNs failure itself,
+ * so without this an APNs outage is visible only in the delivery rows.
+ */
+function logPushFailure(
+  kind: "circle_update" | "shared_plan",
+  outcome: "retry" | "dead",
+  reason: string,
+  deliveries = 1,
+): void {
+  console.warn({
+    event: "push_delivery_failed",
+    kind,
+    outcome,
+    deliveries,
+    // APNs reasons and the codes of this file are short identifiers. Any
+    // other text is the message of an error that was thrown (transport, key
+    // import, D1) and is not logged.
+    reason: /^[\w.-]{1,64}$/.test(reason) ? reason : "unclassified_error",
+  });
+}
+
 async function finishDelivery(
   database: D1Database,
   deliveryID: number,
@@ -1006,6 +1029,7 @@ async function finishDelivery(
   now: number,
   reason: string,
 ): Promise<void> {
+  if (status === "dead") logPushFailure("circle_update", "dead", reason);
   await createDatabase(database)
     .update(notificationDeliveries)
     .set({
@@ -1031,6 +1055,7 @@ async function retrySharedPlanDeliveries(
     message.ack();
     return;
   }
+  logPushFailure("shared_plan", "retry", reason, ids.length);
   const delay = Math.min(3_600, 15 * 2 ** Math.min(attempts, 8));
   await createDatabase(database)
     .update(sharedPlanNotificationDeliveries)
@@ -1053,6 +1078,9 @@ async function finishSharedPlanDeliveries(
   now: number,
   reason: string,
 ): Promise<void> {
+  if (status === "dead") {
+    logPushFailure("shared_plan", "dead", reason, ids.length);
+  }
   await createDatabase(database)
     .update(sharedPlanNotificationDeliveries)
     .set({
