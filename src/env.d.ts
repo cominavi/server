@@ -31,6 +31,13 @@ interface CominaviWorkerEnv {
   /** "true" rejects Shared Plan sync replicas that present no membership
    * generation (rollout switch, cominavi/cominavi#69 step 5). */
   COMINAVI_SYNC_REQUIRE_MEMBERSHIP_GENERATION: string;
+  /** Lost-response recovery for refresh rotation. "true": on. Absent or any
+   * other value: off (strict single-use rotation). */
+  COMINAVI_REFRESH_RECOVERY_ENABLED?: string;
+  /** Seconds after the first rotation of a token in which it stays
+   * recoverable: "1" to "604800". Absent or any other value: recovery is
+   * off. */
+  COMINAVI_REFRESH_RECOVERY_WINDOW_SECONDS?: string;
   /** "true" records register conflicts of Shared Plans (two concurrent writes
    * to one field) in the conflict ledger and notifies the members of them.
    * Production never did either, and no released client was tested with it, so

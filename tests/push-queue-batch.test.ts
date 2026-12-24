@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 
+import * as Sentry from "@sentry/cloudflare";
+
 import { processPushQueueBatch } from "../src/lib/server/push-queue-batch";
 
 interface FakeMessage {
@@ -147,7 +149,7 @@ test("a batch never rejects, also when every message fails and retry itself thro
       "push_queue_retry_failed",
     ],
   );
-  assert.equal((lines[0]!.message as string).length, 200);
+  assert.equal((lines[0]!.message as string).length, 500);
 });
 
 test("a batch without failures logs nothing and retries nothing", async (t) => {
@@ -169,12 +171,53 @@ test("a batch without failures logs nothing and retries nothing", async (t) => {
   assert.deepEqual(logs(), []);
 });
 
+test("the log line of a failed query has the D1 cause and no bound value", async (t) => {
+  const logs = recordErrors(t);
+  await processPushQueueBatch([fakeMessage(1).message], async () => {
+    throw new Error(`Failed query: ${"update ".repeat(60)}\nparams: secret`, {
+      cause: new Error("D1_ERROR: Network connection lost."),
+    });
+  });
+  const message = logs()[0]!.message as string;
+  assert.match(message, /cause: D1_ERROR: Network connection lost\.$/);
+  assert.doesNotMatch(message, /secret/);
+});
+
+test("Sentry gets the first failure of a batch, at most once in 5 minutes", async (t) => {
+  recordErrors(t);
+  const captured: unknown[] = [];
+  const scope = Sentry.getCurrentScope();
+  const previous = scope.getClient();
+  scope.setClient({
+    captureException: (error: unknown) => {
+      captured.push(error);
+      return "";
+    },
+  } as never);
+  t.after(() => scope.setClient(previous));
+  // Later than the real clock of the tests above, which share the limit.
+  const start = Date.now() + 86_400_000;
+  const failingBatch = (name: string, seconds: number) =>
+    processPushQueueBatch(
+      [fakeMessage(1).message, fakeMessage(2).message],
+      async (message) => {
+        throw `${name}-${message.body.deliveryID}`;
+      },
+      () => start + seconds * 1_000,
+    );
+  await failingBatch("first", 0);
+  await failingBatch("second", 299);
+  assert.deepEqual(captured, ["first-1"]);
+  await failingBatch("third", 300);
+  assert.deepEqual(captured, ["first-1", "third-1"]);
+});
+
 test("the Worker's queue handler runs its batch through processPushQueueBatch", () => {
   // src/worker.ts imports the Astro server entry point and cannot load in
   // this runner, so the wiring is checked in its text.
   const worker = readFileSync("src/worker.ts", "utf8");
   const queue = /async queue\([\s\S]*?\n {2,4}\},\n/.exec(worker)?.[0] ?? "";
-  assert.match(queue, /processPushQueueBatch\(\s*batch\.messages,/);
+  assert.match(queue, /await processPushQueueBatch\(\s*batch\.messages,/);
   assert.match(queue, /processPushQueueMessage\(message, env\)/);
   assert.doesNotMatch(queue, /Promise\.all\(/);
 });
