@@ -18,7 +18,7 @@ export const en: SiteCopy = {
     hero: {
       title: "From research to the hall, without losing your way.",
       subtitle: "Unofficial navigation app for Comiket",
-      lead: "Find. Save. {{Plan together in real time.}} Then get there in the hall. ComiNavi joins your Comiket preparation and the day itself into one route.",
+      lead: "Find. Save. {{Plan together in real time.}} Then find your way in the hall. ComiNavi joins your Comiket preparation and the day itself into one route.",
       storePlatforms: "iPhone / iPad",
       storeAction: "Get it on the App Store",
       storeActionLabel: "Get it on the App Store (external site)",
@@ -40,7 +40,7 @@ export const en: SiteCopy = {
             "Changes to circles, notes, and what to buy reach everyone's plan right away.",
         },
         {
-          title: "Get there in the hall",
+          title: "Find your way in the hall",
           description:
             "Saved places and routes, for a day without getting lost.",
         },
@@ -101,7 +101,7 @@ export const en: SiteCopy = {
             "Even in a large venue, keep only what you need at hand. Your saved circles and your current location together show where to go next.",
           features: [
             {
-              title: "See the whole venue with your own hands.",
+              title: "See the whole venue at your fingertips.",
               description:
                 "A venue map that you can pan, zoom, and rotate. Switch days and halls, and get your own feel for the whole floor.",
               details: ["Pan, zoom, rotate", "Switch days", "Switch halls"],
@@ -149,12 +149,12 @@ export const en: SiteCopy = {
   ready: {
     place: "Tokyo Big Sight",
     title: "Three things before you go.",
-    lead: "The network in the venue can be hard to reach. Do these at home on Wi-Fi, and you can start right away on the day.",
+    lead: "Mobile data can be unreliable in the venue. Do these at home on Wi-Fi, and you can start right away on the day.",
     steps: [
       {
         title: "Sign in with your Circle.ms account.",
         description:
-          "ComiNavi uses catalog data from the Comike Web Catalog of Circle.ms. Features that use Circle.ms work only with a Comike Web Catalog account on the paid Gold plan. Check your plan at Circle.ms first.",
+          "ComiNavi uses catalog data from the Comike Web Catalog of Circle.ms. Features that use Circle.ms work only with a Comike Web Catalog account on the paid Gold plan. Check your membership type at Circle.ms first.",
         shortTitle: "Sign in with your Circle.ms account",
         shortDetail:
           "Features that use Circle.ms work only with a Comike Web Catalog account on the paid Gold plan.",
@@ -189,7 +189,7 @@ export const en: SiteCopy = {
       href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index.html",
     },
     shortTitle: "Before you go",
-    shortEvent: "C109 is Tue, Dec 29 – Thu, Dec 31 at Tokyo Big Sight",
+    shortEvent: "C109 is Tue, Dec 29 – Thu, Dec 31 at [[Tokyo Big Sight]]",
     shortCatalogDetailC109:
       "The C109 catalog is more than 500 MB. After the download, the venue map and the circle list open without a connection.",
   },

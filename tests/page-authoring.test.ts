@@ -118,6 +118,19 @@ test("the invitation page never puts the language into its URL", async () => {
   assert.match(join, /"Vary", "Accept-Language, Cookie"/);
   assert.match(join, /const fallbackURL = `cominavi:\/\/join\/\$\{/);
 
+  // The switch stores the language for /join only and loads the same URL
+  // again. It never writes the address.
+  const script = await readFile(
+    new URL("../src/scripts/language-switch.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(script, /location\.reload\(\)/);
+  assert.match(script, /Path=\/join;/);
+  assert.doesNotMatch(
+    script,
+    /location\.(href|search|hash|assign|replace)|history\.|URLSearchParams/,
+  );
+
   const markup = renderToStaticMarkup(
     createElement(LanguageSwitch, {
       current: "ja",

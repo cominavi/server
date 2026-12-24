@@ -123,6 +123,13 @@ a {
   word-break: normal;
 }
 
+/* Korean breaks between words, never inside one. A token longer than its
+   line still breaks. */
+:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
 :lang(zh) {
   line-break: strict;
 }

@@ -234,7 +234,9 @@ const readySteps = ready.steps.map((step, index) => ({
                 <span>{ready.shortTitle}</span>
               </h2>
               {isC109 ? (
-                <p class="invite-ready__event">{ready.shortEvent}</p>
+                <p class="invite-ready__event">
+                  <Rich text={ready.shortEvent} />
+                </p>
               ) : null}
               <ol>
                 {readySteps.map((step) => (

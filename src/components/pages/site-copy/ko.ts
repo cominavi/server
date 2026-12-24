@@ -18,7 +18,7 @@ export const ko: SiteCopy = {
     hero: {
       title: "알아보는 순간부터, 헤매지 않고 만나는 순간까지.",
       subtitle: "코미케 비공식 내비게이션 앱",
-      lead: "찾고, 저장하고, {{실시간으로 함께 계획합니다.}} 그리고 회장에서 도착합니다. ComiNavi는 코미케 준비부터 당일까지를 하나의 길로 잇습니다.",
+      lead: "찾고, 저장하고, {{실시간으로 함께 계획합니다.}} 그리고 회장에서 헤매지 않고 찾아갑니다. ComiNavi는 코미케 준비부터 당일까지를 하나의 길로 잇습니다.",
       storePlatforms: "iPhone / iPad",
       storeAction: "App Store에서 받기",
       storeActionLabel: "App Store에서 받기(외부 사이트)",
@@ -39,7 +39,7 @@ export const ko: SiteCopy = {
             "서클, 메모, 구매 예정의 변경을 모두의 플랜에 바로 공유.",
         },
         {
-          title: "회장에서 도착하기",
+          title: "회장에서 찾아가기",
           description: "저장한 장소와 경로를, 헤매지 않는 하루를 위해.",
         },
       ],
@@ -57,7 +57,7 @@ export const ko: SiteCopy = {
         {
           title: "가기 전에 제대로 알아보기.",
           description:
-            "아직 모르는 서클을 만나고, 궁금한 곳을 자신의 말로 남깁니다. 카탈로그를 보는 시간을 당일을 위한 확실한 준비로 바꿉니다.",
+            "아직 모르는 서클을 만나고, 관심 가는 곳을 자신의 말로 남깁니다. 카탈로그를 보는 시간을 당일을 위한 확실한 준비로 바꿉니다.",
           features: [
             {
               title: "카탈로그를 넘기며 만나기.",
@@ -66,9 +66,9 @@ export const ko: SiteCopy = {
               details: ["컷 목록", "블록별", "iPhone / iPad"],
             },
             {
-              title: "궁금한 서클을 깊이 알기.",
+              title: "관심 가는 서클을 깊이 알기.",
               description:
-                "작가와 소개글, SNS로 가는 입구를 하나의 상세 화면에 모았습니다. 궁금했던 이유를 잊지 않고 다음 발견으로 나아갈 수 있습니다.",
+                "작가와 소개글, SNS로 가는 입구를 하나의 상세 화면에 모았습니다. 관심이 갔던 이유를 잊지 않고 다음 발견으로 나아갈 수 있습니다.",
               details: ["서클 상세 정보", "작가·소개글", "SNS"],
             },
             {
@@ -80,7 +80,7 @@ export const ko: SiteCopy = {
             {
               title: "가고 싶은 이유와 함께 남기기.",
               description:
-                "궁금한 서클을 색으로 구분하고 짧은 메모와 함께 저장합니다. Circle.ms 동기화도 필요한 사람만 선택할 수 있습니다.",
+                "관심 가는 서클을 색으로 구분하고 짧은 메모와 함께 저장합니다. Circle.ms 동기화도 필요한 사람만 선택할 수 있습니다.",
               details: ["색 구분", "메모", "Circle.ms 동기화"],
             },
           ],
@@ -99,7 +99,7 @@ export const ko: SiteCopy = {
             {
               title: "장르의 분포를 지도에 겹치기.",
               description:
-                "장르별 배치를 지도 위에 표시합니다. 회장에 생기는 모임과 뜻밖의 들를 곳을 한눈에 볼 수 있습니다.",
+                "장르별 배치를 지도 위에 표시합니다. 회장에 생기는 무리와 뜻밖의 들를 곳을 한눈에 볼 수 있습니다.",
               details: ["장르 레이어", "배치 한눈에 보기", "표시 전환"],
             },
             {
@@ -152,10 +152,10 @@ export const ko: SiteCopy = {
       {
         title: "Wi-Fi로 카탈로그를 받아 두기.",
         description:
-          "C109 카탈로그는 500MB가 넘습니다. 다운로드가 끝나면 회장 지도와 서클 목록은 통신 없이 열립니다. 카탈로그는 업데이트될 수 있으므로, 출발 전날에도 Wi-Fi에서 앱을 한 번 더 열어 두면 안심입니다.",
+          "C109 카탈로그는 500MB가 넘습니다. 다운로드가 끝나면 회장 지도와 서클 목록은 인터넷 연결 없이 열립니다. 카탈로그는 업데이트될 수 있으므로, 출발 전날에도 Wi-Fi에서 앱을 한 번 더 열어 두면 안심입니다.",
         shortTitle: "Wi-Fi로 카탈로그 다운로드",
         shortDetail:
-          "다운로드가 끝나면 회장 지도와 서클 목록은 통신 없이 열립니다.",
+          "다운로드가 끝나면 회장 지도와 서클 목록은 인터넷 연결 없이 열립니다.",
       },
       {
         title: "공유 플랜을 한 번 열어 두기.",
@@ -181,11 +181,11 @@ export const ko: SiteCopy = {
     shortTitle: "회장에 가기 전에",
     shortEvent: "C109는 12월 29일(화)~31일(목), 도쿄 빅사이트",
     shortCatalogDetailC109:
-      "C109 카탈로그는 500MB가 넘습니다. 다운로드가 끝나면 회장 지도와 서클 목록은 통신 없이 열립니다.",
+      "C109 카탈로그는 500MB가 넘습니다. 다운로드가 끝나면 회장 지도와 서클 목록은 인터넷 연결 없이 열립니다.",
   },
 
   invite: {
-    documentTitle: (planName) => `${planName} 참여하기 | ComiNavi`,
+    documentTitle: (planName) => `${planName}에 참여하기 | ComiNavi`,
     unavailableDocumentTitle: "이 초대는 사용할 수 없습니다 | ComiNavi",
     documentDescription:
       "ComiNavi 공유 플랜 초대를 확인하고 앱에서 참여할 수 있습니다.",
@@ -199,7 +199,7 @@ export const ko: SiteCopy = {
     invitedBy: "초대한 사람",
     eventLabel: "개최 회차",
     eventName: (comiketNo) => `Comic Market ${comiketNo}`,
-    expiresLabel: "유효 기간",
+    expiresLabel: "만료 일시",
     dateLocale: "ko-KR",
     japanTime: (formatted) => `${formatted} (일본 시간)`,
     open: "ComiNavi에서 열기",
@@ -209,7 +209,7 @@ export const ko: SiteCopy = {
     unavailable: {
       status: "링크를 확인하지 못했습니다.",
       title: "이 초대는 사용할 수 없습니다",
-      lead: "링크가 유효하지 않거나, 만료되었거나, 취소되었을 수 있습니다. 초대한 사람에게 새 링크를 확인해 주세요.",
+      lead: "링크가 유효하지 않거나, 만료되었거나, 취소되었을 수 있습니다. 초대한 사람에게 새 링크를 요청해 주세요.",
       aboutAction: "ComiNavi 알아보기",
     },
   },

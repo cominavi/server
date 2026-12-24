@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Rich } from "../src/components/pages/RichText";
 import { siteCopy } from "../src/components/pages/site-copy";
 import {
   homeAlternates,
@@ -40,6 +43,15 @@ test("Accept-Language chooses by quality, then by order", () => {
   assert.equal(negotiateSiteLocale("fr-FR,fr;q=0.9,ja;q=0.5"), "ja");
   // q=0 refuses a language.
   assert.equal(negotiateSiteLocale("ja;q=0, ko;q=0.3"), "ko");
+  // A quality that is malformed or above 1 refuses its language too.
+  assert.equal(negotiateSiteLocale("en;q=abc, ja"), "ja");
+  assert.equal(negotiateSiteLocale("en;q=1.5, ko;q=0.9"), "ko");
+  assert.equal(negotiateSiteLocale("en;q=1.5.5, ja;q=0.9"), "ja");
+  assert.equal(negotiateSiteLocale("en;q=, ko;q=0.1"), "ko");
+  assert.equal(
+    negotiateSiteLocale("zh-TW ; Q = 1.000 , ja;q=0.999"),
+    "zh-Hant",
+  );
 });
 
 test("a reader of no site language gets English, and no header gets Japanese", () => {
@@ -77,7 +89,8 @@ test("each language has its own homepage path and Japanese keeps the root", () =
     { hreflang: "zh-Hans", path: "/zh-hans/" },
     { hreflang: "zh-Hant", path: "/zh-hant/" },
     { hreflang: "ko", path: "/ko/" },
-    { hreflang: "x-default", path: "/" },
+    // A reader of no site language gets English, as on the invitation page.
+    { hreflang: "x-default", path: "/en/" },
   ]);
   // No language path collides with a route that the Worker or the universal
   // link owns.
@@ -223,12 +236,41 @@ test("Chinese copy follows the style rules of the iOS string catalogs", () => {
     assert.equal(siteCopy[locale].ready.place, "Tokyo Big Sight");
     assert.equal(siteCopy[locale].invite.eventName(109), "Comic Market 109");
   }
-  // Simplified and Traditional do not share a string that has Han characters
-  // of only one script.
-  assert.doesNotMatch(
-    strings(siteCopy["zh-Hans"])
+  // Neither script has common characters of the other one.
+  const all = (locale: "zh-Hans" | "zh-Hant") =>
+    strings(siteCopy[locale])
       .map((entry) => entry.text)
-      .join("\n"),
+      .join("\n");
+  assert.doesNotMatch(
+    all("zh-Hans"),
     /[帳號錄圖畫經實時間們這為與國會場開關說話買賣]/u,
   );
+  assert.doesNotMatch(
+    all("zh-Hant"),
+    /[账号录图画经实们这为与国会场开关说话买卖计划团边还过达连适选购费资转载页顶顺颜馆马难随间闭览觉认让记设访识词试该语请课负责]/u,
+  );
+});
+
+test("a copy mark is a mark only when it is whole", () => {
+  const render = (text: string) =>
+    renderToStaticMarkup(createElement(Rich, { text }));
+  assert.equal(render("a|b"), "a<wbr/>b");
+  assert.equal(
+    render("at [[Tokyo Big Sight]]"),
+    'at <span class="nowrap">Tokyo Big Sight</span>',
+  );
+  assert.equal(
+    render("<<Shared Plans>>"),
+    '<span lang="en">Shared Plans</span>',
+  );
+  // Without a `live` renderer the emphasis is plain text; marks nest.
+  assert.equal(
+    render("{{a [[b c]]}} d"),
+    'a <span class="nowrap">b c</span> d',
+  );
+  // An unbalanced mark stays as text and loses no character.
+  assert.equal(render("a {{b"), "a {{b");
+  assert.equal(render("[[a"), "[[a");
+  assert.equal(render("a ]] b"), "a ]] b");
+  assert.equal(render(""), "");
 });

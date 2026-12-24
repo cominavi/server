@@ -368,8 +368,12 @@ test("join page sends visitors to the App Store", () => {
   assert.match(homeSource, /env\.COMINAVI_APP_STORE_URL/);
   assert.match(homeComponentSource, /\{home\.hero\.storeAction\}/);
   assert.equal(siteCopy.ja.home.hero.storeAction, "App Store で入手");
+  // The invitation page shows the invite copy and the short readiness copy.
   for (const copy of Object.values(siteCopy)) {
-    assert.doesNotMatch(JSON.stringify(copy.invite), /TestFlight/);
+    const shown = JSON.stringify([copy.invite, copy.ready], (_key, value) =>
+      typeof value === "function" ? String(value("x")) : value,
+    );
+    assert.doesNotMatch(shown, /TestFlight/);
   }
   assert.match(
     wranglerSource,

@@ -31,8 +31,12 @@ export function Rich({
     .filter((part) => part !== "")
     .map((part, index) => {
       if (part === "|") return <wbr key={index} />;
+      // Only a whole mark is a mark. Text that merely starts like one stays
+      // as it is.
+      const isMark = (open: string, close: string) =>
+        part.length >= 4 && part.startsWith(open) && part.endsWith(close);
       const inner = part.slice(2, -2);
-      if (part.startsWith("{{")) {
+      if (isMark("{{", "}}")) {
         const content = <Rich live={live}>{inner}</Rich>;
         return live ? (
           live(content, index)
@@ -40,14 +44,14 @@ export function Rich({
           <React.Fragment key={index}>{content}</React.Fragment>
         );
       }
-      if (part.startsWith("[[")) {
+      if (isMark("[[", "]]")) {
         return (
           <span className={groupClassName} key={index}>
             <Rich live={live}>{inner}</Rich>
           </span>
         );
       }
-      if (part.startsWith("<<")) {
+      if (isMark("<<", ">>")) {
         return (
           <span lang="en" key={index}>
             {inner}

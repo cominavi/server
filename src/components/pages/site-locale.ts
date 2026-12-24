@@ -42,8 +42,9 @@ export function homeRouteParameter(locale: SiteLocale): string {
 }
 
 /**
- * The `hreflang` links of the homepage: every language, and Japanese as the
- * default for a reader whose language the site does not have.
+ * The `hreflang` links of the homepage: every language, and English as the
+ * default for a reader whose language the site does not have, as on the
+ * invitation page.
  */
 export function homeAlternates(): Array<{ hreflang: string; path: string }> {
   return [
@@ -51,7 +52,7 @@ export function homeAlternates(): Array<{ hreflang: string; path: string }> {
       hreflang: locale,
       path: homePath(locale),
     })),
-    { hreflang: "x-default", path: homePath(defaultSiteLocale) },
+    { hreflang: "x-default", path: homePath("en") },
   ];
 }
 
@@ -107,11 +108,18 @@ export function negotiateSiteLocale(
     .split(",")
     .map((entry, index) => {
       const [tag = "", ...parameters] = entry.split(";");
+      // A quality that is not a number from 0 to 1 refuses its language:
+      // a malformed value must not outrank a well-formed one.
       const quality = parameters
-        .map((parameter) => /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(parameter)?.[1])
+        .map((parameter) => /^\s*q\s*=(.*)$/i.exec(parameter)?.[1].trim())
         .find((value) => value !== undefined);
-      const q = quality === undefined ? 1 : Number(quality);
-      return { tag: tag.trim(), q: Number.isFinite(q) ? q : 0, index };
+      const q =
+        quality === undefined
+          ? 1
+          : /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality)
+            ? Number(quality)
+            : 0;
+      return { tag: tag.trim(), q, index };
     })
     .filter((range) => range.tag !== "" && range.tag !== "*" && range.q > 0)
     .sort((a, b) => b.q - a.q || a.index - b.index);

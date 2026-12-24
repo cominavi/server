@@ -237,7 +237,9 @@ export default function HomePage({
             </ol>
 
             <p className="home-ready__notice">
-              <span>{ready.notice}</span>
+              <span>
+                <Rich>{ready.notice}</Rich>
+              </span>
               <a href={ready.official.href} rel="noopener">
                 <span>{ready.official.label}</span>
                 <Icon name="external-link" />

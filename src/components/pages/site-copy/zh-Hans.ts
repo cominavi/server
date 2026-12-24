@@ -18,7 +18,7 @@ export const zhHans: SiteCopy = {
     hero: {
       title: "从行前|做功课，|到会场|不迷路",
       subtitle: "Comiket |非官方|导航应用",
-      lead: "发现，|收藏，|{{实时一起|制定计划}}，|然后在会场|顺利抵达。|ComiNavi 把 |Comiket 的|行前准备|和当天|连成|一条路线",
+      lead: "发现，|收藏，|{{实时一起|制定计划}}，|然后在会场|顺利找到摊位。|ComiNavi 把 |Comiket 的|行前准备|和当天|连成|一条路线",
       storePlatforms: "iPhone / iPad",
       storeAction: "在 App Store 获取",
       storeActionLabel: "在 App Store 获取（外部网站）",
@@ -38,7 +38,7 @@ export const zhHans: SiteCopy = {
           description: "社团、备注和|购买计划的更改，|立即共享到|大家的计划",
         },
         {
-          title: "在会场顺利抵达",
+          title: "在会场顺利找到摊位",
           description: "保存的地点和路线，|让这一天不迷路",
         },
       ],
@@ -98,7 +98,7 @@ export const zhHans: SiteCopy = {
             {
               title: "把类型的分布，|叠在地图上",
               description:
-                "在地图上显示各个类型的位置。俯瞰会场里形成的聚落，以及意料之外的顺路去处",
+                "在地图上显示各个类型的位置。俯瞰会场里各类型的聚集区，以及意料之外的顺路去处",
               details: ["类型图层", "布局总览", "显示切换"],
             },
             {
@@ -161,13 +161,14 @@ export const zhHans: SiteCopy = {
       { name: "第3天", date: "12月31日（周四）" },
     ],
     notice:
-      "ComiNavi 是非官方应用。入场方式和最新公告，请以 Comic Market 官方信息为准",
+      "ComiNavi 是非官方应用。入场方式和最新公告，请以 [[Comic Market]] 官方信息为准",
     official: {
       label: "C109 官方海外参加者指南（英文）",
       href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index.html",
     },
     shortTitle: "去会场之前",
-    shortEvent: "C109 于12月29日（周二）至31日（周四）在 Tokyo Big Sight 举办",
+    shortEvent:
+      "C109 于12月29日（周二）至31日（周四）在 [[Tokyo Big Sight]] 举办",
     shortCatalogDetailC109:
       "C109 的目录超过 500 MB。下载完成后，会场地图和社团列表无需联网即可打开",
   },
@@ -192,7 +193,7 @@ export const zhHans: SiteCopy = {
     open: "在 ComiNavi 中打开",
     store: "在 App Store 获取",
     privacy:
-      "加入前，|请在应用中登录，|并确认|你自己的|名字和头像。|此邀请链接|不限定|特定的接收人",
+      "加入前，|请在应用中登录，|并确认|你自己的|显示名称和头像。|此邀请链接|不限定|特定的接收人",
     unavailable: {
       status: "无法确认此链接",
       title: "此邀请无法使用",

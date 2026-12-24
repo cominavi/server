@@ -18,7 +18,7 @@ export const zhHant: SiteCopy = {
     hero: {
       title: "從行前|做功課，|到會場|不迷路",
       subtitle: "Comiket |非官方|導航 App",
-      lead: "發現，|收藏，|{{即時一起|訂定計畫}}，|然後在會場|順利抵達。|ComiNavi 把 |Comiket 的|行前準備|和當天|連成|一條路線",
+      lead: "發現，|收藏，|{{即時一起|訂定計畫}}，|然後在會場|順利找到攤位。|ComiNavi 把 |Comiket 的|行前準備|和當天|連成|一條路線",
       storePlatforms: "iPhone / iPad",
       storeAction: "在 App Store 取得",
       storeActionLabel: "在 App Store 取得（外部網站）",
@@ -38,7 +38,7 @@ export const zhHant: SiteCopy = {
           description: "社團、備註和|購買計畫的更改，|立即共享到|大家的計畫",
         },
         {
-          title: "在會場順利抵達",
+          title: "在會場順利找到攤位",
           description: "儲存的地點和路線，|讓這一天不迷路",
         },
       ],
@@ -98,7 +98,7 @@ export const zhHant: SiteCopy = {
             {
               title: "把類別的分布，|疊在地圖上",
               description:
-                "在地圖上顯示各個類別的位置。俯瞰會場裡形成的聚落，以及意料之外的順路去處",
+                "在地圖上顯示各個類別的位置。俯瞰會場裡各類別的聚集區，以及意料之外的順路去處",
               details: ["類別圖層", "配置總覽", "顯示切換"],
             },
             {
@@ -147,10 +147,10 @@ export const zhHant: SiteCopy = {
         shortDetail: "下載完成後，會場地圖和社團列表不需連線即可開啟",
       },
       {
-        title: "把共享計畫|打開一次",
+        title: "把共享計畫|開啟一次",
         description:
-          "如果和同伴一起做計畫，請在有網路的地方把共享計畫打開一次。最新內容會儲存在裝置上，在會場也能照常查看。離線時所做的更改，會在連線後共享",
-        shortTitle: "加入後，把共享計畫打開一次",
+          "如果和同伴一起做計畫，請在有網路的地方把共享計畫開啟一次。最新內容會儲存在裝置上，在會場也能照常查看。離線時所做的更改，會在連線後共享",
+        shortTitle: "加入後，把共享計畫開啟一次",
         shortDetail: "最新內容會儲存在裝置上，在會場也能照常查看",
       },
     ],
@@ -161,13 +161,14 @@ export const zhHant: SiteCopy = {
       { name: "第3天", date: "12月31日（週四）" },
     ],
     notice:
-      "ComiNavi 是非官方 App。入場方式和最新公告，請以 Comic Market 官方資訊為準",
+      "ComiNavi 是非官方 App。入場方式和最新公告，請以 [[Comic Market]] 官方資訊為準",
     official: {
       label: "C109 官方海外參加者指南（英文）",
       href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index.html",
     },
     shortTitle: "去會場之前",
-    shortEvent: "C109 於12月29日（週二）至31日（週四）在 Tokyo Big Sight 舉辦",
+    shortEvent:
+      "C109 於12月29日（週二）至31日（週四）在 [[Tokyo Big Sight]] 舉辦",
     shortCatalogDetailC109:
       "C109 的目錄超過 500 MB。下載完成後，會場地圖和社團列表不需連線即可開啟",
   },
@@ -189,10 +190,10 @@ export const zhHant: SiteCopy = {
     expiresLabel: "有效期限",
     dateLocale: "zh-Hant-TW",
     japanTime: (formatted) => `${formatted}（日本時間）`,
-    open: "在 ComiNavi 中打開",
+    open: "在 ComiNavi 中開啟",
     store: "在 App Store 取得",
     privacy:
-      "加入前，|請在 App 中登入，|並確認|你自己的|名字和頭像。|此邀請連結|不限定|特定的接收者",
+      "加入前，|請在 App 中登入，|並確認|你自己的|顯示名稱和頭像。|此邀請連結|不限定|特定的接收者",
     unavailable: {
       status: "無法確認此連結",
       title: "此邀請無法使用",
