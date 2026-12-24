@@ -722,11 +722,17 @@ test("the menu update alone decides the confidence and the circles", async (t) =
 
   const cover = { updateKind: "cover_published", stateKind: "cover" };
   assert.equal((await plan([attendance, cover])).refusal, undefined);
-  for (const wcIDs of [[9001], [9001, 9002, 9003], [9001, 9003], [9003]])
-    await assert.rejects(
-      plan([attendance, { ...attendance, wcIDs }]),
-      /post 101 has a menu and another update for different circles/,
-    );
+  for (const wcIDs of [[9001], [9001, 9002, 9003], [9001, 9003], [9003]]) {
+    const other = { ...attendance, wcIDs };
+    for (const updates of [
+      [attendance, other],
+      [other, attendance],
+    ])
+      await assert.rejects(
+        plan(updates),
+        /post 101 has a menu and another update for different circles/,
+      );
+  }
   // The attendance cannot replace a menu, or make an uncertain one certain.
   for (const update of [
     { confidence: "medium" },
