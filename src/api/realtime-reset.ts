@@ -18,8 +18,10 @@ import {
   storeRenderedSnapshot,
   type RenderedSnapshot,
   type RenderedSnapshotIdentity,
+  type StoredRenderedSnapshot,
   type SnapshotUpdateSerializer,
 } from "../lib/server/realtime-snapshot-render";
+import { describeError } from "../lib/server/error-description";
 import { ServiceError } from "../lib/server/service-error";
 import {
   loadTagOverlayObjectBytes,
@@ -100,7 +102,9 @@ export async function prerenderRealtimeReset(
  * rendering request, which the runtime can end without settling it. For the
  * same reason the slot expires.
  */
-const renderSlotMilliseconds = 15_000;
+const renderSlotMilliseconds = 8_000;
+/** Longer than a slot, so that a waiter can still take over a lost render. */
+const renderWaitMilliseconds = 16_000;
 const renderSlotPollMilliseconds = 100;
 let renderSlotOwner: symbol | null = null;
 let renderSlotExpiresAt = 0;
@@ -108,13 +112,18 @@ let renderSlotExpiresAt = 0;
 const renderSlotIsTaken = () =>
   renderSlotOwner !== null && Date.now() < renderSlotExpiresAt;
 
-/** Returns when the rendered object is stored, by this request or another. */
+/**
+ * Returns null when the rendered object is stored, by this request or another.
+ * R2 refuses writes to one key that come too fast, for example from several
+ * isolates that render the same publication. Then the result is the render of
+ * this request, so that the work is not lost.
+ */
 async function ensureRenderedSnapshot(
   bucket: R2Bucket,
   row: SnapshotVersionRow,
   identity: RenderedSnapshotIdentity,
-): Promise<void> {
-  const giveUpAt = Date.now() + renderSlotMilliseconds;
+): Promise<StoredRenderedSnapshot | null> {
+  const giveUpAt = Date.now() + renderWaitMilliseconds;
   for (;;) {
     while (renderSlotIsTaken()) {
       if (Date.now() >= giveUpAt) {
@@ -128,7 +137,8 @@ async function ensureRenderedSnapshot(
         setTimeout(resolve, renderSlotPollMilliseconds),
       );
     }
-    if (await hasRenderedSnapshot(bucket, identity, row.updateCount)) return;
+    if (await hasRenderedSnapshot(bucket, identity, row.updateCount))
+      return null;
     // Another request can take the slot during the check.
     if (!renderSlotIsTaken()) break;
   }
@@ -136,11 +146,21 @@ async function ensureRenderedSnapshot(
   renderSlotOwner = owner;
   renderSlotExpiresAt = Date.now() + renderSlotMilliseconds;
   try {
-    await storeRenderedSnapshot(
-      bucket,
-      identity,
-      await renderStoredSnapshot(bucket, row, identity),
-    );
+    const rendered = await renderStoredSnapshot(bucket, row, identity);
+    try {
+      await storeRenderedSnapshot(bucket, identity, rendered);
+      return null;
+    } catch (error) {
+      console.error({
+        event: "realtime_reset_store_failed",
+        ...describeError(error),
+      });
+      const { bytes, ...metadata } = rendered;
+      return {
+        ...metadata,
+        body: new Response(bytes as Uint8Array<ArrayBuffer>).body!,
+      };
+    }
   } finally {
     if (renderSlotOwner === owner) renderSlotOwner = null;
   }
@@ -191,8 +211,9 @@ export async function serveRealtimeReset(
       const render = ensureRenderedSnapshot(bucket, row, identity);
       // The render outlives a client that leaves, because others wait for it.
       waitUntil(render.catch(() => undefined));
-      await render;
-      stored = await openRenderedSnapshot(bucket, identity, row.updateCount);
+      stored =
+        (await render) ??
+        (await openRenderedSnapshot(bucket, identity, row.updateCount));
       if (!stored) return null;
     }
     const snapshot = stored;
