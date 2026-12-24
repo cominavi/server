@@ -68,7 +68,6 @@ interface ProductionPostAuthority {
   confidences: Set<string>;
   stateKinds: Set<string>;
   wcIDs: Set<number>;
-  maximumMediaCount: number;
 }
 
 interface PreparedRecord {
@@ -746,16 +745,11 @@ function productionAuthority(
       confidences: new Set<string>(),
       stateKinds: new Set<string>(),
       wcIDs: new Set<number>(),
-      maximumMediaCount: 0,
     };
     if (existing.authorHandle.toLowerCase() !== authorHandle.toLowerCase())
       fail(`Production post ${postID} has inconsistent author handles.`);
     existing.confidences.add(String(update.confidence));
     existing.stateKinds.add(String(update.stateKind));
-    existing.maximumMediaCount = Math.max(
-      existing.maximumMediaCount,
-      update.post.media.length,
-    );
     for (const circle of update.circles) {
       if (
         !isRecord(circle) ||
@@ -826,11 +820,10 @@ function validateIndexAndAuthority(
     authority.confidences.size !== 1 ||
     !authority.confidences.has("high") ||
     !authority.stateKinds.has("shinagaki") ||
-    authority.wcIDs.size === 0 ||
-    authority.maximumMediaCount === 0
+    authority.wcIDs.size === 0
   ) {
     fail(
-      `Analysis post ${index.tweet_id} is not a high-confidence, media-backed production Shinagaki post of a circle.`,
+      `Analysis post ${index.tweet_id} is not a high-confidence production Shinagaki post of a circle.`,
     );
   }
 }

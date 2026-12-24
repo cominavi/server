@@ -100,6 +100,8 @@ export function writePackage(
     snapshotGeneration: number;
     labels: FixtureLabel[];
     manifest?: Record<string, unknown>;
+    /** Replaces fields of every update of the snapshot file. */
+    update?: { stateKind?: string; confidence?: string; media?: unknown[] };
     leftOut?: string;
     neverShow?: string;
   },
@@ -147,12 +149,12 @@ export function writePackage(
       publicationRevision: snapshotRevision,
       publicationGeneration: snapshotGeneration,
       updates: labels.map((label) => ({
-        stateKind: "shinagaki",
-        confidence: "high",
+        stateKind: input.update?.stateKind ?? "shinagaki",
+        confidence: input.update?.confidence ?? "high",
         post: {
           id: label.postID,
           author: { handle: label.handle },
-          media: [{ key: `${label.postID}-media` }],
+          media: input.update?.media ?? [{ key: `${label.postID}-media` }],
         },
         circles: label.wcIDs.map((wcID) => ({ wcID })),
       })),

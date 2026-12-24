@@ -685,6 +685,21 @@ test("an import is never written into a directory that exists", async (t) => {
   assert.equal(readFileSync(partPaths[0]!, "utf8"), "kept");
 });
 
+test("a post of a text-only publication can have a label", async (t) => {
+  const target = fixture(t);
+  const labels = [label("101")];
+  const plan = await target.plan(labels, { update: { media: [] } });
+  assert.equal(plan.refusal, undefined);
+  target.database.exec(plan.importParts.join(""));
+  assert.equal(target.head(), plan.summary.revision);
+  for (const update of [{ stateKind: "attendance" }, { confidence: "low" }])
+    await assert.rejects(target.plan(labels, { update }), /post 101 is not a/);
+  await assert.rejects(
+    target.plan([label("101", { wcIDs: [] })]),
+    /post 101 is not a/,
+  );
+});
+
 test("the live state must be a complete answer to the live query", async (t) => {
   const target = fixture(t);
   assert.throws(() => liveStateQuery(0), /Event number/);
@@ -901,6 +916,7 @@ interface PackageOverrides {
   snapshotRevision?: string;
   snapshotGeneration?: number;
   manifest?: Record<string, unknown>;
+  update?: { stateKind?: string; confidence?: string; media?: unknown[] };
   leftOut?: string;
   neverShow?: string;
 }
