@@ -14,6 +14,10 @@ import {
   crawlerSnapshotVersions,
 } from "../db/schema";
 import { parseCrawlerEvent, type CrawlerEvent } from "./crawler-ingest";
+import {
+  renderedSnapshotObjectKey,
+  renderedSnapshotObjectPrefix,
+} from "./realtime-snapshot-render";
 import { ServiceError } from "./service-error";
 
 export interface CrawlerRealtimeSnapshot {
@@ -86,7 +90,8 @@ export interface ProposedCrawlerSnapshotPublication {
   generation: number;
 }
 
-interface SnapshotVersionRow {
+/** The D1 row that binds the active snapshot to its immutable R2 object. */
+export interface SnapshotVersionRow {
   revision: string;
   generation: number;
   publicationCursor: number;
@@ -123,6 +128,7 @@ const catalogSourceDownloadPath =
 export const maximumCrawlerSnapshotPublicationBytes = 16 * 1024 * 1024;
 export const maximumCrawlerSnapshotAuthorityBytes = 32 * 1024;
 export const maximumCrawlerCatalogSourceBytes = 256 * 1024 * 1024;
+const renderedSnapshotRetentionMilliseconds = 60 * 60 * 1_000;
 
 export function canonicalCrawlerSnapshotSemanticJSON(
   snapshot: CrawlerRealtimeSnapshot,
@@ -249,7 +255,8 @@ export async function parseCrawlerSnapshotPublication(
   return { baseRevision: String(value.baseRevision), snapshot };
 }
 
-function parseCrawlerSnapshotEvent(value: unknown): CrawlerEvent {
+/** Validates one snapshot event; a stored event parses to itself. */
+export function parseCrawlerSnapshotEvent(value: unknown): CrawlerEvent {
   const event = parseCrawlerEvent(value);
   if (
     !isRecord(value) ||
@@ -557,7 +564,7 @@ export async function activeCrawlerSnapshotStillCurrent(
   );
 }
 
-async function loadActiveSnapshotVersionRow(
+export async function loadActiveSnapshotVersionRow(
   database: D1Database,
   eventNumber: number,
 ): Promise<SnapshotVersionRow | null> {
@@ -601,11 +608,11 @@ async function loadActiveSnapshotVersionRow(
   }
 }
 
-async function loadSnapshotObjectEvents(
+/** Reads the immutable snapshot object and checks it against its D1 row. */
+export async function loadSnapshotObjectBytes(
   bucket: R2Bucket,
-  eventNumber: number,
-  row: SnapshotVersionRow,
-): Promise<CrawlerEvent[]> {
+  row: Pick<SnapshotVersionRow, "objectKey" | "objectSHA256" | "byteCount">,
+): Promise<Uint8Array> {
   let object: R2ObjectBody | null;
   try {
     object = await bucket.get(row.objectKey);
@@ -628,6 +635,15 @@ async function loadSnapshotObjectEvents(
       "The active snapshot object failed integrity checks.",
     );
   }
+  return bytes;
+}
+
+async function loadSnapshotObjectEvents(
+  bucket: R2Bucket,
+  eventNumber: number,
+  row: SnapshotVersionRow,
+): Promise<CrawlerEvent[]> {
+  const bytes = await loadSnapshotObjectBytes(bucket, row);
   let snapshotValue: unknown;
   try {
     snapshotValue = JSON.parse(decoder.decode(bytes));
@@ -1309,7 +1325,43 @@ export async function processPendingCrawlerSnapshotCleanup(
         .run();
     }
   }
-  return removed;
+  return (
+    removed +
+    (await deleteSupersededRenderedSnapshots(database, bucket, nowMilliseconds))
+  );
+}
+
+/**
+ * Deletes rendered reset feeds that no active publication uses. They are
+ * derived data, so a reader that still wants one renders it again; the age
+ * limit only avoids that for requests that overlap a publication.
+ */
+async function deleteSupersededRenderedSnapshots(
+  database: D1Database,
+  bucket: R2Bucket,
+  nowMilliseconds: number,
+): Promise<number> {
+  const listed = await bucket.list({ prefix: renderedSnapshotObjectPrefix });
+  const expired = listed.objects.filter(
+    (object) =>
+      object.uploaded.getTime() <
+      nowMilliseconds - renderedSnapshotRetentionMilliseconds,
+  );
+  if (expired.length === 0) return 0;
+  const heads = await createDatabase(database)
+    .select({
+      eventNumber: crawlerSnapshotHeads.eventNumber,
+      revision: crawlerSnapshotHeads.revision,
+      publicationCursor: crawlerSnapshotHeads.publicationCursor,
+    })
+    .from(crawlerSnapshotHeads)
+    .all();
+  const active = new Set(heads.map(renderedSnapshotObjectKey));
+  const superseded = expired
+    .map((object) => object.key)
+    .filter((key) => !active.has(key));
+  if (superseded.length > 0) await bucket.delete(superseded);
+  return superseded.length;
 }
 
 function snapshotObjectKey(eventNumber: number, revision: string): string {
@@ -1380,7 +1432,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function sha256Hex(value: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", Uint8Array.from(value));
+  // The digest reads the view in place; a copy would double a snapshot.
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    value as Uint8Array<ArrayBuffer>,
+  );
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");

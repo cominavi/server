@@ -201,6 +201,24 @@ complete artwork snapshot plus pre-fence attendance/inventory/presence events,
 followed by any post-fence append events. This removes stale artwork targets
 without losing live booth state.
 
+A complete-snapshot response (a reset, or a legacy query-free request) is one
+JSON document of about 1.45 kB per event; shipped iOS rejects a paged reset.
+The Worker therefore does not build it per request. After a publication is
+active, and after its response, the Worker renders the snapshot's update
+objects once from the immutable snapshot object into
+`crawler-realtime-rendered/v1/events/{eventNumber}/sha256/{revision}/cursor-{publicationCursor}.json`
+in the private bucket. A request streams that object between a small envelope
+and the append-log rows that D1 returns. A request that finds no rendered
+object (it is not written yet, or the snapshot is from older code) renders it
+in the same way, one event at a time, and stores it. A failed render therefore
+costs a reader some CPU and never costs the publication. Rendered objects are
+derived data and may be deleted; the scheduled cleanup deletes those that no
+active publication uses one hour after they were written. The ETag of these
+responses is `"reset1-…"`, a digest of the content digests of every part, so a
+conditional request is answered without transferring a body from R2. The bytes
+are those of the general handler, which remains the fallback for append-log
+rows that sort between snapshot events and for any failure.
+
 The collector reads authority with a signed, operation-bound, no-store
 `POST /api/v2/internal/crawler/realtime-snapshot-authority` request. Its body
 uses `operation: "readSnapshotAuthority"`; the response returns the active

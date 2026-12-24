@@ -108,6 +108,129 @@ async function loadRealtimeUpdatesAttempt(
   const legacyRequest = callerPublicationRevision === undefined;
   let resetRequired =
     !legacyRequest && callerPublicationRevision !== publicationRevision;
+  const { query } = realtimeUpdateQueries(database, eventNumber);
+  if (snapshotHead && (legacyRequest || resetRequired)) {
+    const snapshot = await loadActiveCrawlerSnapshot(
+      database,
+      bucket,
+      eventNumber,
+      true,
+    );
+    if (snapshot) {
+      publicationRevision = snapshot.revision;
+      publicationGeneration = snapshot.generation;
+      publicationCursor = snapshot.publicationCursor;
+      resetRequired =
+        !legacyRequest && callerPublicationRevision !== publicationRevision;
+    }
+    const { baselineStateRows, deltaRows } = await loadRealtimeResetRows(
+      database,
+      eventNumber,
+      publicationCursor,
+    );
+    const baseline = [
+      ...(snapshot?.events ?? []).map((event) =>
+        snapshotEventResponse(event, publicationCursor),
+      ),
+      ...baselineStateRows,
+    ].sort((left, right) => compareEventKeys(left.eventKey, right.eventKey));
+    return {
+      eventNumber,
+      hasMore: false,
+      updates: [...baseline, ...deltaRows],
+      publicationRevision,
+      publicationGeneration,
+      publicationCursor,
+      resetRequired,
+    };
+  }
+  const incrementalCursor = snapshotHead
+    ? Math.max(afterCursor ?? publicationCursor, publicationCursor)
+    : afterCursor;
+  const rows: UpdateRow[] =
+    incrementalCursor === undefined
+      ? await query()
+      : await query(gt(circleUpdateEvents.id, incrementalCursor)).limit(
+          incrementalPageSize + 1,
+        );
+  const hasMore =
+    incrementalCursor !== undefined && rows.length > incrementalPageSize;
+  const pageRows = hasMore ? rows.slice(0, incrementalPageSize) : rows;
+
+  return {
+    eventNumber,
+    hasMore,
+    publicationRevision,
+    publicationGeneration,
+    publicationCursor,
+    resetRequired,
+    updates: pageRows.map((row) => updateRowResponse(row)),
+  };
+}
+
+export type RealtimeUpdateResponse = ReturnType<typeof updateRowResponse>;
+
+/**
+ * Orders event keys by UTF-16 code unit. Event keys are ASCII, so this is the
+ * order shipped iOS requires among updates that share a cursor
+ * (`CominaviRealtimeStore.isUpdateOrdered`); a locale collation is not, for
+ * example for post IDs of different lengths.
+ */
+export function compareEventKeys(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * The append-log rows a reset or legacy response adds to the snapshot's own
+ * events: non-artwork state heads at or before the publication cursor (sent
+ * with that cursor, ascending by event key) and every later event.
+ */
+export async function loadRealtimeResetRows(
+  database: D1Database,
+  eventNumber: number,
+  publicationCursor: number,
+): Promise<{
+  baselineStateRows: RealtimeUpdateResponse[];
+  deltaRows: RealtimeUpdateResponse[];
+}> {
+  const { db, query, currentHeadTargetsJSON } = realtimeUpdateQueries(
+    database,
+    eventNumber,
+  );
+  const [baselineStateRows, deltaRows] = await Promise.all([
+    query(
+      and(
+        lte(circleUpdateEvents.id, publicationCursor),
+        exists(
+          db
+            .select({ value: sql<number>`1` })
+            .from(circleStateHeads)
+            .where(
+              and(
+                eq(circleStateHeads.updateEventID, circleUpdateEvents.id),
+                eq(circleStateHeads.comiketNo, eventNumber),
+                inArray(circleStateHeads.stateKind, [
+                  "attendance",
+                  "inventory",
+                  "presence",
+                ]),
+              ),
+            ),
+        ),
+      ),
+      currentHeadTargetsJSON,
+    ),
+    query(gt(circleUpdateEvents.id, publicationCursor)),
+  ]);
+  return {
+    baselineStateRows: baselineStateRows
+      .map((row) => updateRowResponse(row, publicationCursor))
+      .sort((left, right) => compareEventKeys(left.eventKey, right.eventKey)),
+    deltaRows: deltaRows.map((row) => updateRowResponse(row)),
+  };
+}
+
+function realtimeUpdateQueries(database: D1Database, eventNumber: number) {
   const db = createDatabase(database);
   const matchingTarget = db
     .select({ value: sql<number>`1` })
@@ -208,85 +331,7 @@ async function loadRealtimeUpdatesAttempt(
       .innerJoin(socialPosts, eq(socialPosts.postID, circleUpdateEvents.postID))
       .where(and(exists(matchingTarget), cursorPredicate))
       .orderBy(circleUpdateEvents.id);
-  if (snapshotHead && (legacyRequest || resetRequired)) {
-    const snapshot = await loadActiveCrawlerSnapshot(
-      database,
-      bucket,
-      eventNumber,
-      true,
-    );
-    if (snapshot) {
-      publicationRevision = snapshot.revision;
-      publicationGeneration = snapshot.generation;
-      publicationCursor = snapshot.publicationCursor;
-      resetRequired =
-        !legacyRequest && callerPublicationRevision !== publicationRevision;
-    }
-    const [baselineStateRows, deltaRows] = await Promise.all([
-      query(
-        and(
-          lte(circleUpdateEvents.id, publicationCursor),
-          exists(
-            db
-              .select({ value: sql<number>`1` })
-              .from(circleStateHeads)
-              .where(
-                and(
-                  eq(circleStateHeads.updateEventID, circleUpdateEvents.id),
-                  eq(circleStateHeads.comiketNo, eventNumber),
-                  inArray(circleStateHeads.stateKind, [
-                    "attendance",
-                    "inventory",
-                    "presence",
-                  ]),
-                ),
-              ),
-          ),
-        ),
-        currentHeadTargetsJSON,
-      ),
-      query(gt(circleUpdateEvents.id, publicationCursor)),
-    ]);
-    const baseline = [
-      ...(snapshot?.events ?? []).map((event) =>
-        snapshotEventResponse(event, publicationCursor),
-      ),
-      ...baselineStateRows.map((row) =>
-        updateRowResponse(row, publicationCursor),
-      ),
-    ].sort((left, right) => left.eventKey.localeCompare(right.eventKey));
-    return {
-      eventNumber,
-      hasMore: false,
-      updates: [...baseline, ...deltaRows.map((row) => updateRowResponse(row))],
-      publicationRevision,
-      publicationGeneration,
-      publicationCursor,
-      resetRequired,
-    };
-  }
-  const incrementalCursor = snapshotHead
-    ? Math.max(afterCursor ?? publicationCursor, publicationCursor)
-    : afterCursor;
-  const rows: UpdateRow[] =
-    incrementalCursor === undefined
-      ? await query()
-      : await query(gt(circleUpdateEvents.id, incrementalCursor)).limit(
-          incrementalPageSize + 1,
-        );
-  const hasMore =
-    incrementalCursor !== undefined && rows.length > incrementalPageSize;
-  const pageRows = hasMore ? rows.slice(0, incrementalPageSize) : rows;
-
-  return {
-    eventNumber,
-    hasMore,
-    publicationRevision,
-    publicationGeneration,
-    publicationCursor,
-    resetRequired,
-    updates: pageRows.map((row) => updateRowResponse(row)),
-  };
+  return { db, query, currentHeadTargetsJSON };
 }
 
 function updateRowResponse(row: UpdateRow, cursor = row.id) {
@@ -315,7 +360,8 @@ function updateRowResponse(row: UpdateRow, cursor = row.id) {
   };
 }
 
-function snapshotEventResponse(
+/** The pre-normalization public shape of one snapshot event. */
+export function snapshotEventResponse(
   event: import("./crawler-ingest").CrawlerEvent,
   cursor: number,
 ) {

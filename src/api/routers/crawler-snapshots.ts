@@ -8,8 +8,10 @@ import {
   publishCrawlerSnapshot,
   serveActiveCrawlerCatalogSource,
 } from "../../lib/server/crawler-snapshots";
+import { describeError } from "../../lib/server/error-description";
 import { ServiceError } from "../../lib/server/service-error";
 import { crawlerSnapshotProcedure, type APIContext } from "../core";
+import { prerenderRealtimeReset } from "../realtime-reset";
 
 const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const revisionSchema = z.union([z.literal("none"), digestSchema]);
@@ -235,6 +237,16 @@ export const publishCrawlerRealtimeSnapshot = crawlerSnapshotProcedure
       context.env.COMINAVI_DB,
       context.env.COMINAVI_CATALOGS,
       authenticated,
+      Date.now(),
+    );
+    // A replay renders too: the first attempt may have ended before it did.
+    context.waitUntil?.(
+      prerenderRealtimeReset(context.env, result).catch((error) => {
+        console.error({
+          event: "realtime_reset_prerender_failed",
+          ...describeError(error),
+        });
+      }),
     );
     return result.duplicate
       ? { body: result }

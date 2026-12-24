@@ -20,8 +20,12 @@ import { apiRouter } from "./router";
 import { canonicalErrorResponseBody } from "./core";
 import { apiErrorResponse } from "../lib/server/api-response";
 import { reportUnhandledAPIError } from "../lib/server/api-error-report";
-import { scrubBoundValuesFromSentryEvent } from "../lib/server/error-description";
+import {
+  describeError,
+  scrubBoundValuesFromSentryEvent,
+} from "../lib/server/error-description";
 import { serveHealth } from "../lib/server/health";
+import { ServiceError } from "../lib/server/service-error";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
 import {
@@ -47,6 +51,13 @@ import {
   eventLayerPreflightResponse,
   serveEventLayer,
 } from "../lib/event-layer/http";
+import {
+  ifNoneMatchMatches,
+  realtimeUpdatesBrowserCacheControl,
+  realtimeUpdatesCDNCacheControl,
+  serveRealtimeReset,
+  shouldReportRealtimeResetFailure,
+} from "./realtime-reset";
 import type {
   AuthenticatedCatalogPublisherRequest,
   AuthenticatedCrawlerRawRequest,
@@ -68,10 +79,6 @@ const openAPIHandler = new OpenAPIHandler(apiRouter, {
 
 const realtimeUpdatesPathPattern =
   /^\/api\/v2\/events\/(?:[1-9]\d{0,3}|10000)\/updates$/;
-const realtimeUpdatesBrowserCacheControl =
-  "public, max-age=60, stale-while-revalidate=60, stale-if-error=86400";
-const realtimeUpdatesCDNCacheControl =
-  "public, max-age=60, stale-while-revalidate=300, stale-if-error=86400";
 
 // An analysis changes only when an import replaces the event's head, so it
 // may stay in a cache longer than realtime updates. The stale window is kept
@@ -248,7 +255,18 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
   };
 }
 
-export function createHomepageApp(astroFetch: AstroFetch) {
+export interface HomepageAppOptions {
+  /**
+   * Serve complete-snapshot realtime responses from the rendered R2 object.
+   * Tests turn it off to compare against the oRPC handler's own response.
+   */
+  streamRealtimeReset?: boolean;
+}
+
+export function createHomepageApp(
+  astroFetch: AstroFetch,
+  options: HomepageAppOptions = {},
+) {
   const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
   app.use(Sentry.sentry(app, createHomepageSentryOptions()));
@@ -469,7 +487,7 @@ export function createHomepageApp(astroFetch: AstroFetch) {
     }
   });
 
-  app.get("/api/v2/events/:eventNumber/updates", (context) => {
+  app.get("/api/v2/events/:eventNumber/updates", async (context) => {
     if (!isCacheableRealtimeUpdatesURL(new URL(context.req.url))) {
       const mentionsTagRevision = /(?:^\?|&)tagRevision(?:=|&|$)/.test(
         new URL(context.req.url).search,
@@ -490,6 +508,37 @@ export function createHomepageApp(astroFetch: AstroFetch) {
         },
       );
     }
+    if (
+      options.streamRealtimeReset !== false &&
+      realtimeUpdatesPathPattern.test(new URL(context.req.url).pathname)
+    ) {
+      // Any failure falls back to the general handler, which builds the same
+      // response from the snapshot object itself.
+      try {
+        const response = await serveRealtimeReset(
+          context.req.raw,
+          context.env,
+          (promise) => keepAlive(context, promise),
+        );
+        if (response) return response;
+      } catch (error) {
+        const response = await handleOpenAPIRequest(context);
+        // A 5xx of the general handler has its own report of the same cause.
+        if (response.status < 500) {
+          console.error({
+            event: "realtime_reset_fell_back",
+            ...describeError(error),
+          });
+          if (
+            !(error instanceof ServiceError) &&
+            shouldReportRealtimeResetFailure()
+          ) {
+            Sentry.captureException(error);
+          }
+        }
+        return response;
+      }
+    }
     return handleOpenAPIRequest(context);
   });
 
@@ -507,6 +556,17 @@ export function createHomepageApp(astroFetch: AstroFetch) {
   return app;
 }
 
+function keepAlive(
+  context: Context<{ Bindings: Cloudflare.Env }>,
+  promise: Promise<unknown>,
+): void {
+  try {
+    context.executionCtx.waitUntil(promise);
+  } catch {
+    // No execution context (plain Node tests): the promise runs unattended.
+  }
+}
+
 async function handleOpenAPIRequest(
   context: Context<{ Bindings: Cloudflare.Env }>,
   authenticated?: {
@@ -520,6 +580,7 @@ async function handleOpenAPIRequest(
     context: {
       request: context.req.raw,
       env: context.env,
+      waitUntil: (promise) => keepAlive(context, promise),
       ...authenticated,
     },
   });
@@ -729,17 +790,4 @@ async function responseETag(body: ArrayBuffer): Promise<string> {
     byte.toString(16).padStart(2, "0"),
   ).join("");
   return `"sha256-${hex}"`;
-}
-
-function ifNoneMatchMatches(value: string | null, etag: string): boolean {
-  const expected = etag.startsWith("W/") ? etag.slice(2) : etag;
-  return (
-    value?.split(",").some((candidate) => {
-      const trimmed = candidate.trim();
-      return (
-        trimmed === "*" ||
-        (trimmed.startsWith("W/") ? trimmed.slice(2) : trimmed) === expected
-      );
-    }) ?? false
-  );
 }

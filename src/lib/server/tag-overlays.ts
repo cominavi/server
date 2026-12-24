@@ -493,13 +493,36 @@ export async function publishTagOverlay(
   throw tagOverlayUnavailable();
 }
 
-export async function loadTagOverlay(
+/** The D1 row that binds the active overlay to its immutable R2 object. */
+export interface TagOverlayObjectRow {
+  revision: string;
+  schemaVersion: number;
+  catalogVersionID: string;
+  catalogPayloadSHA256: string;
+  taxonomyRevision: string;
+  matchingPolicyRevision: string;
+  evaluatedCircleCount: number;
+  taggedCircleCount: number;
+  termCount: number;
+  objectKey: string;
+  objectSHA256: string;
+  byteCount: number;
+}
+
+/**
+ * Decides the overlay status from D1 alone. `object` is present only when
+ * the response must also carry the overlay body, which is still unread.
+ */
+export type TagOverlayResolution =
+  | { status: "absent" | "invalidated" }
+  | { status: "current"; object?: TagOverlayObjectRow };
+
+export async function resolveTagOverlay(
   database: D1Database,
-  bucket: R2Bucket,
   eventNumber: number,
   callerRevision: string,
-): Promise<TagOverlayLoadResult> {
-  const row = await createDatabase(database)
+): Promise<TagOverlayResolution> {
+  const row: TagOverlayObjectRow | undefined = await createDatabase(database)
     .select({
       revision: circleTagOverlayVersions.revision,
       schemaVersion: circleTagOverlayVersions.schemaVersion,
@@ -567,12 +590,25 @@ export async function loadTagOverlay(
     return { status: "invalidated" };
   }
   if (row.revision === callerRevision) return { status: "current" };
+  return { status: "current", object: row };
+}
 
+/**
+ * Reads the overlay object and checks its metadata, size and SHA-256 against
+ * the D1 row. The bytes are the normalized JSON that publication validated
+ * and stored, which is also exactly the public `tagOverlay` member. Null
+ * means the object is unavailable.
+ */
+export async function loadTagOverlayObjectBytes(
+  bucket: R2Bucket,
+  eventNumber: number,
+  row: TagOverlayObjectRow,
+): Promise<Uint8Array | null> {
   let object: R2ObjectBody | null;
   try {
     object = await bucket.get(row.objectKey);
   } catch {
-    return { status: "unavailable" };
+    return null;
   }
   if (
     !object ||
@@ -585,22 +621,43 @@ export async function loadTagOverlay(
       catalogPayloadSHA256: row.catalogPayloadSHA256,
     })
   ) {
-    return { status: "unavailable" };
+    return null;
   }
-
-  let bytes: Uint8Array;
-  let value: unknown;
   try {
-    bytes = new Uint8Array(await object.arrayBuffer());
+    const bytes = new Uint8Array(await object.arrayBuffer());
     if (
       bytes.byteLength !== row.byteCount ||
       (await sha256Hex(bytes)) !== row.objectSHA256
     ) {
-      return { status: "unavailable" };
+      return null;
     }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadTagOverlay(
+  database: D1Database,
+  bucket: R2Bucket,
+  eventNumber: number,
+  callerRevision: string,
+): Promise<TagOverlayLoadResult> {
+  const resolution = await resolveTagOverlay(
+    database,
+    eventNumber,
+    callerRevision,
+  );
+  if (resolution.status !== "current" || !resolution.object) {
+    return { status: resolution.status };
+  }
+  const row = resolution.object;
+  const bytes = await loadTagOverlayObjectBytes(bucket, eventNumber, row);
+  if (!bytes) return { status: "unavailable" };
+  let value: unknown;
+  try {
     value = JSON.parse(decoder.decode(bytes));
-  } catch (error) {
-    if (error instanceof ServiceError) return { status: "unavailable" };
+  } catch {
     return { status: "unavailable" };
   }
   let overlay: CircleTagOverlay;
