@@ -169,3 +169,14 @@ test("a Circle.ms answer that refuses the token is final", async (t) => {
     assert.deepEqual(run.lines, []);
   }
 });
+
+test("the body of a Circle.ms error answer is not read", async (t) => {
+  const endless = (status: number) => () =>
+    new Response(new ReadableStream({ start() {} }), { status });
+  const recovered = await userInfo(t, [endless(503), profile]);
+  assert.equal((recovered.result as CirclemsIdentity).circlemsUserID, 42);
+  const refused = await userInfo(t, [endless(401)]);
+  assert.ok(refused.result instanceof AuthenticationError);
+  assert.equal(refused.result.code, "invalid_circlems_token");
+  assert.equal(refused.requests, 1);
+});

@@ -66,7 +66,7 @@ const userInfoAttempts = [
 
 /**
  * Reads the Circle.ms profile. The request changes nothing at Circle.ms, so a
- * transient failure (no answer, an incomplete answer, 429 or 5xx) is repeated:
+ * transient failure (no answer, a cut answer, 429 or 5xx) is repeated:
  * the authorization code is already spent, and without the profile the person
  * must start the sign-in again. Returns nothing when no attempt got an answer.
  */
@@ -93,10 +93,12 @@ async function fetchCirclemsUserInfo(
         signal: AbortSignal.timeout(attempt.timeoutMilliseconds),
       });
       status = response.status;
-      const text = await response.text();
-      if (status !== 429 && status < 500) {
-        return { ok: response.ok, body: parseJSON(text) };
+      if (response.ok) {
+        return { ok: true, body: parseJSON(await response.text()) };
       }
+      // The status decides. The body of an error answer must not delay that.
+      response.body?.cancel().catch(() => {});
+      if (status !== 429 && status < 500) return { ok: false, body: null };
     } catch (error) {
       errorType = error instanceof Error ? error.name : typeof error;
     }

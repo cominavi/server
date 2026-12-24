@@ -111,8 +111,9 @@ export class CirclemsTokenError extends Error {
 }
 
 /**
- * Sends the code one time and never again: after a timeout Circle.ms can have
- * spent it, and a second use of a code can revoke the tokens of the first.
+ * Sends the code one time for each callback. It is not repeated here: after a
+ * timeout Circle.ms can have spent it. A person who opens the callback URL again
+ * sends it again; the tokens of the failed attempt were never stored.
  */
 export async function exchangeCirclemsAuthorizationCode(
   code: string,
@@ -146,9 +147,11 @@ export async function exchangeCirclemsTokenForEnvironment(
     }),
     signal: AbortSignal.timeout(15_000),
   });
+  // A cut or slow body throws here and keeps its own error name.
+  const text = await response.text();
   let body: unknown;
   try {
-    body = await response.json();
+    body = JSON.parse(text);
   } catch {
     throw new CirclemsTokenError(
       "circlems_token_invalid",

@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { logoutSession, rotateSession } from "../src/lib/server/auth-sessions";
+import { logCirclemsCallbackFailure } from "../src/lib/server/circlems-callback-log";
+import { CirclemsTokenError } from "../src/lib/server/circlems-oauth";
 import {
   completeCirclemsAuthentication,
   completeCirclemsLink,
@@ -472,6 +474,75 @@ test("explicit OAuth replaces a legacy credential and result replay follows refr
     database.rows("SELECT credential_revision FROM provider_credentials")[0]
       ?.credential_revision,
     2,
+  );
+});
+
+test("a failed callback writes one line without its message", (t) => {
+  const lines: unknown[] = [];
+  t.mock.method(console, "warn", (line: unknown) => lines.push(line));
+  logCirclemsCallbackFailure(
+    new CirclemsTokenError("circlems_token_rejected", 400, "secret-code"),
+  );
+  logCirclemsCallbackFailure(new TypeError("params: secret-code"));
+  assert.deepEqual(lines, [
+    {
+      event: "circlems_callback_failed",
+      code: "circlems_token_rejected",
+      status: 400,
+      errorType: "Error",
+    },
+    {
+      event: "circlems_callback_failed",
+      code: null,
+      status: null,
+      errorType: "TypeError",
+    },
+  ]);
+});
+
+test("a refused completion code leaves a log line", async (t) => {
+  const lines: unknown[] = [];
+  t.mock.method(console, "warn", (line: unknown) => lines.push(line));
+  const database = setup();
+  const configured = bindings(database);
+  const start = await startCirclemsOAuth(
+    configured,
+    "authenticate",
+    {
+      requestId,
+      clientInstanceID,
+      environment: "production",
+      codeChallenge: challenge,
+    },
+    undefined,
+    100,
+  );
+  const completionCode = await finishCirclemsOAuthCallback(
+    configured,
+    new URL(start.authorizationURL).searchParams.get("state")!,
+    "provider-code",
+    circleFetcher(42, "Circle Alice"),
+    101,
+  );
+  const complete = () =>
+    assert.rejects(
+      completeCirclemsAuthentication(
+        configured,
+        { requestId, clientInstanceID, completionCode, codeVerifier: verifier },
+        100_000_000,
+      ),
+      (error: unknown) => hasCode(error, "circlems_oauth_unavailable"),
+    );
+  await complete();
+  await processExpiredCirclemsOAuth(database.binding, 100_000_000);
+  await complete();
+  assert.deepEqual(
+    lines,
+    ["expired", "unknown"].map((reason) => ({
+      event: "circlems_completion_refused",
+      purpose: "authenticate",
+      reason,
+    })),
   );
 });
 
