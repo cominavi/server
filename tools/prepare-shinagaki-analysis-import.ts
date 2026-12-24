@@ -1,7 +1,25 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import {
+  comparableLabel,
+  compareLabels,
+  fail,
+  guardStatement,
+  importCondition,
+  isRecord,
+  type LabelChanges,
+  type LiveState,
+  liveStateQuery,
+  parseLiveState,
+  type PriceChange,
+  quote,
+  sha256,
+  validEvent,
+  wayBackSQL,
+} from "./shinagaki-analysis-live";
 
 type AnalysisStatus = "complete" | "partial" | "insufficient";
 
@@ -66,13 +84,33 @@ interface PreparedRecord {
   resultJSON: string;
 }
 
+interface PackageManifest {
+  eventNumber: number;
+  snapshotRevision: string;
+  packagedCount: number;
+}
+
 export interface ShinagakiAnalysisImportOptions {
   archivePath: string;
+  /** Output root of `cominavi-labeling package`: manifest.json and output/. */
   extractedDirectory: string;
   productionSnapshotPath: string;
-  outputPath: string;
+  /** The answer of the target database to `liveStateQuery`. */
+  liveStatePath: string;
   eventNumber: number;
   importedAt?: number;
+  /** Permits labels that are, or can be, older than the live ones. */
+  allowOlder?: boolean;
+}
+
+export interface ShinagakiAnalysisImportPlan {
+  summary: ShinagakiAnalysisImportSummary;
+  live: LiveState;
+  changes: LabelChanges;
+  /** Why the import must not be written; undefined when it can be. */
+  refusal?: string;
+  importSQL: string;
+  wayBackSQL: string;
 }
 
 export interface ShinagakiAnalysisImportSummary {
@@ -94,7 +132,6 @@ export interface ShinagakiAnalysisImportSummary {
   resultJSONBytes: number;
   sqlBytes: number;
   maximumStatementBytes: number;
-  outputPath: string;
 }
 
 const digestPattern = /^[0-9a-f]{64}$/;
@@ -102,33 +139,30 @@ const postIDPattern = /^[0-9]{1,24}$/;
 const handlePattern = /^[A-Za-z0-9_]{1,15}$/;
 const resultFilePattern = /^[0-9]{1,24}\.json$/;
 const maximumSQLStatementBytes = 100_000;
+const maximumListedChanges = 20;
 
-export async function prepareShinagakiAnalysisImport(
+/** Checks a package against its target. Writes nothing. */
+export async function planShinagakiAnalysisImport(
   options: ShinagakiAnalysisImportOptions,
-): Promise<ShinagakiAnalysisImportSummary> {
-  const eventNumber = options.eventNumber;
+): Promise<ShinagakiAnalysisImportPlan> {
+  const eventNumber = validEvent(options.eventNumber);
   const importedAt = options.importedAt ?? Math.floor(Date.now() / 1_000);
-  if (
-    !Number.isSafeInteger(eventNumber) ||
-    eventNumber < 1 ||
-    eventNumber > 10_000
-  )
-    fail("Event number must be an integer from 1 to 10000.");
   if (!Number.isSafeInteger(importedAt) || importedAt < 0)
     fail("Import timestamp must be a nonnegative Unix timestamp.");
 
   const archivePath = resolve(options.archivePath);
   const extractedDirectory = resolve(options.extractedDirectory);
   const productionSnapshotPath = resolve(options.productionSnapshotPath);
-  const outputPath = resolve(options.outputPath);
   const indexPath = join(extractedDirectory, "output/index.jsonl");
   const resultsDirectory = join(extractedDirectory, "output/results");
 
-  const [archiveBytes, indexBytes, snapshotBytes, resultNames] =
+  const manifest = await readManifest(extractedDirectory);
+  const [archiveBytes, indexBytes, snapshotBytes, liveBytes, resultNames] =
     await Promise.all([
       readFile(archivePath),
       readFile(indexPath),
       readFile(productionSnapshotPath),
+      readFile(resolve(options.liveStatePath)),
       readdir(resultsDirectory),
     ]);
   const sourceArchiveSHA256 = sha256(archiveBytes);
@@ -137,6 +171,13 @@ export async function prepareShinagakiAnalysisImport(
   const productionSnapshot = parseProductionSnapshot(
     snapshotBytes.toString("utf8"),
   );
+  const live = parseLiveState(liveBytes.toString("utf8"));
+  const packageCrawlGeneration = validateTarget({
+    eventNumber,
+    manifest,
+    snapshotRevision: productionSnapshot.publicationRevision,
+    live,
+  });
   const productionPosts = productionAuthority(productionSnapshot);
 
   const resultFiles = resultNames
@@ -149,8 +190,13 @@ export async function prepareShinagakiAnalysisImport(
       `Analysis result/index cardinality mismatch: ${resultFiles.length} results, ${indexEntries.size} index rows.`,
     );
   }
+  if (manifest.packagedCount !== resultFiles.length)
+    fail(
+      `manifest.json states ${manifest.packagedCount} labels, but output/results has ${resultFiles.length}: they are not from one package.`,
+    );
 
   const records: PreparedRecord[] = [];
+  const labels: ReturnType<typeof comparableLabel>[] = [];
   const models = new Set<string>();
   for (const resultName of resultFiles) {
     const postID = basename(resultName, ".json");
@@ -170,6 +216,16 @@ export async function prepareShinagakiAnalysisImport(
     // filed under the lowest WCID only to satisfy the catalog foreign key.
     const wcID = Math.min(...authority.wcIDs);
     const resultJSON = JSON.stringify(result);
+    const resultSHA256 = sha256(resultJSON);
+    labels.push(
+      comparableLabel({
+        postID,
+        wcID,
+        model: index.model,
+        resultSHA256,
+        result,
+      }),
+    );
     records.push({
       postID,
       wcID,
@@ -180,7 +236,7 @@ export async function prepareShinagakiAnalysisImport(
       productCount: result.products.length,
       offerCount: result.offers.length,
       conflictCount: result.conflicts.length,
-      resultSHA256: sha256(resultJSON),
+      resultSHA256,
       resultJSON,
     });
     models.add(index.model);
@@ -220,6 +276,7 @@ export async function prepareShinagakiAnalysisImport(
     modelCount: models.size,
     records,
     counts,
+    condition: importCondition(live, revision),
   });
   let maximumStatementBytes = 0;
   for (const statement of statements) {
@@ -231,22 +288,222 @@ export async function prepareShinagakiAnalysisImport(
       );
     }
   }
-  const sql = `${statements.join("\n")}\n`;
-  await writeFile(outputPath, sql, { encoding: "utf8", flag: "wx" });
+  const importSQL = `${statements.join("\n")}\n`;
+  const changes = compareLabels(live.labels, labels);
+  const refusal = refusalOf({
+    live,
+    changes,
+    revision,
+    packageCrawlGeneration,
+    allowOlder: options.allowOlder ?? false,
+  });
 
   return {
-    eventNumber,
-    revision,
-    sourceArchiveSHA256,
-    sourceIndexSHA256,
-    sourceSnapshotRevision: productionSnapshot.publicationRevision,
-    sourceSnapshotGeneration: productionSnapshot.publicationGeneration,
-    models: modelCounts,
-    ...counts,
-    sqlBytes: Buffer.byteLength(sql),
-    maximumStatementBytes,
-    outputPath,
+    summary: {
+      eventNumber,
+      revision,
+      sourceArchiveSHA256,
+      sourceIndexSHA256,
+      sourceSnapshotRevision: productionSnapshot.publicationRevision,
+      sourceSnapshotGeneration: productionSnapshot.publicationGeneration,
+      models: modelCounts,
+      ...counts,
+      sqlBytes: Buffer.byteLength(importSQL),
+      maximumStatementBytes,
+    },
+    live,
+    changes,
+    ...(refusal === undefined ? {} : { refusal }),
+    importSQL,
+    wayBackSQL: wayBackSQL(live, revision),
   };
+}
+
+/** Writes the import and its way back. Never replaces a file. */
+export async function writeShinagakiAnalysisImport(
+  plan: ShinagakiAnalysisImportPlan,
+  outputPath: string,
+): Promise<{ importPath: string; wayBackPath: string }> {
+  if (plan.refusal !== undefined) fail(plan.refusal);
+  const importPath = resolve(outputPath);
+  const wayBackPath = `${importPath.replace(/\.sql$/, "")}.way-back.sql`;
+  await writeFile(wayBackPath, plan.wayBackSQL, {
+    encoding: "utf8",
+    flag: "wx",
+  });
+  try {
+    await writeFile(importPath, plan.importSQL, {
+      encoding: "utf8",
+      flag: "wx",
+    });
+  } catch (error) {
+    await rm(wayBackPath);
+    throw error;
+  }
+  return { importPath, wayBackPath };
+}
+
+/** What the operator reads before a file is written. */
+export function describeShinagakiAnalysisImport(
+  plan: ShinagakiAnalysisImportPlan,
+): string {
+  const { summary, live, changes } = plan;
+  const event = `C${summary.eventNumber}`;
+  const changedPosts = new Set(
+    changes.priceChanges.map((change) => change.postID),
+  ).size;
+  const lines = [
+    `Target: ${event}, catalog ${live.catalogVersion}`,
+    live.activeImport
+      ? `Live labels: ${live.activeImport.recordCount} posts, import ${live.activeImport.revision}`
+      : "Live labels: none",
+    `Package: ${summary.recordCount} posts, import ${summary.revision}`,
+    ...Object.entries(summary.models).map(
+      ([model, count]) => `  ${count} from ${model}`,
+    ),
+    ...(live.activeCrawlGeneration !== null &&
+    live.activeCrawlGeneration !== summary.sourceSnapshotGeneration
+      ? [
+          `Note: the package is from crawl ${summary.sourceSnapshotGeneration}, the target serves crawl ${live.activeCrawlGeneration}.`,
+        ]
+      : []),
+    "",
+    "Posts",
+    `  new        ${changes.added.length}`,
+    `  replaced   ${changes.replaced.length} (${changes.otherModel.length} by a label of another model)`,
+    `  removed    ${changes.removed.length}`,
+    `  unchanged  ${changes.unchanged.length}`,
+    `Older than the live label of the same model: ${changes.older.length}`,
+    `Age not known: ${changes.unknownAge.length}`,
+    `Prices changed: ${changes.priceChanges.length} items in ${changedPosts} posts`,
+    ...firstOf(changes.priceChanges, priceChangeLine),
+    `Items of replaced posts: ${changes.itemsAdded} only in the package, ${changes.itemsRemoved} only in the live labels`,
+  ];
+  for (const [title, posts] of [
+    ["Removed posts", changes.removed],
+    ["Older labels", changes.older],
+    ["Labels of unknown age", changes.unknownAge],
+  ] as const) {
+    if (posts.length > 0)
+      lines.push(`${title}:`, ...firstOf(posts, (postID) => `  ${postID}`));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function priceChangeLine(change: PriceChange): string {
+  const text = (prices: PriceChange["from"]) =>
+    prices.map((price) => price ?? "no price").join(", ");
+  // The name is text that a model read from a stranger's picture.
+  const item = JSON.stringify(change.item.slice(0, 80));
+  return `  ${change.postID} ${item}: ${text(change.from)} -> ${text(change.to)}`;
+}
+
+function firstOf<Value>(
+  values: readonly Value[],
+  line: (value: Value) => string,
+): string[] {
+  const shown = values.slice(0, maximumListedChanges).map(line);
+  return values.length > shown.length
+    ? [...shown, `  and ${values.length - shown.length} more`]
+    : shown;
+}
+
+async function readManifest(directory: string): Promise<PackageManifest> {
+  let value: unknown;
+  try {
+    value = JSON.parse(
+      await readFile(join(directory, "manifest.json"), "utf8"),
+    );
+  } catch {
+    fail(
+      "The package has no readable manifest.json beside output/. Pass the output directory of `cominavi-labeling package` as --extracted.",
+    );
+  }
+  if (!isRecord(value)) fail("The package manifest is not an object.");
+  const snapshotRevision = requiredString(
+    value.source_snapshot_revision,
+    "manifest source_snapshot_revision",
+  );
+  if (!digestPattern.test(snapshotRevision))
+    fail("The manifest source_snapshot_revision is invalid.");
+  return {
+    eventNumber: positiveInteger(value.event_number, "manifest event_number"),
+    snapshotRevision,
+    packagedCount: positiveInteger(
+      value.packaged_count,
+      "manifest packaged_count",
+    ),
+  };
+}
+
+/**
+ * A package is for one event and one catalog. It states the crawl snapshot it
+ * was made for, and the target states the catalog of each crawl snapshot.
+ * Returns the generation of that crawl.
+ */
+function validateTarget(input: {
+  eventNumber: number;
+  manifest: PackageManifest;
+  snapshotRevision: string;
+  live: LiveState;
+}): number {
+  const { eventNumber, manifest, snapshotRevision, live } = input;
+  const target = `C${live.eventNumber} with catalog ${live.catalogVersion}`;
+  if (live.eventNumber !== eventNumber)
+    fail(
+      `--event-number is C${eventNumber}, but the live state is from ${target}.`,
+    );
+  if (manifest.eventNumber !== eventNumber)
+    fail(
+      `The package is for C${manifest.eventNumber}, but the target is ${target}.`,
+    );
+  const crawlOf = (revision: string) => {
+    const crawl = live.crawls.get(revision);
+    if (!crawl) return "a catalog that the target does not know";
+    return `catalog ${crawl.catalogVersion ?? `with source ${crawl.catalogSHA256}`}`;
+  };
+  if (manifest.snapshotRevision !== snapshotRevision)
+    fail(
+      `The package was made for crawl snapshot ${manifest.snapshotRevision} (${crawlOf(manifest.snapshotRevision)}), but --production-snapshot is ${snapshotRevision} (${crawlOf(snapshotRevision)}). Use the snapshot file of the package.`,
+    );
+  const crawl = live.crawls.get(manifest.snapshotRevision);
+  if (!crawl || crawl.catalogSHA256 !== live.catalogSHA256)
+    fail(
+      `The package was made for crawl snapshot ${manifest.snapshotRevision} (${crawlOf(manifest.snapshotRevision)}), but the target is ${target}.`,
+    );
+  return crawl.generation;
+}
+
+function refusalOf(input: {
+  live: LiveState;
+  changes: LabelChanges;
+  revision: string;
+  packageCrawlGeneration: number;
+  allowOlder: boolean;
+}): string | undefined {
+  const { live, changes } = input;
+  if (live.activeImport?.revision === input.revision)
+    return "This package is live already. There is nothing to import.";
+  if (input.allowOlder) return undefined;
+  const reasons: string[] = [];
+  if (
+    live.activeImport &&
+    input.packageCrawlGeneration < live.activeImport.crawlGeneration
+  )
+    reasons.push(
+      `the package is from crawl ${input.packageCrawlGeneration}, the live labels are from crawl ${live.activeImport.crawlGeneration}`,
+    );
+  if (changes.older.length > 0)
+    reasons.push(
+      `${changes.older.length} labels are older than the live label of the same post and model`,
+    );
+  if (changes.unknownAge.length > 0)
+    reasons.push(
+      `${changes.unknownAge.length} labels replace a different label of the same model, and the tool cannot tell which one is newer (labeling.labeled_at is missing)`,
+    );
+  return reasons.length === 0
+    ? undefined
+    : `Refused: ${reasons.join("; ")}. Pass --allow-older to import them anyway.`;
 }
 
 function parseIndex(contents: string): Map<string, AnalysisIndexEntry> {
@@ -487,11 +744,20 @@ function analysisImportStatements(input: {
   modelCount: number;
   records: PreparedRecord[];
   counts: ReturnType<typeof analysisCounts>;
+  condition: string;
 }): string[] {
   const { counts } = input;
+  // Once before the first row, and again before the activation: the live
+  // labels can change while a file of many megabytes runs.
+  const guard = guardStatement(
+    input.eventNumber,
+    input.condition,
+    "the live labels or the catalog changed after the check, prepare again",
+  );
   const statements = [
     "PRAGMA foreign_keys = ON;",
     `-- Immutable Shinagaki analysis ${input.revision} for C${input.eventNumber}.`,
+    guard,
     `INSERT INTO shinagaki_analysis_versions (event_number,revision,schema_version,source_archive_sha256,source_index_sha256,source_snapshot_revision,source_snapshot_generation,models_json,model_count,record_count,complete_count,partial_count,insufficient_count,product_count,offer_count,conflict_record_count,conflict_count,result_json_bytes,imported_at) VALUES (${input.eventNumber},${quote(input.revision)},1,${quote(input.sourceArchiveSHA256)},${quote(input.sourceIndexSHA256)},${quote(input.sourceSnapshotRevision)},${input.sourceSnapshotGeneration},${quote(input.modelsJSON)},${input.modelCount},${counts.recordCount},${counts.completeCount},${counts.partialCount},${counts.insufficientCount},${counts.productCount},${counts.offerCount},${counts.conflictRecordCount},${counts.conflictCount},${counts.resultJSONBytes},${input.importedAt}) ON CONFLICT(event_number,revision) DO NOTHING;`,
   ];
   for (const record of input.records) {
@@ -500,6 +766,7 @@ function analysisImportStatements(input: {
     );
   }
   statements.push(
+    guard,
     `INSERT INTO shinagaki_analysis_heads (event_number,revision,updated_at) SELECT version.event_number,version.revision,${input.importedAt} FROM shinagaki_analysis_versions AS version WHERE version.event_number=${input.eventNumber} AND version.revision=${quote(input.revision)} AND version.record_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.complete_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='complete') AND version.partial_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='partial') AND version.insufficient_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.status='insufficient') AND version.product_count=(SELECT SUM(record.product_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.offer_count=(SELECT SUM(record.offer_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.conflict_record_count=(SELECT COUNT(*) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision AND record.conflict_count>0) AND version.conflict_count=(SELECT SUM(record.conflict_count) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) AND version.result_json_bytes=(SELECT SUM(length(CAST(record.result_json AS BLOB))) FROM shinagaki_analysis_records AS record WHERE record.event_number=version.event_number AND record.revision=version.revision) ON CONFLICT(event_number) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at;`,
   );
   return statements;
@@ -540,73 +807,117 @@ function requiredString(value: unknown, label: string): string {
   return value;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const valueFlags = [
+  "--archive",
+  "--extracted",
+  "--production-snapshot",
+  "--live-state",
+  "--event-number",
+  "--imported-at",
+  "--output",
+];
+const switches = ["--print-live-query", "--allow-older", "--write"];
 
-function sha256(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
-function quote(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
-function fail(message: string): never {
-  throw new Error(message);
-}
+export type ShinagakiAnalysisImportCommand =
+  | { action: "print-live-query"; eventNumber: number }
+  | {
+      action: "prepare";
+      options: ShinagakiAnalysisImportOptions;
+      /** Set only with --write; without it the command writes nothing. */
+      outputPath?: string;
+    };
 
 export function parseShinagakiAnalysisImportArguments(
   arguments_: string[],
-): ShinagakiAnalysisImportOptions {
+): ShinagakiAnalysisImportCommand {
   const values = new Map<string, string>();
-  for (let index = 0; index < arguments_.length; index += 2) {
-    const key = arguments_[index];
-    const value = arguments_[index + 1];
-    if (!key?.startsWith("--") || !value)
-      fail("Arguments must be --key value pairs.");
-    values.set(key, value);
+  const flags = new Set<string>();
+  for (let index = 0; index < arguments_.length; index += 1) {
+    const key = arguments_[index]!;
+    if (switches.includes(key)) {
+      flags.add(key);
+    } else if (valueFlags.includes(key)) {
+      const value = arguments_[(index += 1)];
+      if (!value || value.startsWith("--")) fail(`${key} needs a value.`);
+      values.set(key, value);
+    } else {
+      fail(`Unknown argument ${key}.`);
+    }
   }
+  // An import replaces every analysis of its event, so the event is never
+  // guessed: a forgotten flag must not put another event's posts on C108.
+  const eventNumber = values.get("--event-number");
+  if (!eventNumber) fail("--event-number is required.");
+  if (flags.has("--print-live-query"))
+    return { action: "print-live-query", eventNumber: Number(eventNumber) };
   const archivePath = values.get("--archive");
   const extractedDirectory = values.get("--extracted");
   const productionSnapshotPath = values.get("--production-snapshot");
+  const liveStatePath = values.get("--live-state");
   const outputPath = values.get("--output");
-  const eventNumber = values.get("--event-number");
-  // An import replaces every analysis of its event, so the event is never
-  // guessed: a forgotten flag must not put another event's posts on C108.
   if (
     !archivePath ||
     !extractedDirectory ||
     !productionSnapshotPath ||
-    !outputPath ||
-    !eventNumber
+    !liveStatePath
   ) {
     fail(
-      "--archive, --extracted, --production-snapshot, --output, and --event-number are required.",
+      "--archive, --extracted, --production-snapshot, --live-state, and --event-number are required.",
     );
   }
+  if (flags.has("--write") && !outputPath) fail("--write needs --output.");
   return {
-    archivePath,
-    extractedDirectory,
-    productionSnapshotPath,
-    outputPath,
-    eventNumber: Number(eventNumber),
-    ...(values.get("--imported-at")
-      ? { importedAt: Number(values.get("--imported-at")) }
-      : {}),
+    action: "prepare",
+    options: {
+      archivePath,
+      extractedDirectory,
+      productionSnapshotPath,
+      liveStatePath,
+      eventNumber: Number(eventNumber),
+      allowOlder: flags.has("--allow-older"),
+      ...(values.has("--imported-at")
+        ? { importedAt: Number(values.get("--imported-at")) }
+        : {}),
+    },
+    ...(flags.has("--write") && outputPath ? { outputPath } : {}),
   };
 }
 
 async function main(): Promise<void> {
-  const summary = await prepareShinagakiAnalysisImport(
-    parseShinagakiAnalysisImportArguments(process.argv.slice(2)),
+  const command = parseShinagakiAnalysisImportArguments(process.argv.slice(2));
+  if (command.action === "print-live-query") {
+    process.stdout.write(`${liveStateQuery(command.eventNumber)}\n`);
+    return;
+  }
+  const plan = await planShinagakiAnalysisImport(command.options);
+  process.stdout.write(`${describeShinagakiAnalysisImport(plan)}\n`);
+  if (plan.refusal !== undefined) fail(plan.refusal);
+  if (command.outputPath === undefined) {
+    process.stdout.write(
+      "Dry run: no file was written. Add --write --output <file.sql> to write the import and its way back.\n",
+    );
+    return;
+  }
+  const { importPath, wayBackPath } = await writeShinagakiAnalysisImport(
+    plan,
+    command.outputPath,
   );
-  process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+  process.stdout.write(
+    `${JSON.stringify(plan.summary, null, 2)}\nImport:   ${importPath}\nWay back: ${wayBackPath}\n`,
+  );
 }
 
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  await main();
+  try {
+    await main();
+  } catch (error) {
+    // The message is for the operator; a stack hides it.
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exitCode = 1;
+  }
 }

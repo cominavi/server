@@ -136,10 +136,47 @@ for the browser and the CDN; `If-None-Match` returns 304. A new import can
 take up to ten minutes to reach a reader. A request with a query string is
 answered but not cached.
 
-`pnpm shinagaki:prepare` needs `--event-number`: an import replaces every
-analysis of its event. It accepts a post that the production snapshot attaches
-to one or more circles with high confidence. One archive imports once per
-event (`source_archive_sha256` is unique), so a later import needs a new tar.
+### Import of labels
+
+`pnpm shinagaki:prepare` checks a package of `cominavi-labeling package`
+(cominavi/collector) and writes the SQL of the import. It never opens a
+database, and it writes no file without `--write`. An import replaces every
+analysis of its event, so a package must hold all posts.
+
+```sh
+# 1. Read the target. Name it with --local or --remote each time. (Read-only.)
+pnpm exec wrangler d1 execute COMINAVI_DB --local --json \
+  --command "$(pnpm -s shinagaki:prepare --print-live-query --event-number 109)" > live.json
+# 2. Dry run: what the import would change.
+pnpm shinagaki:prepare --event-number 109 --archive package.tar --extracted package/ \
+  --production-snapshot updates.json --live-state live.json
+# 3. The same command with --write --output import.sql writes import.sql and import.way-back.sql.
+pnpm exec wrangler d1 execute COMINAVI_DB --local --file import.sql
+```
+
+`--extracted` is the output root of `package`, with `manifest.json` beside
+`output/`. `--production-snapshot` is the same file that `package` used.
+
+The report counts new, replaced, removed, and unchanged posts, and the items
+whose price changes. The tool refuses:
+
+- a package for another event or another crawl snapshot than its snapshot file,
+  or whose catalog is not the active catalog of the target;
+- a label whose `labeling.labeled_at` (RFC 3339) is before that of the live
+  label of the same post and model, a changed label when one of the two times
+  is missing, and a package from an earlier crawl than the live labels.
+  `--allow-older` permits these three.
+
+The SQL checks the target again, before its first row and before the
+activation. When the live labels or the catalog changed after step 1, it stops
+with `CHECK constraint failed` and changes nothing that a client sees; start
+again at step 1. The rows of earlier imports stay in the database, so the
+way-back file only moves the event back to them, or to no labels after a first
+import. It stops in the same way when another import is live.
+
+One archive imports once per event (`source_archive_sha256` is unique), so a
+later import needs a new tar. A post that the snapshot attaches to several
+circles with high confidence is accepted.
 
 ## Crawler ingress
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {
-  mkdirSync,
+  existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -9,160 +10,543 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 import {
+  describeShinagakiAnalysisImport,
   parseShinagakiAnalysisImportArguments,
-  prepareShinagakiAnalysisImport,
+  planShinagakiAnalysisImport,
+  type ShinagakiAnalysisImportPlan,
+  writeShinagakiAnalysisImport,
 } from "../tools/prepare-shinagaki-analysis-import";
+import {
+  liveStateQuery,
+  parseLiveState,
+} from "../tools/shinagaki-analysis-live";
+import {
+  addCatalog,
+  addCrawl,
+  type FixtureLabel,
+  shinagakiImportSchema,
+  writeLiveState,
+  writePackage,
+} from "./shinagaki-import-fixture";
 
-test("Shinagaki analysis import binds raw results to production WCIDs and activates only a complete version", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "cominavi-shinagaki-analysis-"));
-  try {
-    const extracted = join(directory, "extracted");
-    const results = join(extracted, "output/results");
-    mkdirSync(results, { recursive: true });
-    const archivePath = join(directory, "analysis.tar");
-    const snapshotPath = join(directory, "production.json");
-    const outputPath = join(directory, "import.sql");
-    writeFileSync(archivePath, "fixture archive bytes");
+const catalogVersion = "c109-v1-f1ade699491aed7f7c6b61aa";
+const catalogSHA256 = "9".repeat(64);
+const crawl = "a".repeat(64);
 
-    const complete = analysisResult("complete", 0.98, 2, 1, 0);
-    const partial = analysisResult("partial", 0.84, 1, 2, 1);
-    writeFileSync(join(results, "101.json"), JSON.stringify(complete, null, 2));
-    writeFileSync(join(results, "102.json"), JSON.stringify(partial, null, 2));
-    writeFileSync(
-      join(extracted, "output/index.jsonl"),
-      `${JSON.stringify(indexRow("101", "Alpha", "complete", 0.98, 2, 1))}\n${JSON.stringify(indexRow("102", "Beta", "partial", 0.84, 1, 2))}\n`,
-    );
-    const snapshotRevision = "a".repeat(64);
-    writeFileSync(
-      snapshotPath,
-      JSON.stringify({
-        publicationRevision: snapshotRevision,
-        publicationGeneration: 2,
-        updates: [
-          productionUpdate("101", "Alpha", 9001, "shinagaki"),
-          productionUpdate("102", "Beta", 9002, "cover"),
-          productionUpdate("102", "Beta", 9002, "shinagaki"),
-        ],
-      }),
-    );
+test("Shinagaki analysis import binds raw results to production WCIDs and activates only a complete version", async (t) => {
+  const target = fixture(t);
+  const labels = [
+    label("101", { wcIDs: [9001], products: [700, 800], offers: [1200] }),
+    label("102", {
+      wcIDs: [9002],
+      handle: "Beta",
+      status: "partial",
+      confidence: 0.84,
+      products: [500],
+      offers: [600, 900],
+      conflicts: 1,
+    }),
+  ];
+  const plan = await target.plan(labels);
+  const { summary } = plan;
+  assert.equal(summary.recordCount, 2);
+  assert.equal(summary.completeCount, 1);
+  assert.equal(summary.partialCount, 1);
+  assert.equal(summary.insufficientCount, 0);
+  assert.equal(summary.productCount, 3);
+  assert.equal(summary.offerCount, 3);
+  assert.equal(summary.conflictRecordCount, 1);
+  assert.equal(summary.conflictCount, 1);
+  assert.deepEqual(summary.models, { "claude-fixture": 2 });
+  assert.equal(summary.sourceSnapshotRevision, crawl);
+  assert.match(summary.revision, /^[0-9a-f]{64}$/);
+  assert.ok(summary.maximumStatementBytes < 100_000);
 
-    const summary = await prepareShinagakiAnalysisImport({
-      archivePath,
-      extractedDirectory: extracted,
-      productionSnapshotPath: snapshotPath,
-      outputPath,
-      eventNumber: 108,
-      importedAt: 1_786_700_000,
-    });
-    assert.equal(summary.recordCount, 2);
-    assert.equal(summary.completeCount, 1);
-    assert.equal(summary.partialCount, 1);
-    assert.equal(summary.insufficientCount, 0);
-    assert.equal(summary.productCount, 3);
-    assert.equal(summary.offerCount, 3);
-    assert.equal(summary.conflictRecordCount, 1);
-    assert.equal(summary.conflictCount, 1);
-    assert.deepEqual(summary.models, { "gpt-fixture": 2 });
-    assert.equal(summary.sourceSnapshotRevision, snapshotRevision);
-    assert.match(summary.revision, /^[0-9a-f]{64}$/);
-    assert.ok(summary.maximumStatementBytes < 100_000);
+  const { database } = target;
+  database.exec(plan.importSQL);
+  database.exec(plan.importSQL);
+  assert.deepEqual(
+    rows(
+      database,
+      `SELECT event_number, revision, record_count, product_count, offer_count,
+              conflict_record_count, conflict_count
+       FROM shinagaki_analysis_versions`,
+    ),
+    [
+      {
+        event_number: 109,
+        revision: summary.revision,
+        record_count: 2,
+        product_count: 3,
+        offer_count: 3,
+        conflict_record_count: 1,
+        conflict_count: 1,
+      },
+    ],
+  );
+  assert.deepEqual(
+    rows(
+      database,
+      `SELECT post_id, wc_id, author_handle, model, status, product_count,
+              offer_count, conflict_count, json_valid(result_json) AS valid
+       FROM shinagaki_analysis_records ORDER BY post_id`,
+    ),
+    [
+      {
+        post_id: "101",
+        wc_id: 9001,
+        author_handle: "Alpha",
+        model: "claude-fixture",
+        status: "complete",
+        product_count: 2,
+        offer_count: 1,
+        conflict_count: 0,
+        valid: 1,
+      },
+      {
+        post_id: "102",
+        wc_id: 9002,
+        author_handle: "Beta",
+        model: "claude-fixture",
+        status: "partial",
+        product_count: 1,
+        offer_count: 2,
+        conflict_count: 1,
+        valid: 1,
+      },
+    ],
+  );
+  assert.equal(target.head(), summary.revision);
+  assert.deepEqual(rows(database, "PRAGMA foreign_key_check"), []);
 
-    const database = new DatabaseSync(":memory:");
-    database.exec("PRAGMA foreign_keys = ON");
-    database.exec(`
-      CREATE TABLE crawler_snapshot_versions (
-        event_number INTEGER NOT NULL,
-        revision TEXT NOT NULL,
-        PRIMARY KEY (event_number, revision)
-      );
-      CREATE TABLE catalog_stable_circles (
-        comiket_no INTEGER NOT NULL,
-        wc_id INTEGER NOT NULL,
-        PRIMARY KEY (comiket_no, wc_id)
-      );
-      INSERT INTO crawler_snapshot_versions VALUES (108, '${snapshotRevision}');
-      INSERT INTO catalog_stable_circles VALUES (108, 9001), (108, 9002);
-    `);
-    database.exec(
-      readFileSync("migrations/0010_shinagaki_analysis.sql", "utf8"),
-    );
-    const sql = readFileSync(outputPath, "utf8");
-    database.exec(sql);
-    database.exec(sql);
-
-    assert.deepEqual(
-      database
-        .prepare(
-          `SELECT event_number, revision, record_count, product_count,
-                  offer_count, conflict_record_count, conflict_count
-           FROM shinagaki_analysis_versions`,
-        )
-        .all()
-        .map((row) => ({ ...row })),
-      [
-        {
-          event_number: 108,
-          revision: summary.revision,
-          record_count: 2,
-          product_count: 3,
-          offer_count: 3,
-          conflict_record_count: 1,
-          conflict_count: 1,
-        },
-      ],
-    );
-    assert.deepEqual(
-      database
-        .prepare(
-          `SELECT post_id, wc_id, author_handle, model, status, product_count,
-                  offer_count, conflict_count, json_valid(result_json) AS valid
-           FROM shinagaki_analysis_records ORDER BY post_id`,
-        )
-        .all()
-        .map((row) => ({ ...row })),
-      [
-        {
-          post_id: "101",
-          wc_id: 9001,
-          author_handle: "Alpha",
-          model: "gpt-fixture",
-          status: "complete",
-          product_count: 2,
-          offer_count: 1,
-          conflict_count: 0,
-          valid: 1,
-        },
-        {
-          post_id: "102",
-          wc_id: 9002,
-          author_handle: "Beta",
-          model: "gpt-fixture",
-          status: "partial",
-          product_count: 1,
-          offer_count: 2,
-          conflict_count: 1,
-          valid: 1,
-        },
-      ],
-    );
-    assert.deepEqual(
-      database
-        .prepare("SELECT event_number, revision FROM shinagaki_analysis_heads")
-        .all()
-        .map((row) => ({ ...row })),
-      [{ event_number: 108, revision: summary.revision }],
-    );
-    assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
-    database.close();
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  // A file that lost a row on the way never becomes active.
+  const second = fixture(t);
+  const partial = (await second.plan(labels)).importSQL
+    .split("\n")
+    .filter((line) => !line.includes(",'102',"))
+    .join("\n");
+  second.database.exec(partial);
+  assert.equal(second.head(), undefined);
 });
 
-test("the import command never guesses the event and rejects a post without a circle", async () => {
+test("a package for another event or catalog is refused, and the error names both", async (t) => {
+  const target = fixture(t);
+  const labels = [label("101")];
+
+  await assert.rejects(
+    target.plan(labels, { manifest: { event_number: 108 } }),
+    (error: Error) =>
+      error.message.includes("The package is for C108") &&
+      error.message.includes(`C109 with catalog ${catalogVersion}`),
+  );
+  await assert.rejects(
+    target.plan(labels, { eventNumber: 108, manifest: { event_number: 108 } }),
+    (error: Error) =>
+      error.message.includes("--event-number is C108") &&
+      error.message.includes(`C109 with catalog ${catalogVersion}`),
+  );
+
+  // The package judged the labels against another snapshot than the file that
+  // files them: circle 42 there can be circle 77 here.
+  const other = "b".repeat(64);
+  addCrawl(target.database, 109, other, 2, catalogSHA256);
+  await assert.rejects(
+    target.plan(labels, { manifest: { source_snapshot_revision: other } }),
+    (error: Error) =>
+      error.message.includes(other) &&
+      error.message.includes(crawl) &&
+      error.message.includes(catalogVersion),
+  );
+
+  // A crawl that the target never published.
+  await assert.rejects(
+    target.plan(labels, { snapshotRevision: "c".repeat(64) }),
+    (error: Error) =>
+      error.message.includes("c".repeat(64)) &&
+      error.message.includes("a catalog that the target does not know") &&
+      error.message.includes(catalogVersion),
+  );
+
+  // The catalog of the event was replaced after the package was made.
+  addCatalog(target.database, 109, "c109-v2-new", "8".repeat(64), [9001]);
+  await assert.rejects(
+    target.plan(labels),
+    (error: Error) =>
+      error.message.includes(`(catalog ${catalogVersion})`) &&
+      error.message.includes("C109 with catalog c109-v2-new"),
+  );
+});
+
+test("a package needs its manifest, and the manifest must fit the labels", async (t) => {
+  const target = fixture(t);
+  await assert.rejects(
+    target.plan([label("101")], { manifest: { packaged_count: 2 } }),
+    /states 2 labels, but output\/results has 1/,
+  );
+  const options = target.package([label("101")]);
+  rmSync(join(options.extractedDirectory, "manifest.json"));
+  await assert.rejects(
+    planShinagakiAnalysisImport({
+      ...options,
+      liveStatePath: target.liveState(),
+    }),
+    /no readable manifest\.json/,
+  );
+});
+
+test("a label older than the live label of the same post and model needs --allow-older", async (t) => {
+  const target = fixture(t);
+  const at = (hour: number) => `2026-12-24T${hour}:00:00Z`;
+  target.database.exec(
+    (
+      await target.plan([
+        label("101", { labeledAt: at(12), products: [500] }),
+        label("102", { labeledAt: at(12), products: [500] }),
+        label("103", { labeledAt: at(12), products: [500] }),
+        label("104", { labeledAt: at(12), products: [500] }),
+        label("105", { products: [500] }),
+      ])
+    ).importSQL,
+  );
+  const live = target.head();
+  const next = [
+    label("101", { labeledAt: at(11), products: [900] }),
+    // The same instant in another time zone is not older.
+    label("102", {
+      labeledAt: "2026-12-24T21:00:00+09:00",
+      products: [900],
+    }),
+    label("103", { labeledAt: at(13), products: [900] }),
+    // The rule is for one model: another reader can have read it earlier.
+    label("104", { labeledAt: at(11), products: [900], model: "other" }),
+    label("105", { products: [500] }),
+  ];
+
+  const refused = await target.plan(next);
+  assert.deepEqual(refused.changes.older, ["101"]);
+  assert.deepEqual(refused.changes.unknownAge, []);
+  assert.deepEqual(refused.changes.otherModel, ["104"]);
+  assert.match(refused.refusal ?? "", /1 labels are older/);
+  assert.match(refused.refusal ?? "", /--allow-older/);
+  const output = join(target.directory, "refused.sql");
+  await assert.rejects(writeShinagakiAnalysisImport(refused, output), /older/);
+  assert.deepEqual(sqlFiles(target.directory), []);
+  assert.equal(target.head(), live);
+
+  const allowed = await target.plan(next, { allowOlder: true });
+  assert.equal(allowed.refusal, undefined);
+  assert.deepEqual(allowed.changes.older, ["101"]);
+  target.database.exec(allowed.importSQL);
+  assert.equal(target.head(), allowed.summary.revision);
+
+  // Without a time on both sides, the tool does not guess.
+  const unknown = await target.plan([
+    ...next.slice(0, 4),
+    label("105", { labeledAt: at(13), products: [900] }),
+  ]);
+  assert.deepEqual(unknown.changes.older, []);
+  assert.deepEqual(unknown.changes.unknownAge, ["105"]);
+  assert.match(unknown.refusal ?? "", /cannot tell which one is newer/);
+
+  await assert.rejects(
+    target.plan([label("101", { labeledAt: "yesterday" })]),
+    /labeled_at of label 101/,
+  );
+});
+
+test("a package from an earlier crawl than the live labels needs --allow-older", async (t) => {
+  const target = fixture(t);
+  const newer = "b".repeat(64);
+  addCrawl(target.database, 109, newer, 2, catalogSHA256);
+  target.database.exec(
+    (
+      await target.plan([label("101"), label("102")], {
+        snapshotRevision: newer,
+        snapshotGeneration: 2,
+      })
+    ).importSQL,
+  );
+  // The labels are equal, so only the crawl shows that this package is old.
+  const old = await target.plan([label("101")]);
+  assert.deepEqual(old.changes.unchanged, ["101"]);
+  assert.deepEqual(old.changes.removed, ["102"]);
+  assert.match(
+    old.refusal ?? "",
+    /from crawl 1, the live labels are from crawl 2/,
+  );
+  assert.equal(
+    (await target.plan([label("101")], { allowOlder: true })).refusal,
+    undefined,
+  );
+});
+
+test("the report counts what an import changes before a file exists", async (t) => {
+  const target = fixture(t);
+  const first = await target.plan([
+    label("101", { products: [500] }),
+    label("102", { products: [500, 700], offers: [1000], model: "text" }),
+    label("103", { products: [500] }),
+  ]);
+  assert.match(describeShinagakiAnalysisImport(first), /Live labels: none/);
+  assert.deepEqual(first.changes.added, ["101", "102", "103"]);
+  target.database.exec(first.importSQL);
+
+  const plan = await target.plan([
+    label("101", { products: [500] }),
+    // The first price changes, the second is not sure any more, the set stays,
+    // and one item is new.
+    label("102", { products: [600, null, 300], offers: [1000] }),
+    label("104", { products: [500] }),
+  ]);
+  assert.deepEqual(plan.changes, {
+    added: ["104"],
+    replaced: ["102"],
+    removed: ["103"],
+    unchanged: ["101"],
+    otherModel: ["102"],
+    older: [],
+    unknownAge: [],
+    priceChanges: [
+      { postID: "102", item: "item 本1", from: [500], to: [600] },
+      { postID: "102", item: "item 本2", from: [700], to: [null] },
+    ],
+    itemsAdded: 1,
+    itemsRemoved: 0,
+  });
+  const report = describeShinagakiAnalysisImport(plan);
+  for (const line of [
+    `Target: C109, catalog ${catalogVersion}`,
+    `Live labels: 3 posts, import ${first.summary.revision}`,
+    "  new        1",
+    "  replaced   1 (1 by a label of another model)",
+    "  removed    1",
+    "  unchanged  1",
+    "Prices changed: 2 items in 1 posts",
+    '  102 "item 本1": 500 -> 600',
+    '  102 "item 本2": 700 -> no price',
+    "Removed posts:",
+    "  103",
+  ])
+    assert.ok(report.split("\n").includes(line), `${line}\n---\n${report}`);
+  assert.deepEqual(sqlFiles(target.directory), []);
+
+  // The same package again is no import.
+  target.database.exec(plan.importSQL);
+  const again = await target.plan([
+    label("101", { products: [500] }),
+    label("102", { products: [600, null, 300], offers: [1000] }),
+    label("104", { products: [500] }),
+  ]);
+  assert.match(again.refusal ?? "", /live already/);
+});
+
+test("items are compared by their printed name, also when a name repeats", async (t) => {
+  const target = fixture(t);
+  const named = (items: [string | null, number | null][]) => ({
+    items: items.map(([name, price], index) => ({
+      id: `product_00${index + 1}`,
+      name_original: name,
+      price_jpy: price,
+    })),
+  });
+  target.database.exec(
+    (
+      await target.plan([
+        label("101", {
+          model: "text",
+          ...named([
+            ["新刊", 500],
+            ["グッズ", 300],
+            ["グッズ", 800],
+            ["__proto__", 100],
+            [null, 50],
+          ]),
+        }),
+      ])
+    ).importSQL,
+  );
+  // Another order and other ids; one of the two prices of a repeated name.
+  const { changes } = await target.plan([
+    label("101", {
+      ...named([
+        ["グッズ", 800],
+        ["グッズ", 400],
+        [" 新刊 ", 500],
+        [null, 50],
+        ["__proto__", 200],
+      ]),
+    }),
+  ]);
+  assert.deepEqual(changes.priceChanges, [
+    { postID: "101", item: "item グッズ", from: [300, 800], to: [400, 800] },
+    { postID: "101", item: "item __proto__", from: [100], to: [200] },
+  ]);
+  // The item without a name got another id, so it is not the same item.
+  assert.equal(changes.itemsAdded, 1);
+  assert.equal(changes.itemsRemoved, 1);
+});
+
+test("the way back restores the earlier labels, also when there were none", async (t) => {
+  const target = fixture(t);
+  const { database } = target;
+  const live = () =>
+    rows(
+      database,
+      `SELECT record.*, head.updated_at FROM shinagaki_analysis_heads AS head
+       JOIN shinagaki_analysis_records AS record USING (event_number, revision)
+       ORDER BY post_id`,
+    );
+  const first = await target.plan([label("101", { model: "text" })]);
+  const firstFiles = await writeShinagakiAnalysisImport(
+    first,
+    join(target.directory, "first.sql"),
+  );
+  assert.equal(
+    firstFiles.wayBackPath,
+    join(target.directory, "first.way-back.sql"),
+  );
+  database.exec(readFileSync(firstFiles.importPath, "utf8"));
+  const before = live();
+  assert.equal(before.length, 1);
+
+  const second = await target.plan([
+    label("101", { products: [900] }),
+    label("102"),
+  ]);
+  const secondFiles = await writeShinagakiAnalysisImport(
+    second,
+    join(target.directory, "second.sql"),
+  );
+  database.exec(readFileSync(secondFiles.importPath, "utf8"));
+  assert.equal(live().length, 2);
+
+  // The way back of the first import must not remove the second one.
+  assert.throws(
+    () => database.exec(readFileSync(firstFiles.wayBackPath, "utf8")),
+    /constraint failed/,
+  );
+  assert.equal(live().length, 2);
+
+  database.exec(readFileSync(secondFiles.wayBackPath, "utf8"));
+  assert.deepEqual(live(), before);
+  database.exec(readFileSync(secondFiles.wayBackPath, "utf8"));
+  assert.deepEqual(live(), before);
+
+  // The withdrawn import can go live again, and be withdrawn again.
+  database.exec(readFileSync(secondFiles.importPath, "utf8"));
+  assert.equal(live().length, 2);
+  database.exec(readFileSync(secondFiles.wayBackPath, "utf8"));
+  database.exec(readFileSync(firstFiles.wayBackPath, "utf8"));
+  assert.equal(target.head(), undefined);
+
+  // The second import was checked against the first one, which is gone now.
+  assert.throws(
+    () => database.exec(readFileSync(secondFiles.importPath, "utf8")),
+    /constraint failed/,
+  );
+  assert.equal(target.head(), undefined);
+});
+
+test("the way back refuses when the earlier labels are not complete", async (t) => {
+  const target = fixture(t);
+  const first = await target.plan([label("101", { model: "text" })]);
+  target.database.exec(first.importSQL);
+  const second = await target.plan([label("101"), label("102")]);
+  target.database.exec(second.importSQL);
+  target.database.exec(
+    `DELETE FROM shinagaki_analysis_records WHERE revision = '${first.summary.revision}'`,
+  );
+  assert.throws(
+    () => target.database.exec(second.wayBackSQL),
+    /constraint failed/,
+  );
+  assert.equal(target.head(), second.summary.revision);
+});
+
+test("the SQL stops when the target changed after the check", async (t) => {
+  const target = fixture(t);
+  const { database } = target;
+  const old = await target.plan([label("101", { products: [500] })]);
+  const newer = await target.plan([label("101", { products: [900] })]);
+  database.exec(newer.importSQL);
+  // An old SQL file after a newer import: the finding F5.
+  assert.throws(() => database.exec(old.importSQL), /constraint failed/);
+  assert.equal(target.head(), newer.summary.revision);
+  assert.equal(
+    rows(database, "SELECT * FROM shinagaki_analysis_versions").length,
+    1,
+  );
+
+  // Another import becomes live while the rows of this one are written.
+  const next = await target.plan(
+    [label("101", { products: [700] }), label("102")],
+    { allowOlder: true },
+  );
+  const statements = next.importSQL.trim().split("\n");
+  database.exec(statements.slice(0, -2).join("\n"));
+  database.exec("DELETE FROM shinagaki_analysis_heads");
+  assert.throws(
+    () => database.exec(statements.slice(-2).join("\n")),
+    /constraint failed/,
+  );
+  assert.equal(target.head(), undefined);
+
+  const replaced = fixture(t);
+  const plan = await replaced.plan([label("101")]);
+  addCatalog(replaced.database, 109, "c109-v2-new", "8".repeat(64), [9001]);
+  assert.throws(() => replaced.database.exec(plan.importSQL), /constraint/);
+  assert.equal(replaced.head(), undefined);
+});
+
+test("writing never replaces a file and leaves no half pair", async (t) => {
+  const target = fixture(t);
+  const plan = await target.plan([label("101")]);
+  const output = join(target.directory, "import.sql");
+  writeFileSync(output, "kept");
+  await assert.rejects(writeShinagakiAnalysisImport(plan, output), /EEXIST/);
+  assert.equal(readFileSync(output, "utf8"), "kept");
+  assert.ok(!existsSync(join(target.directory, "import.way-back.sql")));
+
+  rmSync(output);
+  writeFileSync(join(target.directory, "import.way-back.sql"), "kept");
+  await assert.rejects(writeShinagakiAnalysisImport(plan, output), /EEXIST/);
+  assert.ok(!existsSync(output));
+});
+
+test("the live state must be a complete answer to the live query", async (t) => {
+  const target = fixture(t);
+  assert.throws(() => liveStateQuery(0), /Event number/);
+  target.database.exec(
+    (await target.plan([label("101"), label("102")])).importSQL,
+  );
+  const answer = JSON.parse(readFileSync(target.liveState(), "utf8")) as [
+    { results: { kind: string }[]; success: boolean },
+  ];
+  const parse = (results: unknown[], success = true) =>
+    parseLiveState(JSON.stringify([{ results, success }]));
+  const { results } = answer[0];
+  assert.equal(parse(results).labels.size, 2);
+  // Cut off, failed, empty, or the answer to something else.
+  assert.throws(() => parse(results.slice(0, -1)), /has 1 labels.*has 2/);
+  assert.throws(() => parse(results, false), /one successful wrangler/);
+  assert.throws(() => parse([]), /no row for the event/);
+  assert.throws(
+    () => parse([...results, { kind: "other", value: "{}" }]),
+    /does not return/,
+  );
+  assert.throws(() => parseLiveState("wrangler 4"), /not valid JSON/);
+  // An event whose catalog is not published has nothing to file labels under.
+  target.database.exec("UPDATE catalog_events SET active_version_id = NULL");
+  assert.throws(
+    () => parseLiveState(readFileSync(target.liveState(), "utf8")),
+    /no published catalog for C109/,
+  );
+});
+
+test("the import command never guesses the event and writes only with --write", () => {
   const paths = [
     "--archive",
     "a.tar",
@@ -170,118 +554,158 @@ test("the import command never guesses the event and rejects a post without a ci
     "x",
     "--production-snapshot",
     "s.json",
+    "--live-state",
+    "l.json",
     "--output",
     "o.sql",
   ];
+  const event = ["--event-number", "109"];
+  const parse = parseShinagakiAnalysisImportArguments;
   // An import replaces every analysis of its event; the default used to be 108.
+  assert.throws(() => parse(paths), /--event-number/);
+  assert.throws(() => parse(["--print-live-query"]), /--event-number/);
+  assert.deepEqual(parse([...paths, ...event]), {
+    action: "prepare",
+    options: {
+      archivePath: "a.tar",
+      extractedDirectory: "x",
+      productionSnapshotPath: "s.json",
+      liveStatePath: "l.json",
+      eventNumber: 109,
+      allowOlder: false,
+    },
+  });
+  const written = parse(["--write", ...paths, "--allow-older", ...event]);
+  assert.ok(written.action === "prepare");
+  assert.equal(written.outputPath, "o.sql");
+  assert.equal(written.options.allowOlder, true);
+  assert.deepEqual(parse(["--print-live-query", ...event]), {
+    action: "print-live-query",
+    eventNumber: 109,
+  });
   assert.throws(
-    () => parseShinagakiAnalysisImportArguments(paths),
-    /--event-number/,
+    () => parse([...paths.slice(0, 8), ...event, "--write"]),
+    /--write needs --output/,
   );
-  assert.equal(
-    parseShinagakiAnalysisImportArguments([...paths, "--event-number", "109"])
-      .eventNumber,
-    109,
-  );
-
-  const directory = mkdtempSync(join(tmpdir(), "cominavi-shinagaki-analysis-"));
-  try {
-    const extracted = join(directory, "extracted");
-    mkdirSync(join(extracted, "output/results"), { recursive: true });
-    writeFileSync(join(directory, "analysis.tar"), "fixture archive bytes");
-    writeFileSync(
-      join(extracted, "output/results/101.json"),
-      JSON.stringify(analysisResult("complete", 0.98, 2, 1, 0)),
-    );
-    writeFileSync(
-      join(extracted, "output/index.jsonl"),
-      `${JSON.stringify(indexRow("101", "Alpha", "complete", 0.98, 2, 1))}\n`,
-    );
-    const orphan = productionUpdate("101", "Alpha", 9001, "shinagaki");
-    writeFileSync(
-      join(directory, "production.json"),
-      JSON.stringify({
-        publicationRevision: "a".repeat(64),
-        publicationGeneration: 2,
-        updates: [{ ...orphan, circles: [] }],
-      }),
-    );
-    await assert.rejects(
-      prepareShinagakiAnalysisImport({
-        archivePath: join(directory, "analysis.tar"),
-        extractedDirectory: extracted,
-        productionSnapshotPath: join(directory, "production.json"),
-        outputPath: join(directory, "import.sql"),
-        eventNumber: 109,
-        importedAt: 1_798_000_000,
-      }),
-      /Shinagaki post of a circle/,
-    );
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  assert.throws(() => parse([...paths.slice(0, 6), ...event]), /--live-state/);
+  assert.throws(() => parse([...paths, ...event, "--allow-odler"]), /Unknown/);
+  assert.throws(() => parse([...paths, "--event-number"]), /needs a value/);
+  assert.throws(() => parse(["--output", "--write", ...event]), /needs a/);
 });
 
-function indexRow(
-  postID: string,
-  handle: string,
-  status: "complete" | "partial",
-  confidence: number,
-  productCount: number,
-  offerCount: number,
-) {
+test("a post without a circle is rejected", async (t) => {
+  await assert.rejects(
+    fixture(t).plan([label("101", { wcIDs: [] })]),
+    /Shinagaki post of a circle/,
+  );
+});
+
+interface PackageOverrides {
+  eventNumber?: number;
+  snapshotRevision?: string;
+  snapshotGeneration?: number;
+  manifest?: Record<string, unknown>;
+}
+
+function fixture(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "cominavi-shinagaki-analysis-"));
+  const database = new DatabaseSync(":memory:");
+  t.after(() => {
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  database.exec("PRAGMA foreign_keys = ON");
+  database.exec(shinagakiImportSchema);
+  addCatalog(database, 109, catalogVersion, catalogSHA256, [9001, 9002]);
+  addCrawl(database, 109, crawl, 1, catalogSHA256);
+  let count = 0;
+  const packageOf = (
+    labels: FixtureLabel[],
+    overrides: PackageOverrides = {},
+  ) =>
+    writePackage(join(directory, `package-${(count += 1)}`), {
+      eventNumber: 109,
+      snapshotRevision: crawl,
+      snapshotGeneration: 1,
+      labels,
+      ...overrides,
+    });
+  const liveState = () =>
+    writeLiveState(database, 109, join(directory, "live.json"));
   return {
-    tweet_id: postID,
-    tweet_url: `https://x.com/${handle}/status/${postID}`,
-    author_handle: handle,
-    model: "gpt-fixture",
-    status,
-    overall_confidence: confidence,
-    product_count: productCount,
-    offer_count: offerCount,
+    directory,
+    database,
+    package: packageOf,
+    liveState,
+    plan: (
+      labels: FixtureLabel[],
+      {
+        allowOlder,
+        ...overrides
+      }: PackageOverrides & { allowOlder?: boolean } = {},
+    ): Promise<ShinagakiAnalysisImportPlan> =>
+      planShinagakiAnalysisImport({
+        ...packageOf(labels, overrides),
+        liveStatePath: liveState(),
+        importedAt: 1_798_000_000 + count,
+        ...(allowOlder === undefined ? {} : { allowOlder }),
+      }),
+    head: () =>
+      rows(database, "SELECT revision FROM shinagaki_analysis_heads")[0]
+        ?.revision,
   };
 }
 
-function analysisResult(
-  status: "complete" | "partial",
-  confidence: number,
-  productCount: number,
-  offerCount: number,
-  conflictCount: number,
-) {
-  return {
-    circle: { circle_name: "Fixture" },
-    conflicts: Array.from({ length: conflictCount }, () => ({
-      field: "price",
-    })),
-    event: { name: "コミックマーケット108" },
-    genre_analysis: {},
-    missing_information: [],
-    offers: Array.from({ length: offerCount }, (_, index) => ({ id: index })),
-    overall_confidence: confidence,
-    products: Array.from({ length: productCount }, (_, index) => ({
-      id: index,
-    })),
-    purchase_summary: {},
-    status,
-    uncertainties: [],
-  };
-}
-
-function productionUpdate(
+function label(
   postID: string,
-  handle: string,
-  wcID: number,
-  stateKind: "shinagaki" | "cover",
-) {
+  options: {
+    wcIDs?: number[];
+    handle?: string;
+    model?: string;
+    status?: "complete" | "partial";
+    confidence?: number;
+    products?: (number | null)[];
+    items?: unknown[];
+    offers?: (number | null)[];
+    conflicts?: number;
+    labeledAt?: string;
+  } = {},
+): FixtureLabel {
+  const priced = (name: string, prices: (number | null)[]) =>
+    prices.map((price, index) => ({
+      id: `${name}_${index + 1}`,
+      name_original: `${name}${index + 1}`,
+      price_jpy: price,
+    }));
   return {
-    stateKind,
-    confidence: "high",
-    post: {
-      id: postID,
-      author: { handle },
-      media: [{ key: `${postID}-media` }],
+    postID,
+    handle: options.handle ?? "Alpha",
+    wcIDs: options.wcIDs ?? [9001],
+    model: options.model ?? "claude-fixture",
+    result: {
+      status: options.status ?? "complete",
+      overall_confidence: options.confidence ?? 0.98,
+      event: { name: "コミックマーケット109" },
+      circle: { participation_type: "direct" },
+      products: options.items ?? priced("本", options.products ?? [500]),
+      offers: priced("セット", options.offers ?? []),
+      conflicts: Array.from({ length: options.conflicts ?? 0 }, () => ({
+        field: "price",
+      })),
+      ...(options.labeledAt === undefined
+        ? {}
+        : { labeling: { labeled_at: options.labeledAt } }),
     },
-    circles: [{ wcID }],
   };
+}
+
+function rows(database: DatabaseSync, query: string) {
+  return database
+    .prepare(query)
+    .all()
+    .map((row) => ({ ...row }));
+}
+
+function sqlFiles(directory: string): string[] {
+  return readdirSync(directory).filter((name) => name.endsWith(".sql"));
 }
