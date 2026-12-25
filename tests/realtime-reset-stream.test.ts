@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   decodeSnapshotEventSlice,
+  renderedSnapshotCapacity,
   renderSnapshotUpdates,
   renderedSnapshotObjectKey,
   snapshotEventSlices,
@@ -414,6 +415,45 @@ test("publication and rebuild render the same bytes from unsorted publisher JSON
   const lazy = published.bucket.objects.get(key!)!;
   assert.deepEqual(lazy.bytes, eager.bytes);
   assert.deepEqual(lazy.customMetadata, eager.customMetadata);
+});
+
+test("a feed that is larger than its snapshot is rendered into one buffer", async () => {
+  const fixture = createFixture();
+  const events = Array.from({ length: 200 }, (_, index) =>
+    attendanceEvent(String(2090000000000000000n + BigInt(index)), 303),
+  );
+  const sizes = new Map<string, { bytes: number; buffer: number }>();
+  const { put } = fixture.bucket.binding;
+  fixture.bucket.binding.put = (async (
+    key: string,
+    value: Uint8Array,
+    options,
+  ) => {
+    sizes.set(key, {
+      bytes: value.byteLength,
+      buffer: value.buffer.byteLength,
+    });
+    return put(key, value, options);
+  }) as typeof put;
+  await publishSnapshot(fixture, events);
+  await settleBackground();
+
+  const [renderedKey] = fixture.bucket.renderedKeys();
+  const rendered = sizes.get(renderedKey!)!;
+  const [stored] = [...sizes].flatMap(([key, size]) =>
+    key === renderedKey ? [] : [size],
+  );
+  assert.equal(sizes.size, 2);
+  assert.ok(rendered.bytes > stored!.bytes);
+  // A second buffer would be at least a quarter larger than the first.
+  assert.equal(
+    rendered.buffer,
+    renderedSnapshotCapacity({
+      byteCount: stored!.bytes,
+      updateCount: events.length,
+    }),
+  );
+  await assertSameAsGeneralFeed(fixture, firstLaunch);
 });
 
 test("the publication is active before it is rendered and survives a failed render", async () => {

@@ -15,6 +15,7 @@ import {
   decodeSnapshotEventSlice,
   hasRenderedSnapshot,
   openRenderedSnapshot,
+  renderedSnapshotCapacity,
   renderSnapshotUpdates,
   snapshotEventSlices,
   storeRenderedSnapshot,
@@ -379,7 +380,7 @@ async function renderStoredSnapshot(
     })(),
     identity.publicationCursor,
     serializeSnapshotUpdate,
-    row.byteCount,
+    renderedSnapshotCapacity(row),
   );
   if (rendered.updateCount !== row.updateCount) {
     throw new ServiceError(
