@@ -64,6 +64,23 @@ export function renderedSnapshotObjectKey(
 }
 
 /**
+ * Room for what an update adds to its stored event: the cursor, a copy of the
+ * post time and the circle name, which is empty when the event has none.
+ */
+const addedBytesPerUpdate = 64;
+
+/**
+ * The first buffer size for a render. With enough room the render writes into
+ * one buffer; a buffer that grows exists twice during the copy.
+ */
+export function renderedSnapshotCapacity(stored: {
+  byteCount: number;
+  updateCount: number;
+}): number {
+  return stored.byteCount + stored.updateCount * addedBytesPerUpdate;
+}
+
+/**
  * Renders events in their given order, which must be ascending by event key
  * in code-unit order. That is the order a validated snapshot stores and the
  * order shipped iOS requires among updates that share a cursor.
