@@ -4,173 +4,114 @@ export const en: SiteCopy = {
   languageLabel: "Language",
 
   home: {
-    documentTitle: "ComiNavi: unofficial navigation app for Comiket",
+    documentTitle:
+      "ComiNavi: C109 venue map and circle search (unofficial app for Comiket visitors)",
     documentDescription:
-      "ComiNavi is an unofficial navigation app for Comiket. It connects catalog research, circle search, the venue map, and route planning.",
+      "ComiNavi is an unofficial app for Comic Market (Comiket) visitors: circle search, a venue map down to each table, item lists, and a shopping list you share with friends. Ready for C109, Dec 29–31 at Tokyo Big Sight. Free for iPhone and iPad.",
     nav: {
       homeLabel: "ComiNavi home",
       navigationLabel: "On this page",
-      ready: "C109",
-      features: "Features",
-      sharedPlans: "Shared Plans",
-      privacy: "Privacy",
+      ready: "Get ready for C109",
     },
     hero: {
-      title: "From research to the hall, without losing your way.",
-      subtitle: "Unofficial navigation app for Comiket",
-      lead: "Find. Save. {{Plan together in real time.}} Then find your way in the hall. ComiNavi joins your Comiket preparation and the day itself into one route.",
-      storePlatforms: "iPhone / iPad",
+      badge: "Ready for C109. Free.",
+      title: "Never get {{lost}} in the halls.",
+      subtitle: "The unofficial app for Comic Market (Comiket) visitors",
       storeAction: "Get it on the App Store",
-      storeActionLabel: "Get it on the App Store (external site)",
-      testFlight: "Try the beta on TestFlight",
-      seeReady: "What to do before C109",
-      seeFeatures: "See what it does",
+      storeNote: "Free for iPhone / iPad",
     },
-    route: {
-      label: "Three moments that ComiNavi connects",
-      stops: [
-        {
-          title: "Search and discover",
-          description:
-            "From the catalog and search to works you did not know yet.",
-        },
-        {
-          title: "Plan in {{real time}}",
-          description:
-            "Changes to circles, notes, and what to buy reach everyone's plan right away.",
-        },
-        {
-          title: "Find your way in the hall",
-          description:
-            "Saved places and routes, for a day without getting lost.",
-        },
-      ],
+    demo: {
+      label: "A 15-second silent video of ComiNavi in use",
+      pause: "Pause video",
+      play: "Play video",
+      map: "Map",
+      search: "Search",
+      menu: "Item lists",
+      shared: "Shared Plans",
     },
-    thought: {
-      label: "What ComiNavi believes",
-      text: "A day with the things you love starts while you prepare.",
+    map: {
+      title: "A {{map}} down to every table.",
+      text: "Every C109 hall, sharp at any zoom.",
+      plan: "Plan",
+      favorite: "Favorite",
+      credit: "© OpenStreetMap contributors. Colors are examples.",
+      hallAlt:
+        "Map of a Tokyo Big Sight hall that draws every table, with planned circles in green and favorites in orange",
+      circleAlt:
+        "A table tapped on the map, with the details of its circles open",
     },
-    features: {
-      title: "The tools you need, in the order of your day.",
-      description:
-        "Not more features for their own sake, but a clear view of what to do next. The time you research and the time you walk feel like one flow.",
-      detailsLabel: "Key points",
-      phases: [
-        {
-          title: "Research properly before you go.",
-          description:
-            "Meet circles you did not know yet, and keep what interests you in your own words. The time you spend with the catalog becomes solid preparation for the day.",
-          features: [
-            {
-              title: "Flip through the catalog and discover.",
-              description:
-                "See the circle cuts in a gallery. Take in each block as you browse, and come across works you did not know.",
-              details: ["Cut gallery", "By block", "iPhone / iPad"],
-            },
-            {
-              title: "Get to know a circle in depth.",
-              description:
-                "Authors, descriptions, and social links sit in one detail screen. Keep track of why a circle caught your eye, then move on to the next find.",
-              details: [
-                "Circle details",
-                "Author and description",
-                "Social links",
-              ],
-            },
-            {
-              title: "Find it from the words you remember.",
-              description:
-                "Search circle names, author names, and descriptions together. Take a result to the venue map and check where it is.",
-              details: [
-                "Search across fields",
-                "Highlight on map",
-                "Result count",
-              ],
-            },
-            {
-              title: "Save it with your reason to go.",
-              description:
-                "Mark circles with colors and save them with a short memo. Sync with Circle.ms is there for those who want it.",
-              details: ["Colors", "Memo", "Circle.ms sync"],
-            },
-          ],
-        },
-        {
-          title: "Get around the venue without getting lost.",
-          description:
-            "Even in a large venue, keep only what you need at hand. Your saved circles and your current location together show where to go next.",
-          features: [
-            {
-              title: "See the whole venue at your fingertips.",
-              description:
-                "A venue map that you can pan, zoom, and rotate. Switch days and halls, and get your own feel for the whole floor.",
-              details: ["Pan, zoom, rotate", "Switch days", "Switch halls"],
-            },
-            {
-              title: "Lay the genres over the map.",
-              description:
-                "Show where each genre sits on the map. See the clusters that form in the venue, and the detours you did not plan.",
-              details: ["Genre layer", "Layout overview", "Show or hide"],
-            },
-            {
-              title: "Build an order with fewer detours.",
-              description:
-                "Put your saved circles in an order that is easy to walk. Check the next stop on the map and shape the flow of your day.",
-              details: [
-                "Automatic route order",
-                "Visit order",
-                "Saved circles on the map",
-              ],
-            },
-          ],
-        },
-      ],
+    search: {
+      title: "{{Search}} names and descriptions at once.",
+      text: "Found a circle? Go straight to it on the map.",
+      resultsAlt:
+        "Search results for “cat” in Japanese, shown as a grid of circle cuts",
+      detailsAlt: "Circle details with its location and the items to buy",
+    },
+    menu: {
+      title: "{{Item lists}}, right on the circle’s page.",
+      text: "Matched automatically from public posts on X, with prices at a glance.",
+      alt: "A circle’s page with its item list picture, item names, and prices",
     },
     shared: {
-      title: "Everyone's changes, [[in {{real time}},]] in one plan.",
-      description:
-        "With Shared Plans, you share the circles you want to visit, notes, and what to buy with friends in real time. Each change arrives right away, so everyone can check who wants what, and who can go and buy it, in the same plan.",
-      points: [
-        "Share circles and notes",
-        "Sort out what to buy and who buys it",
-        "Share changes in real time",
+      title: "Shop together in {{real time}}.",
+      text: "Who buys it? Is it bought yet? One plan has the answer.",
+      planAlt: "A Shared Plan with each friend’s items and their status",
+      itemAlt: "The screen that settles who wants an item and who buys it",
+    },
+    faq: {
+      title: "Questions",
+      items: [
+        {
+          question: "Is this an official app?",
+          answer:
+            "No. ComiNavi is an unofficial app. It is not an official app of the Comic Market Committee, COMIKET Inc., or Circle.ms.",
+        },
+        {
+          question: "Is it free?",
+          answer:
+            "The app is free. Catalog data comes from the Comike Web Catalog of Circle.ms, and features that use Circle.ms need an account on its paid Gold plan.",
+        },
+        {
+          question: "Does it work without a connection in the venue?",
+          answer:
+            "Yes, if you download the catalog first. The venue map and the circle list then open without a connection.",
+        },
+        {
+          question: "Which devices does it support?",
+          answer:
+            "iPhone with iOS 18 or later and iPad with iPadOS 18 or later. It speaks Japanese, English, Simplified and Traditional Chinese, and Korean.",
+        },
       ],
     },
+    closing: { title: "Put it in your pocket before the day." },
     footer: {
       topLabel: "ComiNavi, back to the top",
-      tagline:
-        "From Comiket preparation to the day itself. So that you reach the things you love without losing your way.",
       navigationLabel: "Footer",
       privacy: "Privacy",
-      notice: "This page may change without notice.",
+      testFlight: "Beta on TestFlight",
+      catalog: "Comike Web Catalog",
+      sample:
+        "All circle names, cuts, item lists, and people on these screens are fictional.",
+      trademark:
+        "“Comic Market” and “Comiket” are registered trademarks of COMIKET Inc. ComiNavi is an unofficial app. COMIKET and Circle.ms accept no responsibility for problems with it.",
     },
   },
 
   ready: {
     place: "Tokyo Big Sight",
     title: "Three things before you go.",
-    lead: "Mobile data can be unreliable in the venue. Do these at home on Wi-Fi, and you can start right away on the day.",
     steps: [
       {
-        title: "Sign in with your Circle.ms account.",
-        description:
-          "ComiNavi uses catalog data from the Comike Web Catalog of Circle.ms. Features that use Circle.ms work only with a Comike Web Catalog account on the paid Gold plan. Check your membership type at Circle.ms first.",
         shortTitle: "Sign in with your Circle.ms account",
         shortDetail:
           "Features that use Circle.ms work only with a Comike Web Catalog account on the paid Gold plan.",
       },
       {
-        title: "Download the catalog on Wi-Fi.",
-        description:
-          "The C109 catalog is more than 500 MB. After the download, the venue map and the circle list open without a connection. The catalog can change, so open the app on Wi-Fi once more on the day before you go.",
         shortTitle: "Download the catalog on Wi-Fi",
         shortDetail:
           "After the download, the venue map and the circle list open without a connection.",
       },
       {
-        title: "Open your Shared Plan once.",
-        description:
-          "If you plan with friends, open the Shared Plan once while you are online. The latest content is saved on your device, and you can read it in the venue. Changes that you make offline are shared when you are online again.",
         shortTitle: "After you join, open the Shared Plan once",
         shortDetail:
           "The latest content is saved on your device, and you can read it in the venue.",
@@ -185,8 +126,8 @@ export const en: SiteCopy = {
     notice:
       "ComiNavi is an unofficial app. For entry and the latest notices, check the official Comic Market information.",
     official: {
-      label: "Official C109 guide for visitors from abroad",
-      href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index.html",
+      label: "Official Comic Market website",
+      href: "https://www.comiket.co.jp/",
     },
     shortTitle: "Before you go",
     shortEvent: "C109 is Tue, Dec 29 – Thu, Dec 31 at [[Tokyo Big Sight]]",

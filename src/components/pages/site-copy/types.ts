@@ -7,7 +7,7 @@
 //            copy sits in `.cjk-phrase`, which breaks only at these marks, so
 //            every phrase boundary of a heading needs one. English and Korean
 //            break at their spaces and need none.
-//   {{…}}    the realtime emphasis of the Shared Plans passages.
+//   {{…}}    the marked key word of a heading or of the Shared Plans passages.
 //   [[…]]    a group that never breaks.
 //   <<…>>    an English name inside another language (`lang="en"`).
 //
@@ -15,24 +15,9 @@
 // (`ios/docs/glossary.md`): no full stop at the end of a value, the protected
 // names kept in Latin letters, and the fixed terms of the app.
 
-export type FeatureCopy = {
-  title: string;
-  description: string;
-  details: [string, string, string];
-};
-
-export type PhaseCopy = {
-  title: string;
-  description: string;
-  features: FeatureCopy[];
-};
+export type FaqCopy = { question: string; answer: string };
 
 export type ReadyStepCopy = {
-  /** Homepage: the display phrase of the step. */
-  title: string;
-  /** Homepage: the prose under it. */
-  description: string;
-  /** Invitation page: the one-line form of the same step. */
   shortTitle: string;
   shortDetail: string;
 };
@@ -48,47 +33,66 @@ export type SiteCopy = {
       homeLabel: string;
       navigationLabel: string;
       ready: string;
-      features: string;
-      sharedPlans: string;
-      privacy: string;
     };
     hero: {
+      badge: string;
       title: string;
       subtitle: string;
-      lead: string;
-      storePlatforms: string;
       storeAction: string;
-      storeActionLabel: string;
-      testFlight: string;
-      seeReady: string;
-      seeFeatures: string;
+      storeNote: string;
     };
-    route: {
+    /** The silent demo video and the four features that it shows. */
+    demo: {
       label: string;
-      stops: [
-        { title: string; description: string },
-        { title: string; description: string },
-        { title: string; description: string },
-      ];
+      pause: string;
+      play: string;
+      map: string;
+      search: string;
+      menu: string;
+      shared: string;
     };
-    thought: { label: string; text: string };
-    features: {
+    map: {
       title: string;
-      description: string;
-      detailsLabel: string;
-      phases: [PhaseCopy, PhaseCopy];
+      text: string;
+      plan: string;
+      favorite: string;
+      credit: string;
+      hallAlt: string;
+      circleAlt: string;
+    };
+    search: {
+      title: string;
+      text: string;
+      resultsAlt: string;
+      detailsAlt: string;
+    };
+    menu: {
+      title: string;
+      text: string;
+      alt: string;
     };
     shared: {
       title: string;
-      description: string;
-      points: [string, string, string];
+      text: string;
+      planAlt: string;
+      itemAlt: string;
     };
+    faq: {
+      title: string;
+      items: [FaqCopy, FaqCopy, FaqCopy, FaqCopy];
+    };
+    closing: { title: string };
     footer: {
       topLabel: string;
-      tagline: string;
       navigationLabel: string;
       privacy: string;
-      notice: string;
+      testFlight: string;
+      /** Label of the link to the source of the catalog data. */
+      catalog: string;
+      /** The data on every screen of the page is fictional. */
+      sample: string;
+      /** Trademarks and responsibility. Each language must keep both. */
+      trademark: string;
     };
   };
 
@@ -97,7 +101,6 @@ export type SiteCopy = {
     /** The venue, beside the event number above the homepage title. */
     place: string;
     title: string;
-    lead: string;
     /** Sign in, download the catalog, open the Shared Plan. */
     steps: [ReadyStepCopy, ReadyStepCopy, ReadyStepCopy];
     daysLabel: string;

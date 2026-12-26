@@ -157,13 +157,13 @@ test("the copy states the account, the download, and the days as the app has the
     const [account, catalog] = ready.steps;
     // The Circle.ms guideline sentence of the app (Profile.xcstrings,
     // "Features that use Circle.ms work only with …"), in both forms.
-    for (const text of [account.description, account.shortDetail]) {
+    for (const text of [account.shortDetail]) {
       assert.match(text, /Circle\.ms/, locale);
       assert.match(text, /Gold/, locale);
     }
     // More than 500 MB: true for the 523 MB C109 catalog and for a refreshed
     // one. No exact size that a new catalog version would make false.
-    for (const text of [catalog.description, ready.shortCatalogDetailC109]) {
+    for (const text of [ready.shortCatalogDetailC109]) {
       assert.match(text, /500 ?MB/, locale);
       assert.doesNotMatch(text, /523/, locale);
     }
@@ -187,22 +187,48 @@ test("the copy states the account, the download, and the days as the app has the
         `${locale} ${day.date}`,
       );
     });
-    assert.match(
-      ready.official.href,
-      /^https:\/\/www\.comiket\.co\.jp\/info-a\//,
-    );
+    // The organizer asks for links to the top page.
+    assert.equal(ready.official.href, "https://www.comiket.co.jp/", locale);
   }
 });
 
-test("the copy promises no item lists, tags, or other sign-in for C109", () => {
-  // C109 item lists and tags are not live yet, and Google and Apple sign-in
-  // are allowlist-only. The public pages must stay true either way.
+test("the copy promises no tags and no other sign-in for C109", () => {
+  // Google and Apple sign-in are allowlist-only. The public pages must stay
+  // true either way.
   const banned =
-    /お品書き|品書|おしながき|item list|商品一览|商品一覽|판매 목록|タグ|\btags?\b|标签|標籤|태그|Google|Apple ?ID|Sign in with Apple|Appleで/i;
+    /タグ|\btags?\b|标签|標籤|태그|Google|Apple ?ID|Sign in with Apple|Appleで/i;
   for (const locale of siteLocales) {
     for (const { path, text } of strings(siteCopy[locale])) {
       assert.doesNotMatch(text, banned, `${locale} ${path}`);
     }
+  }
+});
+
+test("the homepage says that the app is unofficial and names the trademarks", () => {
+  // The names of the event belong to COMIKET Inc. The page uses them only to
+  // say for whom the app is: never in the name of the app or in the H1.
+  const eventNames =
+    /コミックマーケット|コミケ|Comic Market|Comiket|Comike|코미케/i;
+  const unofficial: Record<string, RegExp> = {
+    ja: /非公式/,
+    en: /unofficial/,
+    "zh-Hans": /非官方/,
+    "zh-Hant": /非官方/,
+    ko: /비공식/,
+  };
+  for (const locale of siteLocales) {
+    const { home } = siteCopy[locale];
+    assert.doesNotMatch(home.hero.title, eventNames, locale);
+    for (const text of [
+      home.documentTitle,
+      home.documentDescription,
+      home.hero.subtitle,
+      home.footer.trademark,
+    ]) {
+      assert.match(text, unofficial[locale], locale);
+    }
+    assert.match(home.footer.trademark, eventNames, locale);
+    assert.match(home.footer.trademark, /Circle\.ms/, locale);
   }
 });
 

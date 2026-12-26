@@ -1,6 +1,10 @@
 ---
 import { env } from "cloudflare:workers";
 import HomePage from "../../components/pages/HomePage";
+import {
+  homeSocialImage,
+  homeStructuredData,
+} from "../../components/pages/home-metadata";
 import { siteCopy } from "../../components/pages/site-copy";
 import {
   defaultSiteLocale,
@@ -34,9 +38,13 @@ const { home } = siteCopy[locale];
 
 <Layout
   alternates={homeAlternates()}
+  appStoreBanner
   canonicalPath={homePath(locale)}
   description={home.documentDescription}
   lang={locale}
+  preloadImage="/media/home/poster-590.webp"
+  socialImage={homeSocialImage(locale)}
+  structuredData={homeStructuredData(locale, env.COMINAVI_APP_STORE_URL)}
   title={home.documentTitle}
 >
   <HomePage
@@ -47,9 +55,7 @@ const { home } = siteCopy[locale];
 </Layout>
 
 <script>
-  import { initializeConventionFloor } from "../../scripts/convention-floor";
-  import { initializeHomeRoute } from "../../scripts/home-route";
+  import { initializeHomeDemo } from "../../scripts/home-demo";
 
-  initializeConventionFloor();
-  initializeHomeRoute();
+  initializeHomeDemo();
 </script>

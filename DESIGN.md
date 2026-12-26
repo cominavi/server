@@ -48,8 +48,10 @@ introduce a second decorative hue to manufacture variety.
 
 ## Typography
 
-Japanese display and interface copy use a rounded system stack led by Hiragino
-Maru Gothic and Zen Maru Gothic, with Apple system and Japanese sans fallbacks.
+The invitation and privacy pages set Japanese in a rounded system stack led by
+Hiragino Maru Gothic and Zen Maru Gothic, with Apple system and Japanese sans
+fallbacks. The homepage uses Hiragino Sans at weight 800 for headings, as the
+App Store pictures do, and loads no web font.
 Headlines are compact, bold, and phrase-balanced. Prose uses ordinary Japanese
 wrapping and comfortable line height; metadata remains small but never faint.
 
@@ -64,10 +66,11 @@ narrow screens collapse to one readable column without shrinking the primary
 action below a comfortable touch target. Full-viewport moments alternate with
 denser capability passages to pace the scroll.
 
-The homepage hero is a two-column continuous route at wide widths and a single
-vertical sequence on mobile. Its three stops are always discovery, shared
-planning, and venue navigation. Feature content stays in open,
-hairline-separated rows; it must not collapse into a generic card grid.
+The homepage shows the app and says little. Each passage has one heading, one
+line, and screens of the app; a visitor who reads only headings and pictures
+must understand the map, search, item lists, and Shared Plans. The first
+screen holds the App Store action and the demo video at every width. Feature
+passages are full-width fields without cards.
 
 ## Elevation & Depth
 
@@ -91,19 +94,24 @@ content sections generally stay open and rely on spacing rather than boxes.
   system type. Every page header and footer uses this lockup; never substitute
   a Lucide symbol or the raster app icon. The favicon is a small-size cut with
   heavier コ and ミ strokes and no NAVI.
-- **Route thread:** solid green SVG path with circular stops and one open state
-  at each stop. Never render it with a gradient or decorative glow. On the
-  homepage it is drawn from the stop icons' positions: it enters at the top of
-  the panel, passes through each icon's green ring, turns only in the gap
-  between stops, and never crosses their text. No ambient symbol sits behind a
-  route.
+- **Homepage fields:** the first screen, the Shared Plans passage, and the last
+  action stand on solid accent green with accent ink, as in the App Store
+  pictures. The venue map stands on a near-black field in both color schemes.
+  The other fields are white and soft surface, or their dark counterparts.
+- **Marked word:** one key word of a homepage heading has a thick solid
+  underline: accent on neutral fields, white on green. On the map field the
+  word itself is accent green.
+- **Phone:** a screen of the app at its own aspect in a near-black frame. Every
+  circle, cut, item list, and person on a screen is fictional (the iOS Debug
+  scenarios with the fictional catalog), and the footer says so.
+- **Demo video:** silent, about 15 seconds, in the front phone of the first
+  screen. It starts only without `prefers-reduced-motion`, stops outside the
+  screen, and has a pause button. A sticker and the row under the phones name
+  the feature that it shows.
+- **Route thread:** solid green SVG path on invitations, never with a gradient
+  or decorative glow.
 - **Primary action:** green capsule, directional icon, comfortable touch height,
   and a visible focus ring.
-- **Feature row:** sequence number, line icon, display phrase, prose, and compact
-  factual tags separated by hairlines.
-- **Realtime emphasis:** `リアルタイム` is the Shared Plans pulse, repeated in
-  the hero route and collaboration passage with dark-green type and one solid
-  accent underline. It stays part of the sentence rather than becoming a badge.
 - **Invitation context:** inviter avatar and display name first, followed by the
   Comiket and explicit Japan-time expiration.
 - **Invitation title:** the dynamic plan name is unquoted; the smaller action
@@ -116,11 +124,11 @@ content sections generally stay open and rely on spacing rather than boxes.
   that the server could not check uses the same composition, says that the link
   may be good, and has "Open in ComiNavi" as its primary action.
 
-- **Readiness steps:** the "before you go" passage after the homepage hero. An
-  accent capsule names the Comiket, the event days stand in hairline rows, and
-  each step is an open row of sequence number, line icon, display phrase, and
-  prose. The invitation page repeats the same steps as one compact hairline
-  list under its actions; it never becomes a card.
+- **Readiness steps:** the "before you go" passage of the homepage. An accent
+  capsule names the Comiket, the event days stand in hairline rows, and each
+  step is an open row of icon, title, and one sentence. The invitation page
+  repeats the same steps as one compact hairline list under its actions; it
+  never becomes a card.
 - **Language switch:** a globe, the current language's own name, and a
   disclosure list of every language under its own name, at the end of the page
   header. The current language carries a check mark.
@@ -142,7 +150,7 @@ in Japanese and Korean, before it in English and Chinese.
 
 ## Responsive and motion
 
-At narrow widths the homepage route follows the hero copy and begins inside the
+At narrow widths the phones follow the App Store action and begin inside the
 first viewport. Authored Japanese display phrases receive explicit semantic
 breaks where native wrapping would clip; dynamic plan names retain natural
 wrapping. The invitation's primary app action remains visible in the mobile

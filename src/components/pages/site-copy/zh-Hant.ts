@@ -4,152 +4,109 @@ export const zhHant: SiteCopy = {
   languageLabel: "語言",
 
   home: {
-    documentTitle: "ComiNavi：Comiket 非官方導航 App",
+    documentTitle:
+      "ComiNavi｜C109 會場地圖、社團搜尋與商品一覽（為 Comiket 參加者打造的非官方 App）",
     documentDescription:
-      "ComiNavi 是一款 Comiket 非官方導航 App，把目錄預習、社團搜尋、會場地圖和路線規劃連在一起",
+      "ComiNavi 是為 Comic Market（Comiket）參加者打造的非官方 App：搜尋社團、查看精確到每張桌子的會場地圖、瀏覽商品一覽，並和朋友共享購物清單。支援 C109（12月29日至31日，Tokyo Big Sight），iPhone 和 iPad 免費使用",
     nav: {
       homeLabel: "ComiNavi 首頁",
       navigationLabel: "頁內導覽",
-      ready: "C109",
-      features: "功能",
-      sharedPlans: "共享計畫",
-      privacy: "隱私權",
+      ready: "C109 準備",
     },
     hero: {
-      title: "從行前|做功課，|到會場|不迷路",
-      subtitle: "Comiket |非官方|導航 App",
-      lead: "發現，|收藏，|{{即時一起|訂定計畫}}，|然後在會場|順利找到攤位。|ComiNavi 把 |Comiket 的|行前準備|和當天|連成|一條路線",
-      storePlatforms: "iPhone / iPad",
+      badge: "支援 C109・免費",
+      title: "逛會場，|{{不迷路}}",
+      subtitle: "為 Comic Market（Comiket）|[[參加者打造的非官方 App]]",
       storeAction: "在 App Store 取得",
-      storeActionLabel: "在 App Store 取得（外部網站）",
-      testFlight: "透過 TestFlight 試用測試版",
-      seeReady: "C109 之前要做的準備",
-      seeFeatures: "查看功能",
+      storeNote: "免費・iPhone / iPad",
     },
-    route: {
-      label: "ComiNavi 連接的三個場景",
-      stops: [
-        {
-          title: "搜尋與發現",
-          description: "從目錄和搜尋，|遇見還不認識的作品",
-        },
-        {
-          title: "{{即時}}訂定計畫",
-          description: "社團、備註和|購買計畫的更改，|立即共享到|大家的計畫",
-        },
-        {
-          title: "在會場順利找到攤位",
-          description: "儲存的地點和路線，|讓這一天不迷路",
-        },
-      ],
+    demo: {
+      label: "展示 ComiNavi 畫面的15秒影片（無聲）",
+      pause: "暫停影片",
+      play: "播放影片",
+      map: "地圖",
+      search: "搜尋",
+      menu: "商品一覽",
+      shared: "共享計畫",
     },
-    thought: {
-      label: "ComiNavi 的想法",
-      text: "與喜歡的作品|相遇的一天，|從準備的時候|就開始了",
+    map: {
+      title: "每一張桌子，|{{地圖}}上都有",
+      text: "C109 全部展館，放大多少倍都清晰",
+      plan: "計畫",
+      favorite: "收藏",
+      credit: "© OpenStreetMap contributors　顏色僅為示例",
+      hallAlt:
+        "逐張畫出 Tokyo Big Sight 展館內桌子的地圖，計畫中的社團為綠色，收藏的社團為橘色",
+      circleAlt: "在地圖上點一張桌子後開啟的社團詳細資訊",
     },
-    features: {
-      title: "按一天的流程，|備好要用的工具",
-      description:
-        "不是為了增加功能，而是讓下一步該做什麼自然可見。把查資料的時間和逛會場的時間，用同一種感覺連起來",
-      detailsLabel: "功能重點",
-      phases: [
-        {
-          title: "出發前，|好好做功課",
-          description:
-            "遇見還不認識的社團，用自己的話記下感興趣的地方。把翻目錄的時間，變成為當天做的紮實準備",
-          features: [
-            {
-              title: "翻閱目錄，|不期而遇",
-              description:
-                "以畫廊形式瀏覽社團圖。一邊感受各個區塊的氛圍，一邊自然地遇見原本不知道的作品",
-              details: ["社團圖一覽", "依區塊", "iPhone / iPad"],
-            },
-            {
-              title: "深入了解|感興趣的社團",
-              description:
-                "作家、簡介和社群帳號的入口，都在同一個詳細資訊畫面。不會忘記當初為什麼感興趣，繼續走向下一個發現",
-              details: ["社團詳細資訊", "作家與簡介", "社群帳號"],
-            },
-            {
-              title: "憑記得的詞，|把它找出來",
-              description:
-                "同時搜尋社團名、作家名和簡介。把找到的結果帶到會場地圖上，連位置一起確認",
-              details: ["綜合搜尋", "在地圖上標示", "顯示結果數"],
-            },
-            {
-              title: "連同想去的理由，|一起留下",
-              description:
-                "用顏色標記感興趣的社團，並附上簡短的備忘錄儲存。是否與 Circle.ms 同步，可依需要自行選擇",
-              details: ["顏色標記", "備忘錄", "Circle.ms 同步"],
-            },
-          ],
-        },
-        {
-          title: "在會場，|逛得不迷路",
-          description:
-            "會場再大，手邊也只留想看的資訊。把儲存的社團和你的位置連起來，馬上判斷下一站去哪裡",
-          features: [
-            {
-              title: "親手縱覽|整個會場",
-              description:
-                "支援平移、縮放和旋轉的會場地圖。切換參加日期和展館，依自己的感覺掌握全貌",
-              details: ["平移、縮放、旋轉", "切換日期", "切換展館"],
-            },
-            {
-              title: "把類別的分布，|疊在地圖上",
-              description:
-                "在地圖上顯示各個類別的位置。俯瞰會場裡各類別的聚集區，以及意料之外的順路去處",
-              details: ["類別圖層", "配置總覽", "顯示切換"],
-            },
-            {
-              title: "排出|少繞路的順序",
-              description:
-                "把儲存的社團整理成便於走訪的順序。在地圖上確認下一站，安排好一天的行程",
-              details: ["自動整理路線", "走訪順序", "在地圖上顯示儲存的社團"],
-            },
-          ],
-        },
-      ],
+    search: {
+      title: "名稱和介紹，|一次{{搜尋}}",
+      text: "找到社團，直接到地圖上看位置",
+      resultsAlt: "搜尋「貓」後，以格狀顯示社團圖的畫面",
+      detailsAlt: "社團詳細資訊，顯示攤位位置和要買的東西",
+    },
+    menu: {
+      title: "{{商品一覽}}，|就在社團頁面裡",
+      text: "自動比對 X 上公開的品書，價格一目了然",
+      alt: "社團頁面，顯示商品一覽的圖片、品名和價格",
     },
     shared: {
-      title: "大家的更改，|[[{{即時}}匯入]]|同一份計畫",
-      description:
-        "在共享計畫中，與同伴即時共享想去的社團、備註和購買計畫。別人的更改會立刻送達，所以各自的「想要」和「能去買」，隨時都能在同一份計畫裡確認",
-      points: ["共享社團和備註", "整理購買計畫和負責人", "即時共享更改"],
+      title: "和朋友一起買，|{{即時}}共享",
+      text: "誰去買？買到了嗎？看同一份計畫就知道",
+      planAlt: "共享計畫，列出每位同伴要買的東西和進度",
+      itemAlt: "決定誰想要、誰去買的畫面",
     },
+    faq: {
+      title: "常見問題",
+      items: [
+        {
+          question: "這是官方 App 嗎？",
+          answer:
+            "不是。ComiNavi 是非官方 App，不是 Comic Market 準備會、有限會社 Comiket 或 Circle.ms 的官方 App",
+        },
+        {
+          question: "免費嗎？",
+          answer:
+            "App 免費。目錄資料來自 Circle.ms 的 Comike Web Catalog，使用 Circle.ms 的功能需要付費方案（Gold 會員）的帳號",
+        },
+        {
+          question: "會場裡沒有網路也能用嗎？",
+          answer: "提前下載好目錄，會場地圖和社團列表不需連線即可開啟",
+        },
+        {
+          question: "支援哪些裝置？",
+          answer:
+            "iOS 18 或以上版本的 iPhone，以及 iPadOS 18 或以上版本的 iPad。支援日文、英文、簡體中文、繁體中文和韓文",
+        },
+      ],
+    },
+    closing: { title: "出發之前，|先裝進口袋" },
     footer: {
-      topLabel: "ComiNavi 回到頁面頂端",
-      tagline: "從 Comiket 的行前準備到當天，讓你不迷路地去見喜歡的作品",
+      topLabel: "ComiNavi，回到頁面頂端",
       navigationLabel: "頁尾導覽",
-      privacy: "隱私權",
-      notice: "頁面內容可能會有變更，恕不另行通知",
+      privacy: "隱私權政策（英文）",
+      testFlight: "測試版（TestFlight）",
+      catalog: "Comike Web Catalog",
+      sample: "畫面中的社團名稱、社團圖、商品一覽和人名均為虛構資料",
+      trademark:
+        "「Comic Market」「Comiket」是有限會社 Comiket 的註冊商標。ComiNavi 是非官方 App，Comiket 和 Circle.ms 對 App 的任何問題概不負責",
     },
   },
 
   ready: {
     place: "Tokyo Big Sight",
     title: "出發前，|只做三件事",
-    lead: "會場內的網路有時很難連上。在家用 Wi-Fi 做完這三件事，當天就能馬上開始使用",
     steps: [
       {
-        title: "用 Circle.ms 帳號|登入",
-        description:
-          "ComiNavi 使用 Circle.ms 的 Comike Web Catalog 資料。使用 Circle.ms 的功能僅適用於 Comike Web Catalog 付費方案（Gold 會員）的帳號。請先在 Circle.ms 確認自己的會員類型",
         shortTitle: "用 Circle.ms 帳號登入",
         shortDetail:
           "使用 Circle.ms 的功能僅適用於 Comike Web Catalog 付費方案（Gold 會員）的帳號",
       },
       {
-        title: "用 Wi-Fi |提前下載目錄",
-        description:
-          "C109 的目錄超過 500 MB。下載完成後，會場地圖和社團列表不需連線即可開啟。目錄可能會更新，出發前一天請再用 Wi-Fi 開啟一次 App",
         shortTitle: "用 Wi-Fi 下載目錄",
         shortDetail: "下載完成後，會場地圖和社團列表不需連線即可開啟",
       },
       {
-        title: "把共享計畫|開啟一次",
-        description:
-          "如果和同伴一起做計畫，請在有網路的地方把共享計畫開啟一次。最新內容會儲存在裝置上，在會場也能照常查看。離線時所做的更改，會在連線後共享",
         shortTitle: "加入後，把共享計畫開啟一次",
         shortDetail: "最新內容會儲存在裝置上，在會場也能照常查看",
       },
@@ -163,8 +120,8 @@ export const zhHant: SiteCopy = {
     notice:
       "ComiNavi 是非官方 App。入場方式和最新公告，請以 [[Comic Market]] 官方資訊為準",
     official: {
-      label: "C109 官方海外參加者指南",
-      href: "https://www.comiket.co.jp/info-a/TAFO/C109TAFO/index_tc.html",
+      label: "Comic Market 官方網站",
+      href: "https://www.comiket.co.jp/",
     },
     shortTitle: "去會場之前",
     shortEvent:
