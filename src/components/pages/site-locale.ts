@@ -148,3 +148,6 @@ function cookieValue(
   }
   return null;
 }
+
+/** The guide for a venue without a connection. It is in Japanese only. */
+export const offlineGuidePath = "/guide/offline/";

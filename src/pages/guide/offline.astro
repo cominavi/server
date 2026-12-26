@@ -1,0 +1,23 @@
+---
+import { env } from "cloudflare:workers";
+import OfflineGuidePage from "../../components/pages/OfflineGuidePage";
+import { homeSocialImage } from "../../components/pages/home-metadata";
+import { offlineGuidePath } from "../../components/pages/site-locale";
+import "../../home.css";
+import "../../guide.css";
+import Layout from "../../layouts/Layout.astro";
+---
+
+<Layout
+  appStoreBanner
+  canonicalPath={offlineGuidePath}
+  description="会場で通信できないときに、非公式アプリ「コミナビ」で使える機能と使えない機能。出発前に Wi-Fi で済ませておく四つの準備を説明します。"
+  roundedFont={false}
+  socialImage={homeSocialImage("ja")}
+  title="コミケ会場で通信できないときの準備 | 非公式アプリ コミナビ"
+>
+  <OfflineGuidePage
+    appStoreURL={env.COMINAVI_APP_STORE_URL}
+    testFlightURL={env.COMINAVI_TESTFLIGHT_URL}
+  />
+</Layout>
