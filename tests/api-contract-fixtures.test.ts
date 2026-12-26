@@ -366,7 +366,7 @@ test("join page sends visitors to the App Store", () => {
   assert.equal(siteCopy.ja.invite.store, "App Store で入手");
   assert.doesNotMatch(pageSource, /TestFlight/);
   assert.match(homeSource, /env\.COMINAVI_APP_STORE_URL/);
-  assert.match(homeComponentSource, /\{home\.hero\.storeAction\}/);
+  assert.match(homeComponentSource, /\{copy\.storeAction\}/);
   assert.equal(siteCopy.ja.home.hero.storeAction, "App Store で入手");
   // The invitation page shows the invite copy and the short readiness copy.
   for (const copy of Object.values(siteCopy)) {

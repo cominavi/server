@@ -505,27 +505,6 @@ h4.cjk-phrase,
   gap: 1rem 1.5rem;
 }
 
-.convention-floor {
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.convention-floor::after {
-  position: absolute;
-  inset: 0;
-  background: rgb(255 255 255 / 76%);
-  content: "";
-}
-
-.convention-floor canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 .privacy {
   min-height: 100svh;
   background: var(--paper);

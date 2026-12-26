@@ -4,21 +4,6 @@ import { Rich } from "./RichText";
 import { siteCopy } from "./site-copy";
 import { defaultSiteLocale, type SiteLocale } from "./site-locale";
 
-type IconName =
-  | "arrow-right"
-  | "bookmark"
-  | "calendar-days"
-  | "compass"
-  | "download"
-  | "external-link"
-  | "list-checks"
-  | "log-in"
-  | "navigation"
-  | "route"
-  | "search"
-  | "sparkles"
-  | "users";
-
 type HomePageProps = {
   appStoreURL: string;
   testFlightURL: string;
@@ -26,25 +11,35 @@ type HomePageProps = {
   locale?: SiteLocale;
 };
 
-// The structure of the capability passages. The words come from the copy of
-// the page's language, in the same order.
-const phaseIcons: IconName[][] = [
-  ["search", "sparkles", "search", "bookmark"],
-  ["compass", "sparkles", "navigation"],
-];
+type IconName =
+  | "chevron-down"
+  | "download"
+  | "external-link"
+  | "list-checks"
+  | "log-in"
+  | "map"
+  | "search"
+  | "users";
 
-const routeIcons: IconName[] = ["search", "users", "navigation"];
+const c109Days = ["2026-12-29", "2026-12-30", "2026-12-31"];
 
 // Sign in, download the catalog, open the Shared Plan.
 const readyIcons: IconName[] = ["log-in", "download", "users"];
 
-const c109Days = ["2026-12-29", "2026-12-30", "2026-12-31"];
-
-const twoDigits = (value: number) => String(value).padStart(2, "0");
+/**
+ * When each feature starts in `demo.mp4`, in seconds.
+ * `scripts/home-demo.ts` marks the feature that the video shows.
+ */
+const demoStops = [
+  { key: "map", icon: "map", start: 0 },
+  { key: "search", icon: "search", start: 3.3 },
+  { key: "menu", icon: "list-checks", start: 7.3 },
+  { key: "shared", icon: "users", start: 10.6 },
+] as const;
 
 function Icon({ name }: { name: IconName }) {
   return (
-    <svg aria-hidden="true">
+    <svg className="icon" aria-hidden="true">
       <use href={`#icon-${name}`} />
     </svg>
   );
@@ -58,19 +53,79 @@ function BrandMark() {
   );
 }
 
-function Phrase({ children }: { children: string }) {
+function Heading({ children }: { children: string }) {
   return (
     <span className="cjk-phrase">
-      <Rich live={liveWord}>{children}</Rich>
+      <Rich
+        live={(content, key) => (
+          <em className="home-mark" key={key}>
+            {content}
+          </em>
+        )}
+      >
+        {children}
+      </Rich>
     </span>
   );
 }
 
-function liveWord(content: React.ReactNode, key: number) {
+const source = (name: string, width: number, type: string) =>
+  `/media/home/${name}-${width}.${type}`;
+
+/** A screen of the app in a phone. The pictures are in `public/media/home`. */
+function Phone({
+  name,
+  alt,
+  className = "",
+  eager = false,
+}: {
+  name: string;
+  /** An empty text marks a phone that only decorates. */
+  alt: string;
+  className?: string;
+  eager?: boolean;
+}) {
+  const sizes = "(min-width: 60rem) 19rem, 60vw";
+  const srcSet = (type: string) =>
+    [360, 720]
+      .map((width) => `${source(name, width, type)} ${width}w`)
+      .join(", ");
   return (
-    <span className="home-live-word" key={key}>
-      {content}
-    </span>
+    <div className={`phone ${className}`}>
+      <picture>
+        <source type="image/avif" srcSet={srcSet("avif")} sizes={sizes} />
+        <img
+          src={source(name, 720, "webp")}
+          srcSet={srcSet("webp")}
+          sizes={sizes}
+          width={720}
+          height={1564}
+          alt={alt}
+          loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "low" : undefined}
+          decoding="async"
+        />
+      </picture>
+    </div>
+  );
+}
+
+function StoreButton({
+  href,
+  copy,
+}: {
+  href: string;
+  copy: {
+    storeAction: string;
+    storeNote: string;
+  };
+}) {
+  return (
+    <a className="store-button" href={href}>
+      <Icon name="download" />
+      <strong>{copy.storeAction}</strong>
+      <span>{copy.storeNote}</span>
+    </a>
   );
 }
 
@@ -82,7 +137,8 @@ export default function HomePage({
   const { home, ready, languageLabel } = siteCopy[locale];
   // The privacy policy has a Japanese and an English part.
   const privacyURL = locale === "ja" ? "/privacy" : "/privacy#english";
-  let featureNumber = 0;
+
+  const brandName = locale === "ja" ? "コミナビ" : "ComiNavi";
 
   return (
     <main className="home">
@@ -94,20 +150,11 @@ export default function HomePage({
             aria-label={home.nav.homeLabel}
           >
             <BrandMark />
-            <span>ComiNavi</span>
+            <span>{brandName}</span>
           </a>
           <nav aria-label={home.nav.navigationLabel}>
             <a className="home-nav__ready" href="#c109">
               {home.nav.ready}
-            </a>
-            <a className="home-nav__more" href="#features">
-              {home.nav.features}
-            </a>
-            <a className="home-nav__more" href="#shared-plans">
-              {home.nav.sharedPlans}
-            </a>
-            <a className="home-nav__more" href={privacyURL}>
-              {home.nav.privacy}
             </a>
             <LanguageSwitch
               current={locale}
@@ -119,248 +166,247 @@ export default function HomePage({
 
         <div className="home-hero__stage">
           <div className="home-hero__copy">
+            <p className="home-hero__badge">{home.hero.badge}</p>
             <h1>
-              <Phrase>{home.hero.title}</Phrase>
+              <Heading>{home.hero.title}</Heading>
             </h1>
             <p className="home-hero__subtitle">
-              <Phrase>{home.hero.subtitle}</Phrase>
+              <Heading>{home.hero.subtitle}</Heading>
             </p>
-            <p className="home-hero__lead cjk-phrase">
-              <Rich
-                live={(content, key) => (
-                  <strong className="home-hero__live" key={key}>
-                    {content}
-                  </strong>
-                )}
-              >
-                {home.hero.lead}
-              </Rich>
-            </p>
-            <div className="home-hero__actions">
-              <a
-                className="home-primary-action"
-                href={appStoreURL}
-                aria-label={home.hero.storeActionLabel}
-              >
-                <span className="home-primary-action__copy">
-                  <span>{home.hero.storePlatforms}</span>
-                  <strong>{home.hero.storeAction}</strong>
-                </span>
-                <Icon name="external-link" />
-              </a>
-              <div className="home-hero__action-meta">
-                <a href="#c109">
-                  <span>{home.hero.seeReady}</span>
-                  <Icon name="arrow-right" />
-                </a>
-                <a href={testFlightURL}>
-                  <span>{home.hero.testFlight}</span>
-                  <Icon name="external-link" />
-                </a>
-                <a href="#features">
-                  <span>{home.hero.seeFeatures}</span>
-                  <Icon name="arrow-right" />
-                </a>
-              </div>
-            </div>
+            <StoreButton href={appStoreURL} copy={home.hero} />
           </div>
 
-          <div className="home-route" aria-label={home.route.label}>
-            <svg className="home-route__line" aria-hidden="true">
-              <path data-route-path />
-            </svg>
-            <ol>
-              {home.route.stops.map((stop, index) => (
-                <li key={stop.title}>
-                  <span>{twoDigits(index + 1)}</span>
-                  <Icon name={routeIcons[index]} />
-                  <div>
-                    <strong>
-                      <Rich live={liveWord}>{stop.title}</Rich>
-                    </strong>
-                    <p>
-                      <Phrase>{stop.description}</Phrase>
-                    </p>
-                  </div>
+          <div className="home-demo" data-home-demo>
+            <div className="home-demo__phones">
+              <Phone name="search" alt="" className="phone--left" eager />
+              <Phone name="plan" alt="" className="phone--right" eager />
+              <div className="phone phone--front">
+                <video
+                  src="/media/home/demo.mp4"
+                  poster={source("poster", 590, "webp")}
+                  width={590}
+                  height={1282}
+                  aria-label={home.demo.label}
+                  muted
+                  loop
+                  playsInline
+                  preload="none"
+                />
+              </div>
+              <div className="home-demo__labels" aria-hidden="true">
+                {demoStops.map((stop, index) => (
+                  <span
+                    key={stop.key}
+                    className={`home-demo__label home-demo__label--${stop.key}`}
+                    data-demo-start={stop.start}
+                    data-current={index === 0 ? "" : undefined}
+                  >
+                    <Icon name={stop.icon} />
+                    {stop.key === "map" ? ready.place : home.demo[stop.key]}
+                  </span>
+                ))}
+              </div>
+              {/* The script shows this button; it can start nothing alone. */}
+              <button
+                className="home-demo__toggle"
+                type="button"
+                aria-label={home.demo.play}
+                data-play-label={home.demo.play}
+                data-pause-label={home.demo.pause}
+                hidden
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path className="when-paused" d="M8 5v14l11-7z" />
+                  <path
+                    className="when-playing"
+                    d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"
+                  />
+                </svg>
+              </button>
+            </div>
+            <ul className="home-demo__stops">
+              {demoStops.map((stop) => (
+                <li key={stop.key}>
+                  <a href={`#${stop.key}`} data-demo-start={stop.start}>
+                    <Icon name={stop.icon} />
+                    <span>{home.demo[stop.key]}</span>
+                  </a>
                 </li>
               ))}
-            </ol>
+            </ul>
           </div>
+        </div>
+      </section>
+
+      <section className="home-map" id="map">
+        <div className="home-map__copy">
+          <h2>
+            <Heading>{home.map.title}</Heading>
+          </h2>
+          <p>{home.map.text}</p>
+          <ul className="home-map__key">
+            <li className="home-map__plan">{home.map.plan}</li>
+            <li className="home-map__favorite">{home.map.favorite}</li>
+          </ul>
+        </div>
+        <figure className="home-map__hall">
+          <picture>
+            <source
+              type="image/avif"
+              srcSet={`${source("hall", 620, "avif")} 620w, ${source("hall", 1240, "avif")} 1240w`}
+              sizes="(min-width: 60rem) 45rem, 100vw"
+            />
+            <img
+              src={source("hall", 1240, "webp")}
+              srcSet={`${source("hall", 620, "webp")} 620w, ${source("hall", 1240, "webp")} 1240w`}
+              sizes="(min-width: 60rem) 45rem, 100vw"
+              width={1240}
+              height={2080}
+              alt={home.map.hallAlt}
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+          <figcaption>{home.map.credit}</figcaption>
+        </figure>
+        <Phone name="table" alt={home.map.circleAlt} />
+      </section>
+
+      <section className="home-feature home-feature--search" id="search">
+        <div className="home-feature__copy">
+          <h2>
+            <Heading>{home.search.title}</Heading>
+          </h2>
+          <p>{home.search.text}</p>
+        </div>
+        <div className="home-feature__phones">
+          <Phone name="search" alt={home.search.resultsAlt} />
+          <Phone name="details" alt={home.search.detailsAlt} />
+        </div>
+      </section>
+
+      <section className="home-feature home-feature--menu" id="menu">
+        <div className="home-feature__copy">
+          <h2>
+            <Heading>{home.menu.title}</Heading>
+          </h2>
+          <p>{home.menu.text}</p>
+        </div>
+        <div className="home-feature__phones">
+          <Phone name="menu" alt={home.menu.alt} />
+        </div>
+      </section>
+
+      <section className="home-feature home-feature--shared" id="shared">
+        <div className="home-feature__copy">
+          <h2>
+            <Heading>{home.shared.title}</Heading>
+          </h2>
+          <p>{home.shared.text}</p>
+        </div>
+        <div className="home-feature__phones">
+          <Phone name="plan" alt={home.shared.planAlt} />
+          <Phone name="item" alt={home.shared.itemAlt} />
         </div>
       </section>
 
       <section className="home-ready" id="c109" aria-labelledby="c109-title">
-        <svg className="home-ready__ambient" aria-hidden="true">
-          <use href="#icon-calendar-days" />
-        </svg>
-        <div className="home-ready__inner">
-          <header className="home-ready__header">
-            <p className="home-ready__event">
-              <strong>C109</strong>
-              <span>{ready.place}</span>
-            </p>
-            <h2 id="c109-title">
-              <Phrase>{ready.title}</Phrase>
-            </h2>
-            <p className="home-ready__lead">
-              <Rich>{ready.lead}</Rich>
-            </p>
-            <div className="home-ready__days">
-              <h3>{ready.daysLabel}</h3>
-              <dl>
-                {ready.days.map((day, index) => (
-                  <div key={day.name}>
-                    <dt>{day.name}</dt>
-                    <dd>
-                      <time dateTime={c109Days[index]}>{day.date}</time>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </header>
-
-          <div className="home-ready__body">
-            <ol className="home-ready__steps">
-              {ready.steps.map((step, index) => (
-                <li className="ready-step" key={step.title}>
-                  <div className="ready-step__marker">
-                    <span>{twoDigits(index + 1)}</span>
-                    <Icon name={readyIcons[index]} />
-                  </div>
-                  <div className="ready-step__body">
-                    <h3>
-                      <Phrase>{step.title}</Phrase>
-                    </h3>
-                    <p>
-                      <Rich>{step.description}</Rich>
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-
-            <p className="home-ready__notice">
-              <span>
-                <Rich>{ready.notice}</Rich>
-              </span>
-              <a href={ready.official.href} rel="noopener">
-                <span>{ready.official.label}</span>
-                <Icon name="external-link" />
-              </a>
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section className="home-thought" aria-label={home.thought.label}>
-        <Icon name="sparkles" />
-        <p className="cjk-phrase">
-          <Rich>{home.thought.text}</Rich>
-        </p>
-      </section>
-
-      <section className="home-features" id="features">
-        <header className="home-features__intro">
-          <h2>
-            <Phrase>{home.features.title}</Phrase>
-          </h2>
-          <p>{home.features.description}</p>
-        </header>
-
-        {home.features.phases.map((phase, phaseIndex) => (
-          <section className="home-phase" key={phase.title}>
-            <header className="home-phase__header">
-              <span>{twoDigits(phaseIndex + 1)}</span>
-              <h3>
-                <Phrase>{phase.title}</Phrase>
-              </h3>
-              <p>{phase.description}</p>
-            </header>
-            <ol className="home-feature-list">
-              {phase.features.map((feature, featureIndex) => {
-                featureNumber += 1;
-                return (
-                  <li className="feature-item" key={feature.title}>
-                    <div className="feature-item__marker">
-                      <span>{twoDigits(featureNumber)}</span>
-                      <Icon name={phaseIcons[phaseIndex][featureIndex]} />
-                    </div>
-                    <div className="feature-item__body">
-                      <h4>
-                        <Phrase>{feature.title}</Phrase>
-                      </h4>
-                      <p>{feature.description}</p>
-                      <ul aria-label={home.features.detailsLabel}>
-                        {feature.details.map((detail) => (
-                          <li key={detail}>{detail}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        ))}
-      </section>
-
-      <section className="home-shared" id="shared-plans">
-        <svg
-          className="home-shared__route"
-          viewBox="0 0 1120 360"
-          aria-hidden="true"
-        >
-          <path d="M0 174h245c74 0 112-38 112-112v-18M357 44v202c0 74 38 112 112 112h252c74 0 112-38 112-112v-68c0-74 38-112 112-112h175" />
-          <circle cx="357" cy="44" r="12" />
-          <circle cx="833" cy="178" r="12" />
-        </svg>
-        <Icon name="users" />
-        <div className="home-shared__content">
-          <h2>
-            <span className="cjk-phrase">
-              <Rich live={liveWord} groupClassName="home-shared__live-phrase">
-                {home.shared.title}
-              </Rich>
-            </span>
-          </h2>
-          <p>
-            <Rich>{home.shared.description}</Rich>
+        <header>
+          <p className="home-ready__event">
+            <strong>C109</strong>
+            <span>{ready.place}</span>
           </p>
-          <ul>
-            <li>
-              <Icon name="bookmark" />
-              <span>{home.shared.points[0]}</span>
-            </li>
-            <li>
-              <Icon name="list-checks" />
-              <span>{home.shared.points[1]}</span>
-            </li>
-            <li>
-              <Icon name="users" />
-              <span>{home.shared.points[2]}</span>
-            </li>
-          </ul>
+          <h2 id="c109-title">
+            <Heading>{ready.title}</Heading>
+          </h2>
+          <dl aria-label={ready.daysLabel}>
+            {ready.days.map((day, index) => (
+              <div key={day.name}>
+                <dt>{day.name}</dt>
+                <dd>
+                  <time dateTime={c109Days[index]}>{day.date}</time>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </header>
+        <div>
+          <ol>
+            {ready.steps.map((step, index) => (
+              <li className="ready-step" key={step.shortTitle}>
+                <Icon name={readyIcons[index]} />
+                <div>
+                  <h3>{step.shortTitle}</h3>
+                  <p>
+                    <Rich>
+                      {index === 1
+                        ? ready.shortCatalogDetailC109
+                        : step.shortDetail}
+                    </Rich>
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="home-ready__notice">
+            <Rich>{ready.notice}</Rich>{" "}
+            <a href={ready.official.href} rel="noopener">
+              {ready.official.label}
+              <Icon name="external-link" />
+            </a>
+          </p>
         </div>
+      </section>
+
+      <section className="home-faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">{home.faq.title}</h2>
+        <div>
+          {home.faq.items.map((item) => (
+            <details key={item.question}>
+              <summary>
+                <h3>{item.question}</h3>
+                <Icon name="chevron-down" />
+              </summary>
+              <p>{item.answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section className="home-closing">
+        <img
+          src="/cominavi-app-icon.png"
+          width={1024}
+          height={1024}
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
+        <h2>
+          <Heading>{home.closing.title}</Heading>
+        </h2>
+        <StoreButton href={appStoreURL} copy={home.hero} />
       </section>
 
       <footer className="home-footer">
-        <div>
-          <a
-            className="home-wordmark"
-            href="#top"
-            aria-label={home.footer.topLabel}
-          >
-            <BrandMark />
-            <span>ComiNavi</span>
-          </a>
-          <p>{home.footer.tagline}</p>
-        </div>
+        <a
+          className="home-wordmark"
+          href="#top"
+          aria-label={home.footer.topLabel}
+        >
+          <BrandMark />
+          <span>{brandName}</span>
+        </a>
         <nav aria-label={home.footer.navigationLabel}>
           <a href={privacyURL}>{home.footer.privacy}</a>
+          <a href={testFlightURL}>{home.footer.testFlight}</a>
+          <a href="https://webcatalog.circle.ms/" rel="noopener">
+            {home.footer.catalog}
+          </a>
           <a href="https://github.com/ProjectAnni/cominavi">GitHub</a>
         </nav>
-        <p>{home.footer.notice}</p>
+        <p>{home.footer.sample}</p>
+        <p>{home.footer.trademark}</p>
       </footer>
     </main>
   );
