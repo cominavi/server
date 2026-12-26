@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import HomePage from "../src/components/pages/HomePage";
 import LanguageSwitch from "../src/components/pages/LanguageSwitch";
+import OfflineGuidePage from "../src/components/pages/OfflineGuidePage";
 import PrivacyPage from "../src/components/pages/PrivacyPage";
 import {
   homeAppStoreURL,
@@ -114,6 +115,7 @@ test("the sitemap names the public pages and robots.txt names the sitemap", asyn
     [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url),
     [
       ...siteLocales.map((locale) => `https://cominavi.net${homePath(locale)}`),
+      "https://cominavi.net/guide/offline/",
       "https://cominavi.net/privacy/",
     ],
   );
@@ -123,6 +125,19 @@ test("the sitemap names the public pages and robots.txt names the sitemap", asyn
     "utf8",
   );
   assert.match(robots, /^Sitemap: https:\/\/cominavi\.net\/sitemap\.xml$/m);
+});
+
+test("the offline guide names the app unofficial and uses existing pictures", async () => {
+  const markup = renderToStaticMarkup(
+    createElement(OfflineGuidePage, { appStoreURL, testFlightURL }),
+  );
+  assert.equal(markup.match(/<h1>/g)?.length, 1);
+  assert.ok(markup.indexOf("非公式") < markup.indexOf("</header>") + 1500);
+  assert.ok(markup.includes(siteCopy.ja.home.footer.trademark));
+  assert.ok(markup.includes(`href="${appStoreURL}"`));
+  for (const [, file] of markup.matchAll(/\/media\/home\/([\w.-]+)/g)) {
+    await access(new URL(`../public/media/home/${file}`, import.meta.url));
+  }
 });
 
 test("the privacy body is server-rendered from TSX in Japanese and English", () => {

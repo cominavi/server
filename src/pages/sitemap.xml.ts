@@ -2,12 +2,14 @@ import type { APIRoute } from "astro";
 import {
   homeAlternates,
   homePath,
+  offlineGuidePath,
   siteLocales,
 } from "../components/pages/site-locale";
 
 export const prerender = true;
 
-// The public pages: the homepage in each language and the privacy policy.
+// The public pages: the homepage in each language, the guide, and the privacy
+// policy.
 // Invitations are private links and never appear here.
 export const GET: APIRoute = ({ site }) => {
   const absolute = (path: string) => new URL(path, site).href;
@@ -22,6 +24,7 @@ export const GET: APIRoute = ({ site }) => {
       (locale) =>
         `<url><loc>${absolute(homePath(locale))}</loc>${alternates}</url>`,
     ),
+    `<url><loc>${absolute(offlineGuidePath)}</loc></url>`,
     `<url><loc>${absolute("/privacy/")}</loc></url>`,
   ];
   return new Response(

@@ -131,6 +131,10 @@ sections generally stay open and rely on spacing rather than boxes.
   composition, says that the link may be good, and has "Open in ComiNavi" as its
   primary action.
 
+- **Guide:** a page under `/guide/` in one reading column, with the header,
+  marked words, readiness steps, and footer of the homepage
+  (`src/guide.css`). A guide says only what the app does today, and a badge
+  above the title calls the app unofficial.
 - **Readiness steps:** the "before you go" passage of the homepage. An accent
   capsule names the Comiket, the event days stand in hairline rows, and each
   step is an open row of icon, title, and one sentence. The invitation page

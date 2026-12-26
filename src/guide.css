@@ -1,0 +1,87 @@
+/* A guide: the parts of the homepage in one reading column. */
+.guide-hero {
+  background: var(--home-accent);
+  color: var(--home-accent-ink);
+}
+
+.guide-hero__copy,
+.guide-section {
+  max-width: 48rem;
+  margin-inline: auto !important;
+  padding: 4rem var(--home-gutter) !important;
+}
+
+.guide-hero__copy {
+  padding-top: 1.5rem !important;
+}
+
+.guide-hero h1 {
+  margin-block: 1.25rem;
+  font-size: clamp(2.4rem, 1.5rem + 4.2vw, 4.5rem);
+}
+
+.guide-hero .home-hero__badge {
+  width: fit-content;
+}
+
+.guide-hero .home-mark {
+  text-decoration-color: #fff;
+}
+
+.guide h2 {
+  font-size: clamp(1.8rem, 1.3rem + 2.2vw, 3rem);
+}
+
+.guide-steps ol,
+.guide-caution h2 + p {
+  margin-top: 1.5rem;
+}
+
+.guide-compare {
+  display: grid;
+  gap: 2rem;
+  padding-top: 0 !important;
+}
+
+.guide-compare h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.guide-compare li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--home-line);
+}
+
+.guide-compare .icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--home-muted);
+  translate: 0 0.2rem;
+}
+
+.guide-plan p + p {
+  margin-top: 1rem;
+}
+
+.guide-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+@media (min-width: 48rem) {
+  .guide-compare {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .guide-compare h2 {
+    grid-column: 1 / -1;
+  }
+}
