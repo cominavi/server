@@ -29,7 +29,7 @@ import {
 export interface FollowingImportBindings {
   COMINAVI_DB: D1Database;
   COMINAVI_FOLLOWING_SNAPSHOTS: KVNamespace;
-  TWITTERAPI_IO_API_KEY: string;
+  TWEETAPI_API_KEY: string;
 }
 
 interface FollowingImportRow {
@@ -53,6 +53,8 @@ export interface FollowingSnapshot {
 }
 
 export interface FollowingImportResponse extends FollowingSnapshot {
+  /** "twitterapi.io" means a fresh import, whatever the provider is. Released
+   * apps decode only these two values. */
   source: "twitterapi.io" | "cache";
 }
 
@@ -73,6 +75,13 @@ export class FollowingImportError extends Error {
     super(message);
   }
 }
+
+/** Errors about the requested X account, not about the provider. */
+const accountErrorCodes = new Set([
+  "twitter_following_limit_exceeded",
+  "twitter_account_protected",
+  "twitter_user_not_found",
+]);
 
 export const followingImportIntervalSeconds = 6 * 60 * 60;
 
@@ -177,7 +186,7 @@ export async function* streamFollowingSnapshot(
   try {
     const followings = yield* streamTwitterFollowings(
       userName,
-      bindings.TWITTERAPI_IO_API_KEY,
+      bindings.TWEETAPI_API_KEY,
       fetcher,
     );
     const snapshot: FollowingSnapshot = {
@@ -314,7 +323,7 @@ export async function* streamFollowingSnapshot(
     if (error instanceof TwitterFollowingError) {
       const importError = new FollowingImportError(
         error.code,
-        error.code === "twitter_following_limit_exceeded" ? 422 : 502,
+        accountErrorCodes.has(error.code) ? 422 : 502,
         error.message,
       );
       reportServerError(importError, hooks);
@@ -336,7 +345,9 @@ export async function* streamFollowingSnapshot(
           snapshotKey,
         ).catch(() => undefined);
       }
-      await createDatabase(bindings.COMINAVI_DB).run(sql`
+      await createDatabase(bindings.COMINAVI_DB)
+        .run(
+          sql`
         UPDATE ${followingImports}
          SET status = 'failed', lease_id = NULL, next_allowed_at = ${now},
              last_error = 'import_cancelled'
@@ -347,7 +358,9 @@ export async function* streamFollowingSnapshot(
                AND ${users.publicID} = ${identity.subject}
                AND ${users.authVersion} = ${identity.authVersion}
                AND ${users.deletionPendingAt} IS NULL
-           )`).catch(() => undefined);
+           )`,
+        )
+        .catch(() => undefined);
     }
   }
 }
@@ -635,7 +648,7 @@ function reportServerError(
     scope.setTag("cominavi.feature", "x-following-import");
     scope.setTag("cominavi.error_code", error.code);
     scope.setContext("x_following_import", {
-      provider: "twitterapi.io",
+      provider: "tweetapi.com",
       status: error.status,
     });
     Sentry.captureException(error, {

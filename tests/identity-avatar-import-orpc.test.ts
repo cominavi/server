@@ -317,7 +317,7 @@ function bindings(
 ): CirclemsOAuthFlowBindings & {
   COMINAVI_AVATARS: R2Bucket;
   COMINAVI_FOLLOWING_SNAPSHOTS: KVNamespace;
-  TWITTERAPI_IO_API_KEY: string;
+  TWEETAPI_API_KEY: string;
 } {
   return {
     COMINAVI_DB: database.binding,
@@ -333,7 +333,7 @@ function bindings(
     COMINAVI_CIRCLEMS_SANDBOX_API_ORIGIN: "https://api1-sandbox.circle.test",
     COMINAVI_AVATARS: avatars.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots.binding,
-    TWITTERAPI_IO_API_KEY: "unused-cached-fixture",
+    TWEETAPI_API_KEY: "unused-cached-fixture",
   };
 }
 

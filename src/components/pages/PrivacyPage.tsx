@@ -88,7 +88,7 @@ export default function PrivacyPage() {
               <h2>外部サービスと通信</h2>
               <p>
                 認証とカタログ取得にはCircle.ms、ユーザー認証・通知・取り込み機能にはcominavi.net、診断と分析にはSentryとPostHog、地図表示にはOpenStreetMap、OpenMapTiles、Americana
-                Mapなどの提供元を利用します。Xの公開情報の取得にはTwitterAPI.io、更新通知の配信にはApple
+                Mapなどの提供元を利用します。Xの公開情報の取得にはTweetAPI、更新通知の配信にはApple
                 Push Notification
                 serviceを利用します。通信時には、各提供元がIPアドレスや一般的なリクエスト情報を受け取る場合があります。
               </p>
@@ -175,7 +175,7 @@ export default function PrivacyPage() {
               cominavi.net for user authentication, notifications, and imports,
               Sentry and PostHog for diagnostics and analytics, and providers
               including OpenStreetMap, OpenMapTiles, and Americana Map for map
-              content. TwitterAPI.io retrieves public X post information, and
+              content. TweetAPI retrieves public X post information, and
               Apple Push Notification service delivers circle-update
               notifications. These providers may receive IP addresses and
               standard request information.
