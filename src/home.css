@@ -711,6 +711,40 @@
 }
 
 @media (min-width: 60rem) {
+  .home-feature {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    height: 46rem;
+    padding: 0 max(0rem, calc((100% - 90rem) / 2));
+  }
+
+  .home-feature h2 {
+    font-size: clamp(2.75rem, 4.4vw, 4.25rem);
+  }
+
+  .home-feature__phones {
+    align-self: start;
+    padding-top: 5rem;
+  }
+
+  .home-feature--menu .home-feature__copy {
+    order: 2;
+    padding-left: 0;
+  }
+
+  .home-ready {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 6rem;
+    padding-block: 8rem;
+  }
+
+  .home-closing {
+    padding-block: 7rem;
+  }
+}
+
+/* The headline and the phones, or the map, need this width side by side. */
+@media (min-width: 80rem) {
   .home-hero__stage {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
     align-items: center;
@@ -782,35 +816,8 @@
     left: 34%;
   }
 
-  .home-feature {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
-    height: 46rem;
-    padding: 0 max(0rem, calc((100% - 90rem) / 2));
-  }
-
-  .home-feature__phones {
-    align-self: start;
-    padding-top: 5rem;
-  }
-
-  .home-feature--menu .home-feature__copy {
-    order: 2;
-    padding-left: 0;
-  }
-
-  .home-ready {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-    gap: 6rem;
-    padding-block: 8rem;
-  }
-
   .home-faq {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    padding-block: 7rem;
-  }
-
-  .home-closing {
     padding-block: 7rem;
   }
 }
