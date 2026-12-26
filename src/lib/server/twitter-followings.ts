@@ -135,7 +135,13 @@ export async function* streamTwitterFollowings(
       followings: addedFollowings,
     };
 
-    if (!nextCursor) {
+    if (!nextCursor || body.data.length === 0) {
+      // X can count accounts that the list leaves out, so the numbers need
+      // not agree. A much shorter list is a failed import, which must not
+      // replace the last good snapshot.
+      if (usersByID.size * 2 < (profile.followingCount ?? 0)) {
+        throw rejectedRequestError("TweetAPI returned an incomplete list.");
+      }
       return Array.from(usersByID.values());
     }
     if (seenCursors.has(nextCursor)) {
@@ -158,7 +164,14 @@ async function fetchProfile(
 ): Promise<TweetAPIProfile> {
   const url = new URL("/tw-v2/user/by-username", tweetAPIBaseURL);
   url.searchParams.set("username", userName);
-  const body = await requestTweetAPI(url, apiKey, fetcher);
+  const body = await requestTweetAPI(url, apiKey, fetcher, (status, message) =>
+    status === 404 && message === "User not found"
+      ? new TwitterFollowingError(
+          "twitter_user_not_found",
+          "This X account does not exist.",
+        )
+      : null,
+  );
   const profile = isObject(body) ? body.data : null;
   if (!isObject(profile) || typeof profile.id !== "string" || !profile.id) {
     throw rejectedRequestError();
@@ -177,6 +190,10 @@ async function requestTweetAPI(
   url: URL,
   apiKey: string,
   fetcher: typeof fetch,
+  accountError?: (
+    status: number,
+    message: string | undefined,
+  ) => TwitterFollowingError | null,
 ): Promise<unknown> {
   let response: Response;
   try {
@@ -193,16 +210,12 @@ async function requestTweetAPI(
 
   const body = await readJSON(response);
   if (response.ok) return body;
-  if (response.status === 404) {
-    throw new TwitterFollowingError(
-      "twitter_user_not_found",
-      "This X account does not exist.",
-    );
-  }
-  throw rejectedRequestError(
+  const message =
     isObject(body) && typeof body.message === "string"
       ? body.message
-      : undefined,
+      : undefined;
+  throw (
+    accountError?.(response.status, message) ?? rejectedRequestError(message)
   );
 }
 

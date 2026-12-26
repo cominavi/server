@@ -153,6 +153,8 @@ test("fails closed on provider errors and malformed pages", async () => {
         { statusCode: 429, message: "Allowance used up" },
         { status: 429 },
       ),
+    () =>
+      Response.json({ statusCode: 404, message: "Not Found" }, { status: 404 }),
     () => Response.json({ data: [] }),
     () => new Response("not JSON"),
   ];
@@ -170,12 +172,57 @@ test("fails closed on provider errors and malformed pages", async () => {
   }
 });
 
+test("refuses a list much shorter than the profile says", async () => {
+  const two = [
+    { id: "1", username: "circle_a" },
+    { id: "2", username: "circle_b" },
+  ];
+  const fetchWith = (followingCount: number, users: typeof two) =>
+    fetchTwitterFollowings(
+      "owner",
+      "api-key",
+      tweetAPIFetcher(async () => followingPage(users), { followingCount }),
+    );
+  for (const [count, users] of [
+    [1, []],
+    [5, two],
+  ] as const) {
+    await assert.rejects(
+      fetchWith(count, [...users]),
+      (error: unknown) =>
+        error instanceof TwitterFollowingError &&
+        error.code === "twitter_api_error",
+    );
+  }
+  assert.equal((await fetchWith(4, two)).length, 2);
+  assert.equal((await fetchWith(0, [])).length, 0);
+});
+
+test("ends the list at an empty page that has a cursor", async () => {
+  let pages = 0;
+  const users = await fetchTwitterFollowings(
+    "owner",
+    "api-key",
+    tweetAPIFetcher(async () => {
+      pages += 1;
+      return followingPage(
+        pages === 1 ? [{ id: "1", username: "circle_a" }] : [],
+        String(pages),
+      );
+    }),
+  );
+  assert.equal(users.length, 1);
+  assert.equal(pages, 2);
+});
+
 test("fails closed when TweetAPI repeats a cursor", async () => {
   await assert.rejects(
     fetchTwitterFollowings(
       "owner",
       "api-key",
-      tweetAPIFetcher(async () => followingPage([], "same")),
+      tweetAPIFetcher(async () =>
+        followingPage([{ id: "1", username: "circle_a" }], "same"),
+      ),
     ),
     (error: unknown) =>
       error instanceof TwitterFollowingError &&
