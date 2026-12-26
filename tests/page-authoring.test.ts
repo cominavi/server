@@ -132,7 +132,10 @@ test("the offline guide names the app unofficial and uses existing pictures", as
     createElement(OfflineGuidePage, { appStoreURL, testFlightURL }),
   );
   assert.equal(markup.match(/<h1>/g)?.length, 1);
-  assert.ok(markup.indexOf("非公式") < markup.indexOf("</header>") + 1500);
+  assert.match(
+    markup,
+    /<p class="home-hero__badge">非公式アプリ[^<]*<\/p><h1>/,
+  );
   assert.ok(markup.includes(siteCopy.ja.home.footer.trademark));
   assert.ok(markup.includes(`href="${appStoreURL}"`));
   for (const [, file] of markup.matchAll(/\/media\/home\/([\w.-]+)/g)) {

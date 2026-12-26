@@ -88,7 +88,8 @@ export default function OfflineGuidePage({
         <h2>
           <Heading>{"出発前に、|{{四つの準備}}"}</Heading>
         </h2>
-        <ol>
+        {/* Safari takes a list without markers for plain text; the role keeps it. */}
+        <ol role="list">
           {steps.map((step) => (
             <li className="ready-step" key={step.title}>
               <Icon name={step.icon} />
@@ -107,7 +108,7 @@ export default function OfflineGuidePage({
         </h2>
         <div>
           <h3>通信なしで使える</h3>
-          <ul>
+          <ul role="list">
             {worksOffline.map((item) => (
               <li key={item}>
                 <Icon name="check" />
@@ -118,7 +119,7 @@ export default function OfflineGuidePage({
         </div>
         <div>
           <h3>通信が必要</h3>
-          <ul>
+          <ul role="list">
             {needsConnection.map((item) => (
               <li key={item}>
                 <Icon name="globe" />
@@ -135,7 +136,7 @@ export default function OfflineGuidePage({
             <Heading>{"「買えた」は、|{{つながったら|届く。}}"}</Heading>
           </h2>
           <p>
-            通信できない間に共有プランへ書き込んだ内容は、端末に保存されます。プラン名の下に「オフライン・1件の変更はオンラインになると共有」と表示されます。つながる場所でアプリを開くと、自動で仲間に届きます。
+            通信できない間に共有プランへ書き込んだ内容は、端末に保存されます。プラン名の下に「オフライン・1件の変更はオンラインになると共有」と表示されます。つながる場所でそのプランを開くと、仲間に届きます。この表示が消えるまで、プランを開いたままにしてください。
           </p>
           <p>
             届くまで、仲間の画面は変わりません。同じ本を二人で買わないように、誰が何を買うかは先に決めておくと安心です。
@@ -156,7 +157,7 @@ export default function OfflineGuidePage({
           <Heading>{"会場では、|{{ログアウトしない。}}"}</Heading>
         </h2>
         <p>
-          ログアウトすると、端末に保存したカタログも消えます。同じアカウントを使うほかの端末もログアウトされ、もう一度使うには、ログインとダウンロードのための通信が必要です。
+          ログアウトすると、端末に保存したカタログも、まだ届いていない共有プランの変更も消えます。同じアカウントを使うほかの端末もログアウトされ、もう一度使うには、ログインとダウンロードのための通信が必要です。
         </p>
         <p className="home-ready__notice">
           {ready.notice}{" "}
