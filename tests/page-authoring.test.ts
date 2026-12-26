@@ -46,6 +46,10 @@ test("the homepage renders every language with the same structure", async () => 
       assert.ok(markup.includes(`href="#${id}" data-demo-start=`), locale);
       assert.ok(markup.includes(`id="${id}"`), locale);
     }
+    // Invitations and older links use these names.
+    for (const id of ["features", "shared-plans"]) {
+      assert.ok(markup.includes(`id="${id}"`), `${locale} ${id}`);
+    }
     // The video never starts by itself: the script asks for the motion
     // preference first.
     assert.match(markup, /<video [^>]*playsInline=""/, locale);
@@ -100,7 +104,7 @@ test("the sitemap names the public pages and robots.txt names the sitemap", asyn
     [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url),
     [
       ...siteLocales.map((locale) => `https://cominavi.net${homePath(locale)}`),
-      "https://cominavi.net/privacy",
+      "https://cominavi.net/privacy/",
     ],
   );
   assert.equal(xml.match(/hreflang="x-default"/g)?.length, siteLocales.length);

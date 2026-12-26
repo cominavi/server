@@ -5,7 +5,7 @@ export const en: SiteCopy = {
 
   home: {
     documentTitle:
-      "ComiNavi: C109 venue map and circle search (unofficial app for Comiket visitors)",
+      "Comiket venue map, circle search and item lists | ComiNavi (unofficial app for C109)",
     documentDescription:
       "ComiNavi is an unofficial app for Comic Market (Comiket) visitors: circle search, a venue map down to each table, item lists, and a shopping list you share with friends. Ready for C109, Dec 29–31 at Tokyo Big Sight. Free for iPhone and iPad.",
     nav: {
@@ -15,7 +15,7 @@ export const en: SiteCopy = {
     },
     hero: {
       badge: "Ready for C109. Free.",
-      title: "Never get {{lost}} in the halls.",
+      title: "Never get {{lost}} at Comiket.",
       subtitle: "The unofficial app for Comic Market (Comiket) visitors",
       storeAction: "Get it on the App Store",
       storeNote: "Free for iPhone / iPad",
@@ -34,7 +34,8 @@ export const en: SiteCopy = {
       text: "Every C109 hall, sharp at any zoom.",
       plan: "Plan",
       favorite: "Favorite",
-      credit: "© OpenStreetMap contributors. Colors are examples.",
+      credit:
+        "© OpenStreetMap contributors. Colors are examples. The app screen shows sample data.",
       hallAlt:
         "Map of a Tokyo Big Sight hall that draws every table, with planned circles in green and favorites in orange",
       circleAlt:

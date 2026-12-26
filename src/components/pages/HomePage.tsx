@@ -136,7 +136,7 @@ export default function HomePage({
 }: HomePageProps) {
   const { home, ready, languageLabel } = siteCopy[locale];
   // The privacy policy has a Japanese and an English part.
-  const privacyURL = locale === "ja" ? "/privacy" : "/privacy#english";
+  const privacyURL = locale === "ja" ? "/privacy/" : "/privacy/#english";
 
   const brandName = locale === "ja" ? "コミナビ" : "ComiNavi";
 
@@ -239,7 +239,8 @@ export default function HomePage({
       </section>
 
       <section className="home-map" id="map">
-        <div className="home-map__copy">
+        {/* Invitations link to #features. */}
+        <div className="home-map__copy" id="features">
           <h2>
             <Heading>{home.map.title}</Heading>
           </h2>
@@ -298,7 +299,8 @@ export default function HomePage({
       </section>
 
       <section className="home-feature home-feature--shared" id="shared">
-        <div className="home-feature__copy">
+        {/* The name of this passage in older links. */}
+        <div className="home-feature__copy" id="shared-plans">
           <h2>
             <Heading>{home.shared.title}</Heading>
           </h2>

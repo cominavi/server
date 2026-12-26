@@ -304,8 +304,9 @@
 
 /* Covers the event chip of the map: the demo catalog is that of C104. */
 .home-demo__label--map {
-  top: calc(var(--demo-phone) * 0.155);
-  min-width: calc(var(--demo-phone) * 0.86);
+  top: calc(var(--demo-phone) * 0.12);
+  min-width: calc(var(--demo-phone) * 0.84);
+  rotate: -1deg;
 }
 
 .home-demo__label[data-current] {
@@ -337,8 +338,9 @@
 .home-demo__toggle {
   position: absolute;
   z-index: 4;
-  bottom: 3rem;
-  left: calc(50% + var(--demo-phone) / 2 + 0.5rem);
+  /* At the top, so that it is on the screen when the video starts. */
+  top: 0;
+  left: min(calc(50% + var(--demo-phone) / 2 + 0.5rem), calc(100% - 3.25rem));
   display: grid;
   width: 2.75rem;
   height: 2.75rem;
@@ -757,7 +759,7 @@
 
   .home-hero h1 {
     margin-top: 1.25rem;
-    font-size: clamp(3.5rem, 6vw, 6rem);
+    font-size: clamp(3.5rem, 6vw, 5.5rem);
   }
 
   .home-hero__subtitle {

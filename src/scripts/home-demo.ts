@@ -1,7 +1,8 @@
 // The demo video of the homepage. Without this script the page shows the
 // poster. The script
 //
-// - starts the video, unless the visitor asks for reduced motion;
+// - starts the video after the page is loaded and its button was on the screen,
+//   unless the visitor asks for reduced motion;
 // - stops it while it is outside the screen;
 // - shows a button that stops and starts it;
 // - marks the feature that the video shows (`data-demo-start`, in seconds).
@@ -17,9 +18,10 @@ export function initializeHomeDemo(): void {
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let wanted = !reducedMotion.matches;
   let visible = false;
+  let ready = false;
 
   const update = () => {
-    if (wanted && visible) {
+    if (wanted && visible && ready) {
       // Low Power Mode refuses. The button then stays a play button.
       video.play().catch(() => undefined);
     } else {
@@ -36,7 +38,12 @@ export function initializeHomeDemo(): void {
   video.addEventListener("pause", showState);
   toggle.addEventListener("click", () => {
     wanted = video.paused;
+    ready = true;
     update();
+  });
+  // A browser that cannot decode the video keeps the poster.
+  video.addEventListener("error", () => {
+    toggle.hidden = true;
   });
   reducedMotion.addEventListener("change", () => {
     wanted = !reducedMotion.matches;
@@ -58,6 +65,17 @@ export function initializeHomeDemo(): void {
   });
 
   toggle.hidden = false;
+  const start = () => {
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      seen.disconnect();
+      ready = true;
+      update();
+    });
+    seen.observe(toggle);
+  };
+  if (document.readyState === "complete") start();
+  else addEventListener("load", start, { once: true });
   new IntersectionObserver(
     ([entry]) => {
       visible = entry.isIntersecting;

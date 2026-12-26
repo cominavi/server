@@ -5,7 +5,7 @@ export const ko: SiteCopy = {
 
   home: {
     documentTitle:
-      "ComiNavi｜C109 회장 지도·서클 검색·판매 목록 (코미케 참가자를 위한 비공식 앱)",
+      "코미케 회장 지도·서클 검색·판매 목록｜ComiNavi (C109 지원 비공식 앱)",
     documentDescription:
       "ComiNavi는 Comic Market(코미케) 참가자를 위한 비공식 앱입니다. 서클 검색, 책상 하나까지 보이는 회장 지도, 판매 목록, 친구와 함께 쓰는 쇼핑 목록을 iPhone과 iPad에서. C109(12월 29일~31일, 도쿄 빅사이트) 지원, 무료.",
     nav: {
@@ -15,7 +15,7 @@ export const ko: SiteCopy = {
     },
     hero: {
       badge: "C109 지원 · 무료",
-      title: "회장에서 {{헤매지}} 않게.",
+      title: "코미케 회장에서 {{헤매지}} 않게.",
       subtitle: "Comic Market(코미케) 참가자를 위한 비공식 앱",
       storeAction: "App Store에서 받기",
       storeNote: "무료 · iPhone / iPad",
@@ -34,7 +34,8 @@ export const ko: SiteCopy = {
       text: "C109의 모든 홀을, 아무리 확대해도 선명하게.",
       plan: "플랜",
       favorite: "즐겨찾기",
-      credit: "© OpenStreetMap contributors · 색은 예시입니다",
+      credit:
+        "© OpenStreetMap contributors · 색은 예시이며, 앱 화면은 샘플 데이터입니다",
       hallAlt:
         "도쿄 빅사이트 홀의 책상을 하나씩 그리고, 플랜과 즐겨찾기 서클을 초록과 주황으로 표시한 지도",
       circleAlt: "지도에서 책상을 탭해 서클 상세를 연 화면",

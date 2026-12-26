@@ -5,7 +5,7 @@ export const zhHans: SiteCopy = {
 
   home: {
     documentTitle:
-      "ComiNavi｜C109 会场地图、社团搜索与商品一览（面向 Comiket 参加者的非官方应用）",
+      "Comiket 会场地图、社团搜索与商品一览｜ComiNavi（支持 C109 的非官方应用）",
     documentDescription:
       "ComiNavi 是面向 Comic Market（Comiket）参加者的非官方应用：搜索社团、查看精确到每张桌子的会场地图、浏览商品一览，并和朋友共享购物清单。支持 C109（12月29日至31日，Tokyo Big Sight），iPhone 和 iPad 免费使用",
     nav: {
@@ -15,7 +15,7 @@ export const zhHans: SiteCopy = {
     },
     hero: {
       badge: "支持 C109・免费",
-      title: "逛会场，|{{不迷路}}",
+      title: "逛 Comiket，|{{不迷路}}",
       subtitle: "面向 Comic Market（Comiket）|参加者的非官方应用",
       storeAction: "在 App Store 获取",
       storeNote: "免费・iPhone / iPad",
@@ -34,7 +34,8 @@ export const zhHans: SiteCopy = {
       text: "C109 全部展馆，放大多少倍都清晰",
       plan: "计划",
       favorite: "收藏",
-      credit: "© OpenStreetMap contributors　颜色仅为示例",
+      credit:
+        "© OpenStreetMap contributors　颜色仅为示例，应用画面使用示例数据",
       hallAlt:
         "逐张画出 Tokyo Big Sight 展馆内桌子的地图，计划中的社团为绿色，收藏的社团为橙色",
       circleAlt: "在地图上点按一张桌子后打开的社团详情",

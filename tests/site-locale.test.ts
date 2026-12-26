@@ -205,8 +205,8 @@ test("the copy promises no tags and no other sign-in for C109", () => {
 });
 
 test("the homepage says that the app is unofficial and names the trademarks", () => {
-  // The names of the event belong to COMIKET Inc. The page uses them only to
-  // say for whom the app is: never in the name of the app or in the H1.
+  // The names of the event belong to COMIKET Inc. The page uses them only for
+  // the event, never as a name of the app or of a feature.
   const eventNames =
     /コミックマーケット|コミケ|Comic Market|Comiket|Comike|코미케/i;
   const unofficial: Record<string, RegExp> = {
@@ -218,7 +218,13 @@ test("the homepage says that the app is unofficial and names the trademarks", ()
   };
   for (const locale of siteLocales) {
     const { home } = siteCopy[locale];
-    assert.doesNotMatch(home.hero.title, eventNames, locale);
+    // The owner wants the name in the title and the H1. The line below the H1
+    // says "unofficial", and no feature has the name.
+    assert.match(home.hero.title, eventNames, locale);
+    assert.match(home.documentTitle, eventNames, locale);
+    for (const feature of [home.demo, home.nav]) {
+      assert.doesNotMatch(JSON.stringify(feature), eventNames, locale);
+    }
     for (const text of [
       home.documentTitle,
       home.documentDescription,

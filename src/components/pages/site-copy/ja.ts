@@ -5,7 +5,7 @@ export const ja: SiteCopy = {
 
   home: {
     documentTitle:
-      "コミナビ｜C109の会場地図・サークルチェック・お品書き（コミケ参加者向け非公式アプリ）",
+      "コミケの会場地図・サークルチェック・お品書き｜コミナビ（C109対応の非公式アプリ）",
     documentDescription:
       "コミックマーケット（コミケ）参加者のための非公式アプリ「コミナビ」。サークル検索、机ひとつまで見える会場地図、お品書き、友達と共有する買い物リストを iPhone と iPad で。C109（12月29日〜31日、東京ビッグサイト）対応、無料。",
     nav: {
@@ -15,7 +15,7 @@ export const ja: SiteCopy = {
     },
     hero: {
       badge: "C109対応・無料",
-      title: "会場を、|{{迷わず}}|まわる。",
+      title: "コミケ会場を、|[[{{迷わず}}まわる。]]",
       subtitle:
         "コミックマーケット（コミケ）|参加者のための|非公式アプリ「コミナビ」",
       storeAction: "App Store で入手",
@@ -35,7 +35,8 @@ export const ja: SiteCopy = {
       text: "C109の全ホールを、どこまで拡大してもくっきり。",
       plan: "プラン",
       favorite: "お気に入り",
-      credit: "© OpenStreetMap contributors　色は表示例",
+      credit:
+        "© OpenStreetMap contributors　色は表示例。アプリの画面は開発用データ",
       hallAlt:
         "東京ビッグサイトのホール内の机を一つずつ描き、プランとお気に入りのサークルを緑とオレンジで示した地図",
       circleAlt: "地図で机をタップして、サークルの詳細を開いた画面",

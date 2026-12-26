@@ -105,8 +105,9 @@ content sections generally stay open and rely on spacing rather than boxes.
   circle, cut, item list, and person on a screen is fictional (the iOS Debug
   scenarios with the fictional catalog), and the footer says so.
 - **Demo video:** silent, about 15 seconds, in the front phone of the first
-  screen. It starts only without `prefers-reduced-motion`, stops outside the
-  screen, and has a pause button. A sticker and the row under the phones name
+  screen. It starts after the page is loaded, only without
+  `prefers-reduced-motion`, and only when its pause button is on the screen.
+  Its first frame and poster show coloured tables. It stops outside the screen. A sticker and the row under the phones name
   the feature that it shows.
 - **Route thread:** solid green SVG path on invitations, never with a gradient
   or decorative glow.
