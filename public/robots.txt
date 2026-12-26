@@ -2,3 +2,5 @@ User-agent: *
 Disallow:
 
 # Invitation pages must remain crawlable so their X-Robots-Tag can be honored.
+
+Sitemap: https://cominavi.net/sitemap.xml

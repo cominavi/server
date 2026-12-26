@@ -1,12 +1,29 @@
 ---
 import { env } from "cloudflare:workers";
 import HomePage from "../components/pages/HomePage";
+import {
+  homeSocialImage,
+  homeStructuredData,
+} from "../components/pages/home-metadata";
+import { siteCopy } from "../components/pages/site-copy";
 import { homeAlternates } from "../components/pages/site-locale";
 import "../home.css";
 import Layout from "../layouts/Layout.astro";
+
+const { home } = siteCopy.ja;
 ---
 
-<Layout alternates={homeAlternates()} canonicalPath="/">
+<Layout
+  alternates={homeAlternates()}
+  appStoreBanner
+  canonicalPath="/"
+  description={home.documentDescription}
+  preloadImage="/media/home/poster-590.webp"
+  roundedFont={false}
+  socialImage={homeSocialImage("ja")}
+  structuredData={homeStructuredData("ja", env.COMINAVI_APP_STORE_URL)}
+  title={home.documentTitle}
+>
   <HomePage
     appStoreURL={env.COMINAVI_APP_STORE_URL}
     testFlightURL={env.COMINAVI_TESTFLIGHT_URL}
@@ -14,9 +31,7 @@ import Layout from "../layouts/Layout.astro";
 </Layout>
 
 <script>
-  import { initializeConventionFloor } from "../scripts/convention-floor";
-  import { initializeHomeRoute } from "../scripts/home-route";
+  import { initializeHomeDemo } from "../scripts/home-demo";
 
-  initializeConventionFloor();
-  initializeHomeRoute();
+  initializeHomeDemo();
 </script>
