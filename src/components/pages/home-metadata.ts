@@ -77,18 +77,6 @@ export function homeStructuredData(
         publisher: { "@id": organization },
       },
       {
-        "@type": "VideoObject",
-        "@id": `${url}#demo`,
-        name: home.demo.label,
-        description: home.documentDescription,
-        thumbnailUrl: `${origin}/media/home/poster-590.webp`,
-        contentUrl: `${origin}/media/home/demo.mp4`,
-        // The day on which this video went live. Change it with the file.
-        uploadDate: "2026-12-27T02:45:00+09:00",
-        duration: "PT15S",
-        publisher: { "@id": organization },
-      },
-      {
         "@type": "FAQPage",
         "@id": `${url}#faq`,
         inLanguage: locale,

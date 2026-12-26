@@ -78,11 +78,13 @@ export function initializeHomeDemo(): void {
   const stops = [
     ...root.querySelectorAll<HTMLElement>("[data-demo-start]"),
   ].map((element) => ({ element, start: Number(element.dataset.demoStart) }));
+  // The labels cover the name of a past event. "timeupdate" comes only about
+  // four times a second, so a label must start early, also when the video loops.
+  const lead = 0.4;
   video.addEventListener("timeupdate", () => {
+    const time = (video.currentTime + lead) % video.duration;
     const current = Math.max(
-      ...stops
-        .map((stop) => stop.start)
-        .filter((start) => start <= video.currentTime),
+      ...stops.map((stop) => stop.start).filter((start) => start <= time),
     );
     for (const stop of stops) {
       stop.element.toggleAttribute("data-current", stop.start === current);

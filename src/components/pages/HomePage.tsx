@@ -32,7 +32,7 @@ const readyIcons: IconName[] = ["log-in", "download", "users"];
  */
 const demoStops = [
   { key: "map", icon: "map", start: 0 },
-  { key: "search", icon: "search", start: 3.3 },
+  { key: "search", icon: "search", start: 3.75 },
   { key: "menu", icon: "list-checks", start: 7.3 },
   { key: "shared", icon: "users", start: 10.45 },
 ] as const;
