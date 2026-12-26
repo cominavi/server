@@ -14,6 +14,7 @@ import {
   type FollowingImportBindings,
 } from "../src/lib/server/following-import";
 import { SQLiteD1Database } from "./sqlite-d1";
+import { followingPage, tweetAPIFetcher } from "./tweetapi-fixture";
 
 const identity: CominaviIdentity = {
   subject: "0123456789abcdef0123456789abcdef",
@@ -27,20 +28,16 @@ test("streaming import emits page progress and releases a cancelled lease", asyn
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
   const stream = streamFollowingSnapshot(
     identity,
     "owner",
     bindings,
     1_000_000,
-    async () =>
-      Response.json({
-        status: "success",
-        followings: [{ id: "x-1", userName: "circle_a" }],
-        has_next_page: true,
-        next_cursor: "next",
-      }),
+    tweetAPIFetcher(async () =>
+      followingPage([{ id: "x-1", username: "circle_a" }], "next"),
+    ),
   );
 
   const first = await stream.next();
@@ -72,17 +69,15 @@ test("six-hour lease serves same-user cache and rejects account switching", asyn
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
   let providerRequests = 0;
-  const fetcher: typeof fetch = async () => {
+  const fetcher: typeof fetch = tweetAPIFetcher(async () => {
     providerRequests += 1;
-    return Response.json({
-      status: "success",
-      followings: [{ id: "x-1", userName: "circle_a", name: "Circle A" }],
-      has_next_page: false,
-    });
-  };
+    return followingPage([
+      { id: "x-1", username: "circle_a", name: "Circle A" },
+    ]);
+  });
 
   const first = await importFollowingSnapshot(
     identity,
@@ -123,24 +118,16 @@ test("a failed account switch retains but never mislabels the prior snapshot", a
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
-  const success: typeof fetch = async () =>
-    Response.json({
-      status: "success",
-      followings: [{ id: "x-1", userName: "circle_a" }],
-      has_next_page: false,
-    });
+  const success: typeof fetch = tweetAPIFetcher(async () =>
+    followingPage([{ id: "x-1", username: "circle_a" }]),
+  );
   let failureRequests = 0;
-  const failure: typeof fetch = async () => {
+  const failure: typeof fetch = tweetAPIFetcher(async () => {
     failureRequests += 1;
-    return Response.json({
-      status: "error",
-      message: "private account",
-      followings: [],
-      has_next_page: false,
-    });
-  };
+    return Response.json({ message: "private account" }, { status: 503 });
+  });
 
   await importFollowingSnapshot(
     identity,
@@ -195,7 +182,7 @@ test("reports upstream X import failures without reporting client errors", async
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
   const reported: FollowingImportError[] = [];
 
@@ -205,13 +192,9 @@ test("reports upstream X import failures without reporting client errors", async
       "owner",
       bindings,
       1_000_000,
-      async () =>
-        Response.json({
-          status: "error",
-          message: "upstream failure",
-          followings: [],
-          has_next_page: false,
-        }),
+      tweetAPIFetcher(async () =>
+        Response.json({ message: "upstream failure" }, { status: 503 }),
+      ),
       {
         onServerError: (error) => reported.push(error),
       },
@@ -239,15 +222,14 @@ test("reports upstream X import failures without reporting client errors", async
         COMINAVI_FOLLOWING_SNAPSHOTS: limitSnapshots as unknown as KVNamespace,
       },
       1_000_000,
-      async () =>
-        Response.json({
-          status: "success",
-          followings: Array.from({ length: 5_001 }, (_, index) => ({
+      tweetAPIFetcher(async () =>
+        followingPage(
+          Array.from({ length: 5_001 }, (_, index) => ({
             id: String(index),
-            userName: `circle_${index}`,
+            username: `circle_${index}`,
           })),
-          has_next_page: false,
-        }),
+        ),
+      ),
       {
         onServerError: (error) => limitReported.push(error),
       },
@@ -266,19 +248,23 @@ test("returns a typed 422 error when the X following limit is exceeded", async (
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
 
   await assert.rejects(
-    importFollowingSnapshot(identity, "owner", bindings, 1_000_000, async () =>
-      Response.json({
-        status: "success",
-        followings: Array.from({ length: 5_001 }, (_, index) => ({
-          id: String(index),
-          userName: `circle_${index}`,
-        })),
-        has_next_page: false,
-      }),
+    importFollowingSnapshot(
+      identity,
+      "owner",
+      bindings,
+      1_000_000,
+      tweetAPIFetcher(async () =>
+        followingPage(
+          Array.from({ length: 5_001 }, (_, index) => ({
+            id: String(index),
+            username: `circle_${index}`,
+          })),
+        ),
+      ),
     ),
     (error: unknown) =>
       error instanceof FollowingImportError &&
@@ -300,17 +286,15 @@ test("postpublication failure deleting the prior KV snapshot preserves the new r
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
   let generation = 0;
-  const fetcher: typeof fetch = async () => {
+  const fetcher: typeof fetch = tweetAPIFetcher(async () => {
     generation += 1;
-    return Response.json({
-      status: "success",
-      followings: [{ id: `x-${generation}`, userName: `circle_${generation}` }],
-      has_next_page: false,
-    });
-  };
+    return followingPage([
+      { id: `x-${generation}`, username: `circle_${generation}` },
+    ]);
+  });
   const first = await importFollowingSnapshot(
     identity,
     "owner",
@@ -375,7 +359,7 @@ test("deletion between KV storage and D1 publication fences the import and durab
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
   await assert.rejects(
     importFollowingSnapshot(
@@ -383,12 +367,9 @@ test("deletion between KV storage and D1 publication fences the import and durab
       "owner",
       bindings,
       1_000_000,
-      async () =>
-        Response.json({
-          status: "success",
-          followings: [{ id: "x-1", userName: "circle_a" }],
-          has_next_page: false,
-        }),
+      tweetAPIFetcher(async () =>
+        followingPage([{ id: "x-1", username: "circle_a" }]),
+      ),
       {
         afterSnapshotStored: async () => {
           await requestAccountDeletion(
@@ -443,7 +424,7 @@ test("cleanup leased before publication cannot delete an authoritative ready sna
   const bindings: FollowingImportBindings = {
     COMINAVI_DB: database.binding,
     COMINAVI_FOLLOWING_SNAPSHOTS: snapshots as unknown as KVNamespace,
-    TWITTERAPI_IO_API_KEY: "key",
+    TWEETAPI_API_KEY: "key",
   };
   let cleanupCount = -1;
   await assert.rejects(
@@ -452,12 +433,9 @@ test("cleanup leased before publication cannot delete an authoritative ready sna
       "owner",
       bindings,
       1_000_000,
-      async () =>
-        Response.json({
-          status: "success",
-          followings: [{ id: "x-1", userName: "circle_a" }],
-          has_next_page: false,
-        }),
+      tweetAPIFetcher(async () =>
+        followingPage([{ id: "x-1", username: "circle_a" }]),
+      ),
       {
         afterSnapshotStored: async () => {
           cleanupCount = await processFollowingSnapshotCleanup(

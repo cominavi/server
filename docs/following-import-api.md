@@ -36,18 +36,19 @@ The response contains only the basic fields needed for on-device matching and pr
 
 ## Caching and cost boundary
 
-- D1 atomically enforces one TwitterAPI.io fetch attempt per authenticated Circle.ms user every six hours.
+- D1 atomically enforces one TweetAPI fetch attempt per authenticated Circle.ms user every six hours.
 - Requests made inside the interval return the last successful snapshot for the same X username. A different username receives `429 import_cooldown`.
 - Failed imports never replace or delete the last successful KV snapshot. The app likewise retains its last successful local union.
-- Pagination uses 200 accounts per request and fails closed on provider errors, missing cursors, repeated cursors, or more than 100 pages.
-- TwitterAPI.io currently charges one credit per following, with a 60-credit minimum per request. A 1,000-account following list normally costs roughly 1,000 credits across five pages; the six-hour lease caps each authenticated user at four attempts per day.
+- One profile lookup gives the numeric user ID. It also rejects private accounts and lists of more than 5,000 accounts before any page is bought.
+- Pagination uses 200 accounts per request and fails closed on provider errors, repeated cursors, or more than 25 pages.
+- TweetAPI charges one unit per request. A list of 1,000 accounts costs six units, and the largest list of 5,000 accounts costs 26. The units come from the same account as the collector.
 
 ## Cloudflare bindings
 
 The Worker requires:
 
 - secret `COMINAVI_JWT_SECRET` (at least 32 random characters)
-- secret `TWITTERAPI_IO_API_KEY`
+- secret `TWEETAPI_API_KEY`
 - D1 binding `COMINAVI_DB`
 - KV binding `COMINAVI_FOLLOWING_SNAPSHOTS`
 

@@ -13,12 +13,15 @@ export interface TwitterFollowingProgress {
   followings: TwitterFollowingUser[];
 }
 
-interface TwitterAPIPage {
-  followings: unknown[];
-  has_next_page: boolean;
-  next_cursor?: string;
-  status: "success" | "error";
-  message?: string;
+interface TweetAPIPage {
+  data: unknown[];
+  pagination: { nextCursor: string | null };
+}
+
+interface TweetAPIProfile {
+  id: string;
+  isProtected: boolean;
+  followingCount: number | null;
 }
 
 export class TwitterFollowingError extends Error {
@@ -32,6 +35,7 @@ export class TwitterFollowingError extends Error {
 
 export const maximumTwitterFollowings = 5_000;
 
+const tweetAPIBaseURL = "https://api.tweetapi.com";
 const twitterFollowingPageSize = 200;
 export const maximumTwitterFollowingPages =
   maximumTwitterFollowings / twitterFollowingPageSize;
@@ -77,66 +81,43 @@ export async function* streamTwitterFollowings(
     );
   }
 
+  const profile = await fetchProfile(normalizedUserName, apiKey, fetcher);
+  if (profile.isProtected) {
+    throw new TwitterFollowingError(
+      "twitter_account_protected",
+      "This X account is private. Its followings cannot be imported.",
+    );
+  }
+  // Each page costs one unit. The lookup already tells when the list is too
+  // long, so no page is bought for it.
+  if ((profile.followingCount ?? 0) > maximumTwitterFollowings) {
+    throw twitterFollowingLimitError();
+  }
+
   const usersByID = new Map<string, TwitterFollowingUser>();
   const seenCursors = new Set<string>();
-  let cursor = "";
+  let cursor: string | null = null;
 
   for (
     let pageNumber = 0;
     pageNumber < maximumTwitterFollowingPages;
     pageNumber += 1
   ) {
-    if (seenCursors.has(cursor)) {
-      throw new TwitterFollowingError(
-        "twitter_api_pagination_error",
-        "TwitterAPI.io returned a repeated pagination cursor.",
-      );
-    }
-    seenCursors.add(cursor);
+    const url = new URL("/tw-v2/user/following-list", tweetAPIBaseURL);
+    url.searchParams.set("userId", profile.id);
+    url.searchParams.set("count", String(twitterFollowingPageSize));
+    if (cursor) url.searchParams.set("cursor", cursor);
 
-    const url = new URL(
-      "/twitter/user/followings",
-      "https://api.twitterapi.io",
-    );
-    url.searchParams.set("userName", normalizedUserName);
-    url.searchParams.set("cursor", cursor);
-    url.searchParams.set("pageSize", String(twitterFollowingPageSize));
+    const body = await requestTweetAPI(url, apiKey, fetcher);
+    if (!isTweetAPIPage(body)) throw rejectedRequestError();
+    const nextCursor: string | null = body.pagination.nextCursor || null;
 
-    let response: Response;
-    try {
-      response = await fetcher(url, {
-        headers: {
-          Accept: "application/json",
-          "X-API-Key": apiKey,
-        },
-        signal: AbortSignal.timeout(twitterFollowingTimeoutMilliseconds),
-      });
-    } catch {
-      throw new TwitterFollowingError(
-        "twitter_api_unavailable",
-        "TwitterAPI.io is temporarily unavailable.",
-      );
-    }
-
-    const body = await readJSON(response);
-    if (!response.ok || !isTwitterAPIPage(body) || body.status !== "success") {
-      throw new TwitterFollowingError(
-        "twitter_api_error",
-        isTwitterAPIPage(body) && body.message
-          ? body.message
-          : "TwitterAPI.io rejected the followings request.",
-      );
-    }
-
-    if (
-      pageNumber === maximumTwitterFollowingPages - 1 &&
-      body.has_next_page
-    ) {
+    if (pageNumber === maximumTwitterFollowingPages - 1 && nextCursor) {
       throw twitterFollowingLimitError();
     }
 
     const addedFollowings: TwitterFollowingUser[] = [];
-    for (const rawUser of body.followings) {
+    for (const rawUser of body.data) {
       const user = parseFollowingUser(rawUser);
       if (user && !usersByID.has(user.id)) {
         usersByID.set(user.id, user);
@@ -154,19 +135,82 @@ export async function* streamTwitterFollowings(
       followings: addedFollowings,
     };
 
-    if (!body.has_next_page) {
+    if (!nextCursor) {
       return Array.from(usersByID.values());
     }
-    if (!body.next_cursor) {
+    if (seenCursors.has(nextCursor)) {
       throw new TwitterFollowingError(
         "twitter_api_pagination_error",
-        "TwitterAPI.io omitted the next pagination cursor.",
+        "TweetAPI returned a repeated pagination cursor.",
       );
     }
-    cursor = body.next_cursor;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
   }
 
   throw twitterFollowingLimitError();
+}
+
+async function fetchProfile(
+  userName: string,
+  apiKey: string,
+  fetcher: typeof fetch,
+): Promise<TweetAPIProfile> {
+  const url = new URL("/tw-v2/user/by-username", tweetAPIBaseURL);
+  url.searchParams.set("username", userName);
+  const body = await requestTweetAPI(url, apiKey, fetcher);
+  const profile = isObject(body) ? body.data : null;
+  if (!isObject(profile) || typeof profile.id !== "string" || !profile.id) {
+    throw rejectedRequestError();
+  }
+  return {
+    id: profile.id,
+    isProtected: profile.isProtected === true,
+    followingCount:
+      typeof profile.followingCount === "number"
+        ? profile.followingCount
+        : null,
+  };
+}
+
+async function requestTweetAPI(
+  url: URL,
+  apiKey: string,
+  fetcher: typeof fetch,
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      headers: { Accept: "application/json", "X-API-Key": apiKey },
+      signal: AbortSignal.timeout(twitterFollowingTimeoutMilliseconds),
+    });
+  } catch {
+    throw new TwitterFollowingError(
+      "twitter_api_unavailable",
+      "TweetAPI is temporarily unavailable.",
+    );
+  }
+
+  const body = await readJSON(response);
+  if (response.ok) return body;
+  if (response.status === 404) {
+    throw new TwitterFollowingError(
+      "twitter_user_not_found",
+      "This X account does not exist.",
+    );
+  }
+  throw rejectedRequestError(
+    isObject(body) && typeof body.message === "string"
+      ? body.message
+      : undefined,
+  );
+}
+
+function rejectedRequestError(message?: string): TwitterFollowingError {
+  return new TwitterFollowingError(
+    "twitter_api_error",
+    message || "TweetAPI rejected the followings request.",
+  );
 }
 
 function twitterFollowingLimitError(): TwitterFollowingError {
@@ -180,17 +224,16 @@ function parseFollowingUser(value: unknown): TwitterFollowingUser | null {
   if (
     !isObject(value) ||
     typeof value.id !== "string" ||
-    typeof value.userName !== "string"
+    typeof value.username !== "string"
   ) {
     return null;
   }
-  const normalizedUserName = normalizeTwitterUserName(value.userName);
+  const normalizedUserName = normalizeTwitterUserName(value.username);
   if (!value.id || !normalizedUserName) return null;
 
   const profilePicture =
-    typeof value.profilePicture === "string" &&
-    value.profilePicture.startsWith("https://")
-      ? value.profilePicture
+    typeof value.avatar === "string" && value.avatar.startsWith("https://")
+      ? value.avatar
       : undefined;
   return {
     id: value.id,
@@ -201,15 +244,13 @@ function parseFollowingUser(value: unknown): TwitterFollowingUser | null {
   };
 }
 
-function isTwitterAPIPage(value: unknown): value is TwitterAPIPage {
+function isTweetAPIPage(value: unknown): value is TweetAPIPage {
   return (
     isObject(value) &&
-    Array.isArray(value.followings) &&
-    typeof value.has_next_page === "boolean" &&
-    (value.status === "success" || value.status === "error") &&
-    (value.next_cursor === undefined ||
-      typeof value.next_cursor === "string") &&
-    (value.message === undefined || typeof value.message === "string")
+    Array.isArray(value.data) &&
+    isObject(value.pagination) &&
+    (value.pagination.nextCursor === null ||
+      typeof value.pagination.nextCursor === "string")
   );
 }
 
