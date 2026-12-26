@@ -5,9 +5,9 @@ export const zhHans: SiteCopy = {
 
   home: {
     documentTitle:
-      "Comiket 会场地图、社团搜索与商品一览｜ComiNavi（支持 C109 的非官方应用）",
+      "Comiket C109 会场地图、社团搜索、商品一览｜非官方应用 ComiNavi",
     documentDescription:
-      "ComiNavi 是面向 Comic Market（Comiket）参加者的非官方应用：搜索社团、查看精确到每张桌子的会场地图、浏览商品一览，并和朋友共享购物清单。支持 C109（12月29日至31日，Tokyo Big Sight），iPhone 和 iPad 免费使用",
+      "支持 C109（12月29日至31日）的非官方应用。Comiket 会场地图精确到每张桌子，还能搜索社团、查看品书、和朋友共享购物清单。iPhone 和 iPad 免费使用",
     nav: {
       homeLabel: "ComiNavi 首页",
       navigationLabel: "页内导航",
@@ -22,6 +22,8 @@ export const zhHans: SiteCopy = {
     },
     demo: {
       label: "展示 ComiNavi 界面的15秒视频（无声）",
+      posterAlt:
+        "ComiNavi 的会场地图，逐张显示桌子，计划和收藏中的社团带有颜色",
       pause: "暂停视频",
       play: "播放视频",
       map: "地图",
@@ -43,7 +45,7 @@ export const zhHans: SiteCopy = {
     search: {
       title: "名称和介绍，|一次{{搜索}}",
       text: "找到社团，直接去地图上看位置",
-      resultsAlt: "搜索“猫”后，以网格显示社团图的界面",
+      resultsAlt: "搜索“猫”后，以网格显示社团封面的界面",
       detailsAlt: "社团详情，显示摊位位置和要买的东西",
     },
     menu: {
@@ -53,7 +55,7 @@ export const zhHans: SiteCopy = {
     },
     shared: {
       title: "和朋友一起买，|{{实时}}共享",
-      text: "谁去买？买到了吗？看同一份计划就知道",
+      text: "谁去买、买到没有，看同一份计划就知道",
       planAlt: "共享计划，列出每位同伴要买的东西和进度",
       itemAlt: "决定谁想要、谁去买的界面",
     },
@@ -63,12 +65,12 @@ export const zhHans: SiteCopy = {
         {
           question: "这是官方应用吗？",
           answer:
-            "不是。ComiNavi 是非官方应用，不是 Comic Market 准备会、有限会社 Comiket 或 Circle.ms 的官方应用",
+            "不是。ComiNavi 是非官方应用，不是 Comic Market 准备会、COMIKET Inc. 或 Circle.ms 的官方应用",
         },
         {
           question: "免费吗？",
           answer:
-            "应用免费。目录数据来自 Circle.ms 的 Comike Web Catalog，使用 Circle.ms 的功能需要付费方案（Gold 会员）的账号",
+            "应用免费。目录数据来自 Circle.ms 的 Comike Web Catalog，与 Circle.ms 相关的功能需要付费方案（Gold 会员）的账号",
         },
         {
           question: "会场里没有网络也能用吗？",
@@ -88,9 +90,9 @@ export const zhHans: SiteCopy = {
       privacy: "隐私政策（英文）",
       testFlight: "测试版（TestFlight）",
       catalog: "Comike Web Catalog",
-      sample: "界面中的社团名称、社团图、商品一览和人名均为虚构数据",
+      sample: "界面中的社团名称、社团封面、商品一览和人名均为虚构数据",
       trademark:
-        "“Comic Market”“Comiket”是有限会社 Comiket 的注册商标。ComiNavi 是非官方应用，Comiket 和 Circle.ms 对应用的任何问题概不负责",
+        "“Comic Market”“Comiket”是 COMIKET Inc. 的注册商标。ComiNavi 是非官方应用，COMIKET Inc. 和 Circle.ms 对应用的任何问题概不负责",
     },
   },
 
@@ -101,14 +103,14 @@ export const zhHans: SiteCopy = {
       {
         shortTitle: "用 Circle.ms 账号登录",
         shortDetail:
-          "使用 Circle.ms 的功能仅适用于 Comike Web Catalog 付费方案（Gold 会员）的账号",
+          "与 Circle.ms 相关的功能，需要 Comike Web Catalog 付费方案（Gold 会员）的账号",
       },
       {
         shortTitle: "用 Wi-Fi 下载目录",
         shortDetail: "下载完成后，会场地图和社团列表无需联网即可打开",
       },
       {
-        shortTitle: "加入后，把共享计划打开一次",
+        shortTitle: "加入共享计划后，先打开一次",
         shortDetail: "最新内容会保存在设备上，在会场也能照常查看",
       },
     ],

@@ -34,7 +34,7 @@ const demoStops = [
   { key: "map", icon: "map", start: 0 },
   { key: "search", icon: "search", start: 3.3 },
   { key: "menu", icon: "list-checks", start: 7.3 },
-  { key: "shared", icon: "users", start: 10.6 },
+  { key: "shared", icon: "users", start: 10.45 },
 ] as const;
 
 function Icon({ name }: { name: IconName }) {
@@ -78,14 +78,18 @@ function Phone({
   alt,
   className = "",
   eager = false,
+  height = 1564,
+  sizes = "(min-width: 60rem) 19rem, 60vw",
 }: {
   name: string;
   /** An empty text marks a phone that only decorates. */
   alt: string;
   className?: string;
   eager?: boolean;
+  /** Height of the picture at a width of 720. */
+  height?: number;
+  sizes?: string;
 }) {
-  const sizes = "(min-width: 60rem) 19rem, 60vw";
   const srcSet = (type: string) =>
     [360, 720]
       .map((width) => `${source(name, width, type)} ${width}w`)
@@ -99,7 +103,7 @@ function Phone({
           srcSet={srcSet("webp")}
           sizes={sizes}
           width={720}
-          height={1564}
+          height={height}
           alt={alt}
           loading={eager ? "eager" : "lazy"}
           fetchPriority={eager ? "low" : undefined}
@@ -178,19 +182,44 @@ export default function HomePage({
 
           <div className="home-demo" data-home-demo>
             <div className="home-demo__phones">
-              <Phone name="search" alt="" className="phone--left" eager />
-              <Phone name="plan" alt="" className="phone--right" eager />
+              {/* Mostly covered on a phone, so the small file is enough there. */}
+              <Phone
+                name="search"
+                alt=""
+                className="phone--left"
+                eager
+                sizes="(min-width: 60rem) 17rem, 7.5rem"
+              />
+              <Phone
+                name="menu"
+                alt=""
+                className="phone--right"
+                eager
+                sizes="(min-width: 60rem) 17rem, 7.5rem"
+              />
               <div className="phone phone--front">
+                {/* The first frame. The video covers it when it plays. */}
+                <picture>
+                  <source
+                    type="image/avif"
+                    srcSet={source("poster", 590, "avif")}
+                  />
+                  <img
+                    src={source("poster", 590, "webp")}
+                    width={590}
+                    height={1282}
+                    alt={home.demo.posterAlt}
+                    fetchPriority="high"
+                  />
+                </picture>
                 <video
-                  src="/media/home/demo.mp4"
-                  poster={source("poster", 590, "webp")}
+                  data-src="/media/home/demo.mp4"
                   width={590}
                   height={1282}
                   aria-label={home.demo.label}
                   muted
                   loop
                   playsInline
-                  preload="none"
                 />
               </div>
               <div className="home-demo__labels" aria-hidden="true">
@@ -307,8 +336,19 @@ export default function HomePage({
           <p>{home.shared.text}</p>
         </div>
         <div className="home-feature__phones">
-          <Phone name="plan" alt={home.shared.planAlt} />
-          <Phone name="item" alt={home.shared.itemAlt} />
+          {/* Cut below the header, which names the event of the demo data. */}
+          <Phone
+            name="plan-detail"
+            alt={home.shared.planAlt}
+            className="phone--detail"
+            height={1380}
+          />
+          <Phone
+            name="item-detail"
+            alt={home.shared.itemAlt}
+            className="phone--detail"
+            height={1380}
+          />
         </div>
       </section>
 

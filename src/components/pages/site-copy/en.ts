@@ -5,16 +5,16 @@ export const en: SiteCopy = {
 
   home: {
     documentTitle:
-      "Comiket venue map, circle search and item lists | ComiNavi (unofficial app for C109)",
+      "Comiket C109 map & circle search | ComiNavi, unofficial app",
     documentDescription:
-      "ComiNavi is an unofficial app for Comic Market (Comiket) visitors: circle search, a venue map down to each table, item lists, and a shopping list you share with friends. Ready for C109, Dec 29–31 at Tokyo Big Sight. Free for iPhone and iPad.",
+      "Unofficial app for Comiket C109 (Dec 29–31, Tokyo Big Sight): a venue map down to every table, circle search, item lists, and shopping plans you share with friends. Free on iPhone and iPad.",
     nav: {
       homeLabel: "ComiNavi home",
       navigationLabel: "On this page",
       ready: "Get ready for C109",
     },
     hero: {
-      badge: "Ready for C109. Free.",
+      badge: "Ready for C109 · Free",
       title: "Never get {{lost}} at Comiket.",
       subtitle: "The unofficial app for Comic Market (Comiket) visitors",
       storeAction: "Get it on the App Store",
@@ -22,6 +22,8 @@ export const en: SiteCopy = {
     },
     demo: {
       label: "A 15-second silent video of ComiNavi in use",
+      posterAlt:
+        "The ComiNavi venue map with every table drawn and planned and favorite circles in color",
       pause: "Pause video",
       play: "Play video",
       map: "Map",
@@ -55,7 +57,7 @@ export const en: SiteCopy = {
     },
     shared: {
       title: "Shop together in {{real time}}.",
-      text: "Who buys it? Is it bought yet? One plan has the answer.",
+      text: "See who is buying what, and what you already have.",
       planAlt: "A Shared Plan with each friend’s items and their status",
       itemAlt: "The screen that settles who wants an item and who buys it",
     },
@@ -70,21 +72,21 @@ export const en: SiteCopy = {
         {
           question: "Is it free?",
           answer:
-            "The app is free. Catalog data comes from the Comike Web Catalog of Circle.ms, and features that use Circle.ms need an account on its paid Gold plan.",
+            "The app is free. Catalog data comes from the Comike Web Catalog, run by Circle.ms. Features that use Circle.ms need an account on its paid Gold plan.",
         },
         {
-          question: "Does it work without a connection in the venue?",
+          question: "Does it work without a connection at the venue?",
           answer:
             "Yes, if you download the catalog first. The venue map and the circle list then open without a connection.",
         },
         {
           question: "Which devices does it support?",
           answer:
-            "iPhone with iOS 18 or later and iPad with iPadOS 18 or later. It speaks Japanese, English, Simplified and Traditional Chinese, and Korean.",
+            "iPhone with iOS 18 or later and iPad with iPadOS 18 or later. It supports Japanese, English, Simplified and Traditional Chinese, and Korean.",
         },
       ],
     },
-    closing: { title: "Put it in your pocket before the day." },
+    closing: { title: "Have it ready before the event." },
     footer: {
       topLabel: "ComiNavi, back to the top",
       navigationLabel: "Footer",
@@ -113,9 +115,9 @@ export const en: SiteCopy = {
           "After the download, the venue map and the circle list open without a connection.",
       },
       {
-        shortTitle: "After you join, open the Shared Plan once",
+        shortTitle: "Open your Shared Plan once after you join",
         shortDetail:
-          "The latest content is saved on your device, and you can read it in the venue.",
+          "The latest content is saved on your device, so you can read it at the venue.",
       },
     ],
     daysLabel: "Event days",

@@ -175,10 +175,10 @@ export default function PrivacyPage() {
               cominavi.net for user authentication, notifications, and imports,
               Sentry and PostHog for diagnostics and analytics, and providers
               including OpenStreetMap, OpenMapTiles, and Americana Map for map
-              content. TweetAPI retrieves public X post information, and
-              Apple Push Notification service delivers circle-update
-              notifications. These providers may receive IP addresses and
-              standard request information.
+              content. TweetAPI retrieves public X post information, and Apple
+              Push Notification service delivers circle-update notifications.
+              These providers may receive IP addresses and standard request
+              information.
             </p>
             <p>
               Signing out removes the Circle.ms session stored by ComiNavi.

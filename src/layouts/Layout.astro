@@ -1,4 +1,5 @@
 ---
+import { siteName } from "../components/pages/home-metadata";
 import "../index.css";
 
 interface Props {
@@ -80,6 +81,7 @@ const openGraphLocales: Record<string, string> = {
           rel="preload"
           as="image"
           href={preloadImage}
+          type={preloadImage.endsWith(".avif") ? "image/avif" : undefined}
           fetchpriority="high"
         />
       ) : null
@@ -112,7 +114,7 @@ const openGraphLocales: Record<string, string> = {
       canonicalPath ? (
         <>
           <meta property="og:type" content="website" />
-          <meta property="og:site_name" content="ComiNavi" />
+          <meta property="og:site_name" content={siteName(lang)} />
           <meta property="og:title" content={title} />
           <meta property="og:description" content={description} />
           <meta property="og:url" content={absolute(canonicalPath)} />
