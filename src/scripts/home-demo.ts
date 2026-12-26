@@ -20,8 +20,9 @@ export function initializeHomeDemo(): void {
   let visible = false;
   let ready = false;
 
-  // Safari plays a video only from a server that answers range requests, and
-  // the static assets of Workers do not. A file in memory needs no server.
+  // The static assets of Workers do not answer range requests. Safari on iOS 27
+  // accepts that only while the response has a Content-Length; other versions
+  // are not tested. A file in memory does not depend on the server.
   let loading = false;
   const load = async () => {
     if (loading) return;
