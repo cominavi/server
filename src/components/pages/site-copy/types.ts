@@ -44,6 +44,8 @@ export type SiteCopy = {
     /** The silent demo video and the four features that it shows. */
     demo: {
       label: string;
+      /** The picture under the video: the map. */
+      posterAlt: string;
       pause: string;
       play: string;
       map: string;

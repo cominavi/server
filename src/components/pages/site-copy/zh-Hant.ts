@@ -5,9 +5,9 @@ export const zhHant: SiteCopy = {
 
   home: {
     documentTitle:
-      "Comiket 會場地圖、社團搜尋與商品一覽｜ComiNavi（支援 C109 的非官方 App）",
+      "Comiket C109 會場地圖、社團搜尋、商品一覽｜非官方 App ComiNavi",
     documentDescription:
-      "ComiNavi 是為 Comic Market（Comiket）參加者打造的非官方 App：搜尋社團、查看精確到每張桌子的會場地圖、瀏覽商品一覽，並和朋友共享購物清單。支援 C109（12月29日至31日，Tokyo Big Sight），iPhone 和 iPad 免費使用",
+      "支援 C109（12月29日至31日）的非官方 App。Comiket 會場地圖精確到每張桌子，還能搜尋社團、查看品書、和朋友共享購物清單。iPhone 和 iPad 免費使用",
     nav: {
       homeLabel: "ComiNavi 首頁",
       navigationLabel: "頁內導覽",
@@ -22,6 +22,8 @@ export const zhHant: SiteCopy = {
     },
     demo: {
       label: "展示 ComiNavi 畫面的15秒影片（無聲）",
+      posterAlt:
+        "ComiNavi 的會場地圖，逐張顯示桌子，計畫和收藏中的社團帶有顏色",
       pause: "暫停影片",
       play: "播放影片",
       map: "地圖",
@@ -35,7 +37,7 @@ export const zhHant: SiteCopy = {
       plan: "計畫",
       favorite: "收藏",
       credit:
-        "© OpenStreetMap contributors　顏色僅為示例，App 畫面使用範例資料",
+        "© OpenStreetMap contributors　顏色僅供示意，App 畫面使用範例資料",
       hallAlt:
         "逐張畫出 Tokyo Big Sight 展館內桌子的地圖，計畫中的社團為綠色，收藏的社團為橘色",
       circleAlt: "在地圖上點一張桌子後開啟的社團詳細資訊",
@@ -43,7 +45,7 @@ export const zhHant: SiteCopy = {
     search: {
       title: "名稱和介紹，|一次{{搜尋}}",
       text: "找到社團，直接到地圖上看位置",
-      resultsAlt: "搜尋「貓」後，以格狀顯示社團圖的畫面",
+      resultsAlt: "搜尋「貓」後，以格狀顯示社團封面的畫面",
       detailsAlt: "社團詳細資訊，顯示攤位位置和要買的東西",
     },
     menu: {
@@ -53,7 +55,7 @@ export const zhHant: SiteCopy = {
     },
     shared: {
       title: "和朋友一起買，|{{即時}}共享",
-      text: "誰去買？買到了嗎？看同一份計畫就知道",
+      text: "誰去買、買到沒有，看同一份計畫就知道",
       planAlt: "共享計畫，列出每位同伴要買的東西和進度",
       itemAlt: "決定誰想要、誰去買的畫面",
     },
@@ -63,12 +65,12 @@ export const zhHant: SiteCopy = {
         {
           question: "這是官方 App 嗎？",
           answer:
-            "不是。ComiNavi 是非官方 App，不是 Comic Market 準備會、有限會社 Comiket 或 Circle.ms 的官方 App",
+            "不是。ComiNavi 是非官方 App，不是 Comic Market 準備會、COMIKET Inc. 或 Circle.ms 的官方 App",
         },
         {
           question: "免費嗎？",
           answer:
-            "App 免費。目錄資料來自 Circle.ms 的 Comike Web Catalog，使用 Circle.ms 的功能需要付費方案（Gold 會員）的帳號",
+            "App 免費。目錄資料來自 Circle.ms 的 Comike Web Catalog，與 Circle.ms 相關的功能需要付費方案（Gold 會員）的帳號",
         },
         {
           question: "會場裡沒有網路也能用嗎？",
@@ -88,9 +90,9 @@ export const zhHant: SiteCopy = {
       privacy: "隱私權政策（英文）",
       testFlight: "測試版（TestFlight）",
       catalog: "Comike Web Catalog",
-      sample: "畫面中的社團名稱、社團圖、商品一覽和人名均為虛構資料",
+      sample: "畫面中的社團名稱、社團封面、商品一覽和人名均為虛構資料",
       trademark:
-        "「Comic Market」「Comiket」是有限會社 Comiket 的註冊商標。ComiNavi 是非官方 App，Comiket 和 Circle.ms 對 App 的任何問題概不負責",
+        "「Comic Market」「Comiket」是 COMIKET Inc. 的註冊商標。ComiNavi 是非官方 App，COMIKET Inc. 和 Circle.ms 對 App 的任何問題概不負責",
     },
   },
 
@@ -101,14 +103,14 @@ export const zhHant: SiteCopy = {
       {
         shortTitle: "用 Circle.ms 帳號登入",
         shortDetail:
-          "使用 Circle.ms 的功能僅適用於 Comike Web Catalog 付費方案（Gold 會員）的帳號",
+          "與 Circle.ms 相關的功能，需要 Comike Web Catalog 付費方案（Gold 會員）的帳號",
       },
       {
         shortTitle: "用 Wi-Fi 下載目錄",
         shortDetail: "下載完成後，會場地圖和社團列表不需連線即可開啟",
       },
       {
-        shortTitle: "加入後，把共享計畫開啟一次",
+        shortTitle: "加入共享計畫後，先開啟一次",
         shortDetail: "最新內容會儲存在裝置上，在會場也能照常查看",
       },
     ],

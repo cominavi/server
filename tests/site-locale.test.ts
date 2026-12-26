@@ -211,7 +211,7 @@ test("the homepage says that the app is unofficial and names the trademarks", ()
     /コミックマーケット|コミケ|Comic Market|Comiket|Comike|코미케/i;
   const unofficial: Record<string, RegExp> = {
     ja: /非公式/,
-    en: /unofficial/,
+    en: /unofficial/i,
     "zh-Hans": /非官方/,
     "zh-Hant": /非官方/,
     ko: /비공식/,

@@ -2,6 +2,7 @@
 import { env } from "cloudflare:workers";
 import HomePage from "../../components/pages/HomePage";
 import {
+  homeAppStoreURL,
   homeSocialImage,
   homeStructuredData,
 } from "../../components/pages/home-metadata";
@@ -34,6 +35,7 @@ interface Props {
 
 const { locale } = Astro.props;
 const { home } = siteCopy[locale];
+const appStoreURL = homeAppStoreURL(locale, env.COMINAVI_APP_STORE_URL);
 ---
 
 <Layout
@@ -42,13 +44,13 @@ const { home } = siteCopy[locale];
   canonicalPath={homePath(locale)}
   description={home.documentDescription}
   lang={locale}
-  preloadImage="/media/home/poster-590.webp"
+  preloadImage="/media/home/poster-590.avif"
   socialImage={homeSocialImage(locale)}
-  structuredData={homeStructuredData(locale, env.COMINAVI_APP_STORE_URL)}
+  structuredData={homeStructuredData(locale, appStoreURL)}
   title={home.documentTitle}
 >
   <HomePage
-    appStoreURL={env.COMINAVI_APP_STORE_URL}
+    appStoreURL={appStoreURL}
     testFlightURL={env.COMINAVI_TESTFLIGHT_URL}
     locale={locale}
   />

@@ -134,6 +134,19 @@
   content: "";
 }
 
+/* A part of a screen: no camera, and a smaller corner. */
+.phone--detail {
+  border-radius: calc(var(--phone-width) * 0.09);
+}
+
+.phone--detail::after {
+  content: none;
+}
+
+.phone--detail img {
+  aspect-ratio: 720 / 1380;
+}
+
 .store-button {
   display: inline-grid;
   grid-template-columns: auto auto;
@@ -293,8 +306,8 @@
   rotate: -3deg;
   scale: 0.9;
   transition:
-    opacity 180ms ease,
-    scale 180ms ease;
+    opacity 180ms ease 180ms,
+    scale 180ms ease 180ms;
   white-space: nowrap;
 }
 
@@ -302,20 +315,32 @@
   color: var(--home-accent);
 }
 
-/* Covers the event chip of the map: the demo catalog is that of C104. */
-.home-demo__label--map {
+/* These cover the name of the event: the demo catalog is that of C104. */
+.home-demo__label:is(.home-demo__label--map, .home-demo__label--shared) {
   top: calc(var(--demo-phone) * 0.12);
   min-width: calc(var(--demo-phone) * 0.84);
   rotate: -1deg;
 }
 
+/* The next label is there before the last one goes, so the name stays covered. */
 .home-demo__label[data-current] {
   opacity: 1;
   scale: 1;
+  transition-delay: 0s;
 }
 
 .phone--front {
   z-index: 2;
+}
+
+.phone--front video {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
+.home-demo[data-started] video {
+  visibility: visible;
 }
 
 .home-demo__phones :is(.phone--left, .phone--right) {
@@ -416,6 +441,7 @@
 .home-feature__copy p {
   margin-top: 1rem;
   font-size: 1.02rem;
+  text-wrap: pretty;
 }
 
 .home-map__copy p {
@@ -727,6 +753,16 @@
   .home-feature__phones {
     align-self: start;
     padding-top: 5rem;
+  }
+
+  /* The parts of a screen are shorter: they stand on the end of the field. */
+  .home-feature--shared .home-feature__phones {
+    align-items: end;
+    align-self: end;
+  }
+
+  .home-feature--shared .phone + .phone {
+    margin-bottom: -22%;
   }
 
   .home-feature--menu .home-feature__copy {

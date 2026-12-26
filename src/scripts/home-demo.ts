@@ -1,5 +1,5 @@
 // The demo video of the homepage. Without this script the page shows the
-// poster. The script
+// picture of the first frame. The script
 //
 // - starts the video after the page is loaded and its button was on the screen,
 //   unless the visitor asks for reduced motion;
@@ -20,8 +20,30 @@ export function initializeHomeDemo(): void {
   let visible = false;
   let ready = false;
 
+  // The static assets of Workers do not answer range requests. Safari on iOS 27
+  // accepts that only while the response has a Content-Length; other versions
+  // are not tested. A file in memory does not depend on the server.
+  let loading = false;
+  const load = async () => {
+    if (loading) return;
+    loading = true;
+    try {
+      const response = await fetch(video.dataset.src ?? "");
+      if (!response.ok) throw new Error(`${response.status}`);
+      video.src = URL.createObjectURL(await response.blob());
+      update();
+    } catch {
+      // The picture stays, and the next press on the button tries again.
+      loading = false;
+    }
+  };
+
   const update = () => {
     if (wanted && visible && ready) {
+      if (!video.src) {
+        load();
+        return;
+      }
       // Low Power Mode refuses. The button then stays a play button.
       video.play().catch(() => undefined);
     } else {
@@ -36,12 +58,15 @@ export function initializeHomeDemo(): void {
   };
   video.addEventListener("play", showState);
   video.addEventListener("pause", showState);
+  video.addEventListener("playing", () => {
+    root.toggleAttribute("data-started", true);
+  });
   toggle.addEventListener("click", () => {
     wanted = video.paused;
     ready = true;
     update();
   });
-  // A browser that cannot decode the video keeps the poster.
+  // A browser that cannot decode the video keeps the picture.
   video.addEventListener("error", () => {
     toggle.hidden = true;
   });
@@ -53,11 +78,13 @@ export function initializeHomeDemo(): void {
   const stops = [
     ...root.querySelectorAll<HTMLElement>("[data-demo-start]"),
   ].map((element) => ({ element, start: Number(element.dataset.demoStart) }));
+  // The labels cover the name of a past event. "timeupdate" comes only about
+  // four times a second, so a label must start early, also when the video loops.
+  const lead = 0.4;
   video.addEventListener("timeupdate", () => {
+    const time = (video.currentTime + lead) % video.duration;
     const current = Math.max(
-      ...stops
-        .map((stop) => stop.start)
-        .filter((start) => start <= video.currentTime),
+      ...stops.map((stop) => stop.start).filter((start) => start <= time),
     );
     for (const stop of stops) {
       stop.element.toggleAttribute("data-current", stop.start === current);

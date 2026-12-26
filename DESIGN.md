@@ -1,6 +1,8 @@
 ---
 name: ComiNavi
-description: Focused action surfaces that carry planning intent from discovery to the venue.
+description:
+  Focused action surfaces that carry planning intent from discovery to the
+  venue.
 ---
 
 # Design System: ComiNavi
@@ -51,9 +53,9 @@ introduce a second decorative hue to manufacture variety.
 The invitation and privacy pages set Japanese in a rounded system stack led by
 Hiragino Maru Gothic and Zen Maru Gothic, with Apple system and Japanese sans
 fallbacks. The homepage uses Hiragino Sans at weight 800 for headings, as the
-App Store pictures do, and loads no web font.
-Headlines are compact, bold, and phrase-balanced. Prose uses ordinary Japanese
-wrapping and comfortable line height; metadata remains small but never faint.
+App Store pictures do, and loads no web font. Headlines are compact, bold, and
+phrase-balanced. Prose uses ordinary Japanese wrapping and comfortable line
+height; metadata remains small but never faint.
 
 **The Spoken Phrase Rule.** Authored display copy may break only at natural
 semantic phrases. Dynamic plan names and prose retain native line wrapping.
@@ -61,16 +63,16 @@ semantic phrases. Dynamic plan names and prose retain native line wrapping.
 ## Layout
 
 The layout behaves like a sequence of focused app states rather than a printed
-document. Wide screens use offset content and deliberate negative space;
-narrow screens collapse to one readable column without shrinking the primary
-action below a comfortable touch target. Full-viewport moments alternate with
-denser capability passages to pace the scroll.
+document. Wide screens use offset content and deliberate negative space; narrow
+screens collapse to one readable column without shrinking the primary action
+below a comfortable touch target. Full-viewport moments alternate with denser
+capability passages to pace the scroll.
 
 The homepage shows the app and says little. Each passage has one heading, one
 line, and screens of the app; a visitor who reads only headings and pictures
-must understand the map, search, item lists, and Shared Plans. The first
-screen holds the App Store action and the demo video at every width. Feature
-passages are full-width fields without cards.
+must understand the map, search, item lists, and Shared Plans. The first screen
+holds the App Store action and the demo video at every width. Feature passages
+are full-width fields without cards.
 
 ## Elevation & Depth
 
@@ -83,32 +85,35 @@ low opacity, but it can never reduce text contrast or become a watermark logo.
 
 ## Shapes
 
-Primary actions and compact status labels use full capsules. Functional
-surfaces use generous continuous corners when they need containment, while
-content sections generally stay open and rely on spacing rather than boxes.
+Primary actions and compact status labels use full capsules. Functional surfaces
+use generous continuous corners when they need containment, while content
+sections generally stay open and rely on spacing rather than boxes.
 
 ## Components
 
 - **Wordmark:** the app-icon logo (コ, the three ミ strokes, and NAVI) as the
   `#brand-cominavi` vector symbol in near-black, followed by `ComiNavi` in bold
-  system type. Every page header and footer uses this lockup; never substitute
-  a Lucide symbol or the raster app icon. The favicon is a small-size cut with
+  system type. Every page header and footer uses this lockup; never substitute a
+  Lucide symbol or the raster app icon. The favicon is a small-size cut with
   heavier コ and ミ strokes and no NAVI.
 - **Homepage fields:** the first screen, the Shared Plans passage, and the last
   action stand on solid accent green with accent ink, as in the App Store
   pictures. The venue map stands on a near-black field in both color schemes.
   The other fields are white and soft surface, or their dark counterparts.
 - **Marked word:** one key word of a homepage heading has a thick solid
-  underline: accent on neutral fields, white on green. On the map field the
-  word itself is accent green.
+  underline: accent on neutral fields, white on green. On the map field the word
+  itself is accent green.
 - **Phone:** a screen of the app at its own aspect in a near-black frame. Every
   circle, cut, item list, and person on a screen is fictional (the iOS Debug
-  scenarios with the fictional catalog), and the footer says so.
+  scenarios with the fictional catalog), and the footer says so. The demo
+  catalog is that of a past event: cover the name of the event, or show a part
+  of the screen below it without the camera, never a changed name.
 - **Demo video:** silent, about 15 seconds, in the front phone of the first
   screen. It starts after the page is loaded, only without
-  `prefers-reduced-motion`, and only when its pause button is on the screen.
-  Its first frame and poster show coloured tables. It stops outside the screen. A sticker and the row under the phones name
-  the feature that it shows.
+  `prefers-reduced-motion`, and only when its pause button is on the screen. A
+  picture of its first frame, coloured tables, stands under it. It stops outside
+  the screen. A sticker and the row under the phones name the feature that it
+  shows.
 - **Route thread:** solid green SVG path on invitations, never with a gradient
   or decorative glow.
 - **Primary action:** green capsule, directional icon, comfortable touch height,
@@ -120,10 +125,11 @@ content sections generally stay open and rely on spacing rather than boxes.
   as one sentence without enlarging the name.
 - **Invitation action state:** valid and unavailable invitations use the same
   full-page composition. The valid state's decoration is the route alone, and
-  phones drop it so nothing runs behind the text. The unavailable state swaps in the iOS-like red status
-  strip and ambient warning symbol without becoming a generic error card. A link
-  that the server could not check uses the same composition, says that the link
-  may be good, and has "Open in ComiNavi" as its primary action.
+  phones drop it so nothing runs behind the text. The unavailable state swaps in
+  the iOS-like red status strip and ambient warning symbol without becoming a
+  generic error card. A link that the server could not check uses the same
+  composition, says that the link may be good, and has "Open in ComiNavi" as its
+  primary action.
 
 - **Readiness steps:** the "before you go" passage of the homepage. An accent
   capsule names the Comiket, the event days stand in hairline rows, and each
@@ -144,10 +150,10 @@ accepts `/join/<token>` only without a query; it follows the language switch,
 then the browser's languages.
 
 Each language reads in its own system face, with the rounded system face for
-Latin letters. Japanese and Chinese display copy breaks only at authored
-phrase marks; English and Korean balance their headings. In an invitation
-title the small action stands where the language puts it: after the plan name
-in Japanese and Korean, before it in English and Chinese.
+Latin letters. Japanese and Chinese display copy breaks only at authored phrase
+marks; English and Korean balance their headings. In an invitation title the
+small action stands where the language puts it: after the plan name in Japanese
+and Korean, before it in English and Chinese.
 
 ## Responsive and motion
 

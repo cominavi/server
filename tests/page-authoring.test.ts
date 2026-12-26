@@ -7,6 +7,7 @@ import HomePage from "../src/components/pages/HomePage";
 import LanguageSwitch from "../src/components/pages/LanguageSwitch";
 import PrivacyPage from "../src/components/pages/PrivacyPage";
 import {
+  homeAppStoreURL,
   homeSocialImage,
   homeStructuredData,
 } from "../src/components/pages/home-metadata";
@@ -95,6 +96,15 @@ test("the homepage renders every language with the same structure", async () => 
   }
 });
 
+test("only the Japanese page links the Japanese App Store", () => {
+  for (const locale of siteLocales) {
+    assert.equal(
+      homeAppStoreURL(locale, appStoreURL),
+      locale === "ja" ? appStoreURL : "https://apps.apple.com/app/id6795657806",
+    );
+  }
+});
+
 test("the sitemap names the public pages and robots.txt names the sitemap", async () => {
   const response = (await sitemap({
     site: new URL("https://cominavi.net"),
@@ -139,7 +149,7 @@ test("Astro pages are thin zero-hydration wrappers around TSX", async () => {
   );
   assert.match(
     localized,
-    /<HomePage\s+appStoreURL=\{env\.COMINAVI_APP_STORE_URL\}\s+testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\}\s+locale=\{locale\}\s+\/>/,
+    /<HomePage\s+appStoreURL=\{appStoreURL\}\s+testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\}\s+locale=\{locale\}\s+\/>/,
   );
   assert.match(privacy, /<PrivacyPage \/>/);
   assert.doesNotMatch(`${home}\n${localized}\n${privacy}`, /client:/);
