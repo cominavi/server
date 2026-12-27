@@ -52,7 +52,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ env.PUBLIC_COMINAVI_RELEASE }}
         run: |
-          pnpm exec sentry-cli releases new "$PUBLIC_COMINAVI_RELEASE"
+          pnpm exec sentry-cli releases new "$PUBLIC_COMINAVI_RELEASE" --url "https://github.com/cominavi/server/commit/$GITHUB_SHA"
           pnpm sentry:sourcemaps
 
       - name: Apply migrations and deploy
