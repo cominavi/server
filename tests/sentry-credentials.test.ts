@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as Sentry from "@sentry/hono/cloudflare";
 import { Hono } from "hono";
+import { diagnosticLog } from "../src/lib/server/diagnostic-log";
 import { createHomepageSentryOptions } from "../src/api/app";
 import { scrubPlanSyncEvent } from "../src/lib/server/plan-sync-diagnostics";
 import { isCredentialRoute } from "../src/lib/server/sentry-credentials";
@@ -42,6 +43,7 @@ async function capture(
   request: Request,
   handler: () => Response | Promise<Response>,
   overrides: Partial<Sentry.CloudflareOptions> = {},
+  bindings: Record<string, string> = {},
 ): Promise<{ payloads: Record<string, any>[]; wire: string }> {
   const envelopes: string[] = [];
   const pending: Promise<unknown>[] = [];
@@ -66,7 +68,7 @@ async function capture(
     await context.req.text();
     return handler();
   });
-  const response = await app.fetch(request, {}, {
+  const response = await app.fetch(request, bindings, {
     waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
     passThroughOnException() {},
     props: {},
@@ -83,6 +85,29 @@ async function capture(
   );
   return { payloads, wire: envelopes.join("\n") };
 }
+
+test("Worker logs carry the explicit production environment in the SDK envelope", async () => {
+  const config = JSON.parse(
+    readFileSync("wrangler.jsonc", "utf8")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .replace(/,(\s*[}\]])/g, "$1"),
+  );
+  const { wire } = await capture(
+    new Request("https://cominavi.invalid/"),
+    () => {
+      diagnosticLog("scheduled_task", { task: "fixture", outcome: "success" });
+      return new Response("ok");
+    },
+    { tracesSampleRate: 0 },
+    { SENTRY_ENVIRONMENT: config.vars.SENTRY_ENVIRONMENT },
+  );
+  const log = wire
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((line) => JSON.parse(line).items ?? [])
+    .find((item) => item.body === "scheduled_task");
+  assert.equal(log?.attributes?.["sentry.environment"]?.value, "production");
+});
 
 test("the OpenAPI document lists the sign-in routes that this file covers", () => {
   assert.ok(authPaths.includes("/api/v2/auth/refresh"));
