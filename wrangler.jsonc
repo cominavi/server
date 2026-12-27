@@ -50,6 +50,9 @@
     },
   ],
   "vars": {
+    // Structured Sentry logs need an explicit environment even though
+    // transactions already default to production.
+    "SENTRY_ENVIRONMENT": "production",
     "COMINAVI_OAUTH_CIRCLEMS_PRODUCTION_ORIGIN": "https://auth1.circle.ms",
     "COMINAVI_OAUTH_CIRCLEMS_SANDBOX_ORIGIN": "https://auth1-sandbox.circle.ms",
     "COMINAVI_CIRCLEMS_PRODUCTION_API_ORIGIN": "https://api1.circle.ms",
