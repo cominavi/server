@@ -1,3 +1,4 @@
+import { diagnosticLog } from "./diagnostic-log";
 import * as Sentry from "@sentry/cloudflare";
 import {
   and,
@@ -136,6 +137,11 @@ export async function* streamFollowingSnapshot(
     );
     if (snapshotMatchesUserName(cached, userName)) {
       await assertImportAuthority(bindings.COMINAVI_DB, identity);
+      diagnosticLog("following_import_result", {
+        provider: "cache",
+        outcome: "success",
+        count: cached.followings.length,
+      });
       return { ...cached, source: "cache" };
     }
     throw new FollowingImportError(
@@ -167,6 +173,11 @@ export async function* streamFollowingSnapshot(
       );
       if (snapshotMatchesUserName(cached, userName)) {
         await assertImportAuthority(bindings.COMINAVI_DB, identity);
+        diagnosticLog("following_import_result", {
+          provider: "cache",
+          outcome: "success",
+          count: cached.followings.length,
+        });
         return { ...cached, source: "cache" };
       }
     }
@@ -288,6 +299,11 @@ export async function* streamFollowingSnapshot(
         existing.snapshot_key,
       ).catch(() => undefined);
     }
+    diagnosticLog("following_import_result", {
+      provider: "tweetapi.com",
+      outcome: "success",
+      count: snapshot.followings.length,
+    });
     return { ...snapshot, source: "twitterapi.io" };
   } catch (error) {
     if (!publishedSnapshot && snapshotKey) {
@@ -643,6 +659,11 @@ function reportServerError(
 ): void {
   if (error.status < 500) return;
 
+  diagnosticLog("following_import_failure", {
+    provider: "tweetapi.com",
+    code: error.code,
+    status: error.status,
+  });
   hooks.onServerError?.(error);
   Sentry.withScope((scope) => {
     scope.setTag("cominavi.feature", "x-following-import");

@@ -1,3 +1,4 @@
+import { diagnosticLog } from "./diagnostic-log";
 import * as Sentry from "@sentry/cloudflare";
 import { describeError } from "./error-description";
 
@@ -44,6 +45,7 @@ export interface ScheduledRunOutcome {
   cron: string;
   durationMs: number;
   tasks: number;
+  completed?: string[];
   failures: Array<{ task: string; error: unknown }>;
 }
 
@@ -77,6 +79,9 @@ export async function runScheduledTasks(
       cron,
       durationMs: now() - startedAt,
       tasks: names.length,
+      completed: names.filter(
+        (_, index) => results[index]?.status === "fulfilled",
+      ),
       failures,
     });
   } catch {
@@ -107,6 +112,12 @@ export function reportScheduledRun(
     tasks: outcome.tasks,
     failed,
     durationMs: outcome.durationMs,
+  });
+  diagnosticLog("scheduled_run", {
+    completed: outcome.completed?.join(",") ?? "",
+    failed: failed.join(","),
+    duration_ms: outcome.durationMs,
+    ok: !failed.length,
   });
   for (const failure of outcome.failures) {
     console.error({

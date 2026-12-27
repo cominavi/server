@@ -1,3 +1,4 @@
+import { diagnosticLog } from "../../lib/server/diagnostic-log";
 import { z } from "zod";
 
 import { authenticateCrawlerRequest } from "../../lib/server/crawler-ingest";
@@ -256,6 +257,35 @@ type PublicationContext = Pick<APIContext, "waitUntil"> & {
 };
 
 async function publishAuthenticatedSnapshot(
+  { env, waitUntil }: PublicationContext,
+  authenticated: AuthenticatedCrawlerRawRequest,
+  validateInput?: (value: unknown) => void,
+) {
+  const start = Date.now();
+  try {
+    const result = await publishValidatedSnapshot(
+      { env, waitUntil },
+      authenticated,
+      validateInput,
+    );
+    diagnosticLog("publication", {
+      outcome: result.duplicate ? "duplicate" : "published",
+      comiket_no: result.eventNumber,
+      generation: result.generation,
+      duration_ms: Date.now() - start,
+      age_ms: Math.max(0, Date.now() - Date.parse(result.publishedAt)),
+    });
+    return result;
+  } catch (error) {
+    diagnosticLog("publication", {
+      outcome: "failed",
+      duration_ms: Date.now() - start,
+    });
+    throw error;
+  }
+}
+
+async function publishValidatedSnapshot(
   { env, waitUntil }: PublicationContext,
   authenticated: AuthenticatedCrawlerRawRequest,
   validateInput?: (value: unknown) => void,

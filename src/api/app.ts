@@ -1,3 +1,4 @@
+import { normalizeAPIEvent, sanitizeTransport } from "./telemetry";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { onError } from "@orpc/server";
 import * as Sentry from "@sentry/hono/cloudflare";
@@ -8,7 +9,6 @@ import {
   serverSentryDSN,
 } from "../lib/server/plan-sync-diagnostics";
 import {
-  isCredentialRoute,
   scrubCredentialsFromSentryEvent,
   scrubCredentialsFromSentrySpan,
 } from "../lib/server/sentry-credentials";
@@ -161,13 +161,9 @@ function isSyncRequest(
   );
 }
 
-/** Keep signed streams, credential forms and sync bodies out of Sentry. */
-export function ignoresSentryRequestBody(url: string): boolean {
-  return (
-    isSyncRequest({ url }) ||
-    new URL(url).pathname.startsWith("/api/v2/internal/") ||
-    isCredentialRoute(url)
-  );
+/** No form, profile, sync payload or signed stream is diagnostic data. */
+export function ignoresSentryRequestBody(_url: string): boolean {
+  return true;
 }
 
 export function isHealthyProbeTransaction(event: {
@@ -189,34 +185,35 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
     enabled: import.meta.env?.PROD === true,
     tracesSampleRate: 1.0,
     enableLogs: true,
+    sendDefaultPii: false,
+    tracePropagationTargets: [/^https:\/\/cominavi\.net\//],
+    ...(import.meta.env?.PUBLIC_COMINAVI_RELEASE
+      ? { release: import.meta.env.PUBLIC_COMINAVI_RELEASE }
+      : {}),
     dataCollection: {
-      userInfo: true,
+      userInfo: false,
       httpHeaders: {
         request: { deny: [...sentrySensitiveCrawlerRequestHeaders] },
       },
-      httpBodies: [
-        "incomingRequest",
-        "outgoingRequest",
-        "incomingResponse",
-        "outgoingResponse",
-      ],
+      httpBodies: [],
     },
     beforeSend: (event) =>
       event.logger === "shared_plan_sync" ||
       isSyncRequest(event.request, event.transaction)
         ? scrubPlanSyncEvent(event)
-        : scrubSensitiveCrawlerHeadersFromSentryEvent(
-            scrubBoundValuesFromSentryEvent(event),
+        : normalizeAPIEvent(
+            scrubSensitiveCrawlerHeadersFromSentryEvent(
+              scrubBoundValuesFromSentryEvent(event),
+            ),
           ),
-    // The general HTTP collector includes headers and response bodies.
-    // A bootstrap response can contain the entire Automerge save.
+    // Keep sync and bootstrap traffic out even when HTTP capture is disabled.
     // A healthy probe of the health route is dropped too: a monitor sends one
     // each minute, and its trace says nothing.
     beforeSendTransaction: (event) =>
       isSyncRequest(event.request, event.transaction) ||
       isHealthyProbeTransaction(event)
         ? null
-        : scrubSensitiveCrawlerHeadersFromSentryEvent(event),
+        : normalizeAPIEvent(scrubSensitiveCrawlerHeadersFromSentryEvent(event)),
     beforeSendSpan: (span) => {
       // A transport can emit child HTTP spans separately from transactions.
       const method = [
@@ -243,7 +240,9 @@ export function createHomepageSentryOptions(): Sentry.CloudflareOptions {
         span.description = "Shared Plan sync";
         span.data = {};
       }
-      return scrubSensitiveCrawlerHeadersFromSentrySpan(span);
+      return sanitizeTransport(
+        scrubSensitiveCrawlerHeadersFromSentrySpan(span),
+      );
     },
     integrations: (defaults) => [
       ...defaults.filter((integration) => integration.name !== "HttpServer"),
