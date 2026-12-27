@@ -41,12 +41,8 @@ test("Sentry never collects crawler authentication headers", async () => {
 
   const scrubbed = await options.beforeSend?.(event, {});
   assert.ok(scrubbed);
-  assert.deepEqual(scrubbed.request?.headers, {
-    "User-Agent": "ComiNavi collector",
-  });
-  assert.deepEqual(scrubbed.spans?.[0]?.data, {
-    "http.request.header.user_agent": "ComiNavi collector",
-  });
+  assert.deepEqual(scrubbed.request?.headers, {});
+  assert.deepEqual(scrubbed.spans?.[0]?.data, {});
 
   const serialized = JSON.stringify(scrubbed);
   assert.doesNotMatch(serialized, /signature-must-not-leave-the-worker/);
@@ -63,9 +59,7 @@ test("Sentry never collects crawler authentication headers", async () => {
       "http.request.header.user_agent": "ComiNavi collector",
     },
   });
-  assert.deepEqual(scrubbedSpan?.data, {
-    "http.request.header.user_agent": "ComiNavi collector",
-  });
+  assert.deepEqual(scrubbedSpan?.data, {});
 });
 
 test("Shared Plan HTTP diagnostics survive enrichment without user or bootstrap content", async () => {

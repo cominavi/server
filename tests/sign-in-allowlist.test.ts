@@ -547,7 +547,7 @@ test("Sentry never captures the entry forms' invite codes or the API credentials
   );
   assert.equal(
     ignoresSentryRequestBody("https://cominavi.net/api/v2/favorites"),
-    false,
+    true,
   );
 });
 

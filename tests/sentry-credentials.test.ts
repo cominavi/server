@@ -112,7 +112,7 @@ for (const path of [
     assert.equal(transaction.payloads[0]!.request.data, undefined);
     assert.equal(
       transaction.payloads[0]!.request.headers["user-agent"],
-      "ComiNavi iOS",
+      undefined,
     );
     assert.doesNotMatch(transaction.wire, new RegExp(secret));
 
@@ -121,7 +121,7 @@ for (const path of [
     });
     const error = failure.payloads.find(({ exception }) => exception);
     assert.ok(error);
-    assert.equal(error.exception.values[0].value, "defect");
+    assert.equal(error.exception.values[0].value, "Server operation failed");
     assert.equal(error.request.url, `https://cominavi.invalid${path}`);
     assert.doesNotMatch(failure.wire, new RegExp(secret));
   });
@@ -171,15 +171,15 @@ test("the Circle.ms callback keeps its path and loses its query string", async (
 test("invitation tokens in a path are replaced", async () => {
   for (const [path, redacted] of [
     [`/join/${secret}`, "/join/[token]"],
-    [`/join/${secret}/avatar?size=2`, "/join/[token]/avatar?size=2"],
+    [`/join/${secret}/avatar?size=2`, "/join/[token]/avatar"],
     [`//join/${secret}`, "//join/[token]"],
     [`/%6Aoin/${secret}`, "/join/[token]"],
-    [`/%6Aoin/${secret}?x=%ZZ&q=%E3%81%82`, "/join/[token]?x=%ZZ&q=%E3%81%82"],
+    [`/%6Aoin/${secret}?x=%ZZ&q=%E3%81%82`, "/join/[token]"],
     [`/join/%20${secret}`, "/join/[token]"],
-    [`/api/v2/invitations/${secret}`, "/api/v2/invitations/[token]"],
+    [`/api/v2/invitations/${secret}`, "/api/v2/invitations/{token}"],
     [
       `/api/v2/invitations/${secret}/accept`,
-      "/api/v2/invitations/[token]/accept",
+      "/api/v2/unmatched", // GET cannot accept an invitation.
     ],
   ] as const) {
     for (const handler of [
@@ -197,10 +197,7 @@ test("invitation tokens in a path are replaced", async () => {
       assert.ok(payloads.length > 0);
       for (const { request } of payloads) {
         assert.equal(request.url, `https://cominavi.invalid${redacted}`);
-        assert.equal(
-          request.headers.referer,
-          "https://cominavi.invalid/join/[token]",
-        );
+        assert.equal(request.headers.referer, undefined);
       }
       assert.doesNotMatch(wire, new RegExp(secret));
     }
@@ -251,7 +248,7 @@ test("only sign-in routes match", () => {
   }
 });
 
-test("other routes keep body and query but lose the bearer token and cookies", async () => {
+test("profile data, queries, bearer tokens and cookies never reach the transport", async () => {
   const { payloads, wire } = await capture(
     new Request("https://cominavi.invalid/api/v2/me?view=full", {
       method: "PATCH",
@@ -265,8 +262,9 @@ test("other routes keep body and query but lose the bearer token and cookies", a
     () => new Response("ok"),
   );
   assert.equal(payloads.length, 1);
-  assert.match(payloads[0]!.request.data, /kept/);
-  assert.equal(payloads[0]!.request.query_string, "view=full");
+  assert.equal(payloads[0]!.request.data, undefined);
+  assert.doesNotMatch(wire, /kept/);
+  assert.equal(payloads[0]!.request.query_string, undefined);
   assert.doesNotMatch(wire, new RegExp(secret));
 });
 
@@ -317,5 +315,29 @@ test("scrubPlanSyncEvent, the Durable Object hook, drops the whole request", asy
   );
   assert.equal(payloads.length, 1);
   assert.equal(payloads[0]!.logger, "shared_plan_sync");
+  assert.doesNotMatch(wire, new RegExp(secret));
+});
+
+test("a wildcard handler produces the same route on the SDK transaction and error", async () => {
+  const { payloads, wire } = await capture(
+    new Request(
+      "https://cominavi.invalid/api/v2/catalogs/109/versions/" +
+        secret +
+        "/artifact?q=" +
+        secret,
+      { headers: { "User-Agent": secret } },
+    ),
+    () => {
+      throw new Error(secret);
+    },
+  );
+  assert.ok(payloads.some((p) => p.type === "transaction"));
+  assert.ok(payloads.some((p) => p.exception));
+  for (const event of payloads) {
+    assert.equal(
+      event.transaction,
+      "GET /api/v2/catalogs/{comiketNo}/versions/{versionID}/artifact",
+    );
+  }
   assert.doesNotMatch(wire, new RegExp(secret));
 });

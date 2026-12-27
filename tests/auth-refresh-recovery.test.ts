@@ -804,13 +804,13 @@ test("POST /api/v2/auth/refresh obeys the recovery switch", async (t) => {
   const { secondsSinceRotation, ...revoked } = JSON.parse(lines[3]!);
   assert.deepEqual(revoked, {
     event: "auth_refresh_family_revoked",
-    userID: 1,
     reason: "reused",
   });
   assert.ok(Number.isInteger(secondsSinceRotation));
 
   // No log line contains a token, a part of a token or a token hash.
   const logged = lines.join("\n");
+  assert.doesNotMatch(logged, /userID/);
   for (const token of tokens) {
     const hash = await sha256Hex(token);
     for (const secret of [token, token.slice(0, 6), hash, hash.slice(0, 6)]) {

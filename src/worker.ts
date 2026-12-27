@@ -30,6 +30,9 @@ export const PlanSyncObject = Sentry.instrumentDurableObjectWithSentry(
     dsn: serverSentryDSN,
     enabled: import.meta.env.PROD,
     sendDefaultPii: false,
+    ...(import.meta.env.PUBLIC_COMINAVI_RELEASE
+      ? { release: import.meta.env.PUBLIC_COMINAVI_RELEASE }
+      : {}),
     maxBreadcrumbs: 0,
     beforeSend: scrubPlanSyncEvent,
   }),

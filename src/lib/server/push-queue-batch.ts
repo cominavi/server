@@ -1,3 +1,4 @@
+import { diagnosticLog } from "./diagnostic-log";
 import * as Sentry from "@sentry/cloudflare";
 
 import { describeError } from "./error-description";
@@ -54,6 +55,23 @@ export async function processPushQueueBatch<Body>(
           retryError instanceof Error ? retryError.name : typeof retryError,
       });
     }
+  });
+  diagnosticLog("push_batch", {
+    // A fulfilled handler can still schedule an APNs retry. Only apns_result
+    // describes provider outcomes. This measures incoming attempts and throws.
+    outcome: failures ? "handler_error" : "handlers_completed",
+    size: messages.length,
+    rejected_handlers: failures,
+    redelivered_messages: messages.filter((message) => message.attempts > 1)
+      .length,
+    oldest_ms: messages.reduce(
+      (age, message) =>
+        Math.max(
+          age,
+          Date.now() - (message.timestamp?.getTime() ?? Date.now()),
+        ),
+      0,
+    ),
   });
   if (failures === 0) return;
 

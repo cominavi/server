@@ -1,3 +1,4 @@
+import { diagnosticLog } from "./diagnostic-log";
 import * as Sentry from "@sentry/cloudflare";
 import type { PushQueueMessage } from "./push-queue";
 import { and, asc, eq, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
@@ -207,6 +208,7 @@ export async function processPushQueueMessage(
       now,
       { kind: "circle_update", deliveryID, deliveries: 1 },
     );
+    diagnosticLog("apns_result", { outcome: outcome.action });
     if (outcome.action === "delivered") {
       await db
         .update(notificationDeliveries)
@@ -390,6 +392,7 @@ async function processSharedPlanPush(
       now,
       { kind: "shared_plan", deliveryID: leader.id, deliveries: ids.length },
     );
+    diagnosticLog("apns_result", { outcome: outcome.action });
     if (outcome.action === "delivered") {
       await db
         .update(sharedPlanNotificationDeliveries)
