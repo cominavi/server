@@ -104,9 +104,9 @@ export interface RotateSessionOptions {
 /** Writes one line to Workers Logs and one structured log to Sentry. */
 export function reportRefreshAuditEvent(event: RefreshAuditEvent): void {
   try {
-    console.warn(JSON.stringify(event));
+    const { event: name, userID: _userID, ...attributes } = event;
+    console.warn(JSON.stringify({ event: name, ...attributes }));
     if (import.meta.env?.PROD) {
-      const { event: name, ...attributes } = event;
       Sentry.logger.warn(name, attributes);
     }
   } catch {

@@ -121,7 +121,7 @@ for (const path of [
     });
     const error = failure.payloads.find(({ exception }) => exception);
     assert.ok(error);
-    assert.equal(error.exception.values[0].value, "defect");
+    assert.equal(error.exception.values[0].value, "Server operation failed");
     assert.equal(error.request.url, `https://cominavi.invalid${path}`);
     assert.doesNotMatch(failure.wire, new RegExp(secret));
   });
@@ -328,7 +328,7 @@ test("a wildcard handler produces the same route on the SDK transaction and erro
       { headers: { "User-Agent": secret } },
     ),
     () => {
-      throw new Error("fixture");
+      throw new Error(secret);
     },
   );
   assert.ok(payloads.some((p) => p.type === "transaction"));

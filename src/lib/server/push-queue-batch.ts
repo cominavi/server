@@ -57,6 +57,7 @@ export async function processPushQueueBatch<Body>(
     }
   });
   diagnosticLog("push_batch", {
+    outcome: failures ? "failed" : "success",
     size: messages.length,
     failures,
     retries: messages.filter((message) => message.attempts > 1).length,

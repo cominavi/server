@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/cloudflare";
 export function diagnosticLog(
   event:
     | "scheduled_run"
+    | "scheduled_task"
     | "apns_result"
     | "push_batch"
     | "following_import_failure"

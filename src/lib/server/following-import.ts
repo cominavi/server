@@ -660,6 +660,7 @@ function reportServerError(
   if (error.status < 500) return;
 
   diagnosticLog("following_import_failure", {
+    outcome: "failed",
     provider: "tweetapi.com",
     code: error.code,
     status: error.status,

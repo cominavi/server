@@ -114,11 +114,18 @@ export function reportScheduledRun(
     durationMs: outcome.durationMs,
   });
   diagnosticLog("scheduled_run", {
+    outcome: failed.length === 0 ? "success" : "failed",
     completed: outcome.completed?.join(",") ?? "",
     failed: failed.join(","),
     duration_ms: outcome.durationMs,
     ok: !failed.length,
   });
+  for (const task of [...(outcome.completed ?? []), ...failed]) {
+    diagnosticLog("scheduled_task", {
+      task,
+      outcome: failed.includes(task) ? "failed" : "success",
+    });
+  }
   for (const failure of outcome.failures) {
     console.error({
       event: "scheduled_task_failed",

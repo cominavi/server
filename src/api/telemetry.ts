@@ -44,7 +44,8 @@ function safeTarget(target: string, method: string) {
   const path = target.split(/[?#]/, 1)[0]!;
   const match = /^(https?:\/\/[^/]+)?(\/.*)$/i.exec(path);
   if (!match) return "";
-  const [, origin = "", pathname = ""] = match;
+  const [, rawOrigin = "", pathname = ""] = match;
+  const origin = rawOrigin.replace(/\/\/[^/]*@/, "//");
   if (pathname.startsWith("/api/v2/")) {
     const template = classifyAPI(method, pathname)?.path ?? "/api/v2/unmatched";
     return origin + template;
@@ -161,6 +162,17 @@ export function normalizeAPIEvent<T extends Event>(event: T): T {
                     ? "success"
                     : "unknown",
       });
+  }
+  // SDK exception strings and exception extras can contain input values
+  // (including validation errors and quoted SQL parameters). Keep frames,
+  // type and controlled procedure tags for grouping.
+  if (req || event.exception) {
+    delete event.extra;
+    for (const value of event.exception?.values ?? []) {
+      value.value = "Server operation failed";
+      delete value.mechanism?.data;
+      for (const frame of value.stacktrace?.frames ?? []) delete frame.vars;
+    }
   }
   delete event.user;
   if (req) {
