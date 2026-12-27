@@ -57,10 +57,13 @@ export async function processPushQueueBatch<Body>(
     }
   });
   diagnosticLog("push_batch", {
-    outcome: failures ? "failed" : "success",
+    // A fulfilled handler can still schedule an APNs retry. Only apns_result
+    // describes provider outcomes. This measures incoming attempts and throws.
+    outcome: failures ? "handler_error" : "handlers_completed",
     size: messages.length,
-    failures,
-    retries: messages.filter((message) => message.attempts > 1).length,
+    rejected_handlers: failures,
+    redelivered_messages: messages.filter((message) => message.attempts > 1)
+      .length,
     oldest_ms: messages.reduce(
       (age, message) =>
         Math.max(

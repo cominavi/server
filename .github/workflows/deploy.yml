@@ -24,6 +24,14 @@ jobs:
       SENTRY_PROJECT: cominavi-server
 
     steps:
+      - name: Check deployment credentials
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${SENTRY_AUTH_TOKEN:?Missing GitHub Actions secret SENTRY_AUTH_TOKEN}"
+          : "${CLOUDFLARE_API_TOKEN:?Missing GitHub Actions secret CLOUDFLARE_API_TOKEN}"
+
       - name: Check out repository
         uses: actions/checkout@v6
         with:

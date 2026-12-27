@@ -263,11 +263,21 @@ runs the test suite serially and the production build, applies pending remote
 D1 migrations, and then deploys the Worker. Cross-repository fixture parity is
 checked when the sibling repositories are available and remains part of the
 `meta` rollout gate. Deployments are serialized so two pushes cannot race the
-same production resources. This path intentionally does not run the Sentry
-source-map upload included in `pnpm deploy`.
+same production resources. Both CI and `pnpm deploy` build with the release
+`cominavi-server@<git SHA>`, upload source maps from that build before Wrangler
+runs, and record the production deployment in Sentry after Wrangler succeeds.
 
-Configure one GitHub Actions repository secret named
-`CLOUDFLARE_API_TOKEN`. Start from Cloudflare's **Edit Cloudflare Workers**
+Configure both GitHub Actions repository secrets. The workflow checks for
+missing values before the build. A failed release creation or source map
+upload stops CI before migrations or deployment.
+
+- `SENTRY_AUTH_TOKEN` must allow release creation, artifact uploads, release
+  finalization and deploy recording for `cominavi/cominavi-server`. Keep it
+  in the deployment environment only. Manual deployments need the same
+  Sentry CLI access.
+- `CLOUDFLARE_API_TOKEN` authorizes migrations and Worker deployment.
+
+For Cloudflare, start from the **Edit Cloudflare Workers**
 token template, add account-level **D1 Edit** and **Queues Edit**, and limit the
 token to the `GalvinGao` account and `cominavi.net` zone. The non-secret account
 ID remains declared once in `wrangler.jsonc`. Existing Worker runtime secrets

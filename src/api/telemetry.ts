@@ -26,6 +26,15 @@ function collect(node: unknown): void {
   }
 }
 collect(apiRouter);
+// Hono serves these routes directly, outside the generated contract.
+for (const method of ["GET", "HEAD"]) {
+  for (const [path, operation] of [
+    ["/api/v2/health", "health"],
+    ["/api/v2/review-demo/catalogs/c104/v2/{database}", "reviewDemoCatalog"],
+  ] as const) {
+    routes.push({ method, path, operation, parts: path.split("/") });
+  }
+}
 routes.sort((a, b) => a.path.split("{").length - b.path.split("{").length);
 
 export function classifyAPI(method: string, path: string) {
@@ -123,16 +132,13 @@ export function normalizeAPIEvent<T extends Event>(event: T): T {
       : undefined;
   if (path?.startsWith("/api/v2/")) {
     const route = classifyAPI(method, path);
-    const template =
-      route?.path ?? (path === "/api/v2/health" ? path : "/api/v2/unmatched");
+    const template = route?.path ?? "/api/v2/unmatched";
     const verb = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(method)
       ? method
       : "OTHER";
     event.transaction = verb + " " + template;
     event.transaction_info = { source: "route" };
-    const operation =
-      route?.operation ??
-      (template.endsWith("/health") ? "health" : "unmatched");
+    const operation = route?.operation ?? "unmatched";
     const status = Number(data?.["http.response.status_code"] ?? 0);
     const traffic = path.startsWith("/api/v2/internal/")
       ? "internal"

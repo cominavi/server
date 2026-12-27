@@ -74,3 +74,49 @@ test("HTTP errors and transactions share a template, and discard request data", 
     }
   }
 });
+
+test("direct Hono routes share one template across request URLs and root spans", async () => {
+  const options = createHomepageSentryOptions();
+  for (const method of ["GET", "HEAD"]) {
+    for (const [path, traffic, operation] of [
+      ["/api/v2/health", "probe", "health"],
+      [
+        "/api/v2/review-demo/catalogs/c104/v2/{database}",
+        "api",
+        "reviewDemoCatalog",
+      ],
+    ] as const) {
+      const url =
+        "https://cominavi.net" +
+        path.replace("{database}", "SECRET") +
+        "?q=SECRET";
+      const sent = await options.beforeSendTransaction?.(
+        {
+          type: "transaction",
+          transaction: method + " /api/v2/*",
+          request: { url, method },
+          contexts: {
+            trace: {
+              span_id: "1234123412341234",
+              trace_id: "0123456789abcdef0123456789abcdef",
+              data: {
+                "http.response.status_code": traffic === "probe" ? 503 : 200,
+                "url.full": url,
+              },
+            },
+          },
+        },
+        {},
+      );
+      assert.equal(sent?.transaction, method + " " + path);
+      assert.equal(sent?.request?.url, "https://cominavi.net" + path);
+      assert.equal(
+        sent?.contexts?.trace?.data?.["url.full"],
+        sent.request?.url,
+      );
+      assert.equal(sent?.tags?.operation, operation);
+      assert.equal(sent?.tags?.traffic, traffic);
+      assert.doesNotMatch(JSON.stringify(sent), /SECRET/);
+    }
+  }
+});
