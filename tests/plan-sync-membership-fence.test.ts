@@ -938,15 +938,23 @@ test("a person whose account was deleted cannot be named", async () => {
   assert.equal(plan.serverHasOperation(operationID), false);
 });
 
-test("only the person who wants an item can name it, also after that person left", async () => {
+test("an item with a name and price still requires an active requester", async () => {
   const { plan, sessions, first } = await planWithFriend();
+  const addItem = () =>
+    first.apply(
+      need(crypto.randomUUID(), friendPublicID, {
+        itemName: "Book",
+        unitPrice: 5,
+      }),
+    );
+  plan.clearNotifications();
+  const accepted = addItem();
+  assert.equal(await plan.syncUntilQuiet(first, sessions[0]), null);
+  assert.equal(plan.serverHasOperation(accepted), true);
+  assert.deepEqual(plan.notificationRecipients(), [1, 2, 3]);
+
   await plan.removeFriend();
-  const operationID = first.apply(
-    need(crypto.randomUUID(), friendPublicID, {
-      itemName: "Book",
-      unitPrice: 5,
-    }),
-  );
+  const operationID = addItem();
   const error = await plan.syncUntilQuiet(first, sessions[0]);
   assert.equal(error?.code, "invalid_plan_operation");
   assert.equal(plan.serverHasOperation(operationID), false);

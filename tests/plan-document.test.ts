@@ -6,6 +6,7 @@ import {
   applyPlanOperation,
   canonicalJSON,
   detectPlanConflicts,
+  operationEventPayload,
   type PlanDocument,
   type PlanOperation,
   validatePlanMutation,
@@ -299,7 +300,69 @@ test("purchase request creation retains its item name and optional price", async
   assert.equal(need?.wantedQuantity, 2);
 });
 
-test("new purchase requests reject missing details, invalid prices, and a different requester", async () => {
+test("an editor can create, rename and reprice another member's purchase", async () => {
+  const base = await documentWithCircle();
+  const needID = operationUUID(1);
+  const createID = operationUUID(2);
+  const create: PlanOperation = {
+    type: "shared_plan.need.create.v1",
+    actorUserID: userID,
+    payload: {
+      v: 1,
+      wcID: 9001,
+      needID,
+      requesterUserID: userB,
+      itemName: "新刊",
+      unitPrice: 500,
+      wantedQuantity: 2,
+    },
+  };
+  const created = await validatePlanMutation(
+    base,
+    change(base, createID, create),
+    contextWithPeer(),
+  );
+  const original = created.document.circles["9001"]!.needs[needID]!;
+  assert.equal(original.requesterUserID, userB);
+  assert.equal(original.itemName, "新刊");
+  assert.equal(original.unitPrice, 500);
+
+  const removed = change(created.document, operationUUID(3), {
+    type: "shared_plan.need.delete.v1",
+    actorUserID: userID,
+    payload: { v: 1, wcID: 9001, needID },
+  });
+  const editID = operationUUID(4);
+  const revised = {
+    ...create.payload,
+    itemName: "新刊セット",
+    unitPrice: 1_200,
+  };
+  const updated = await validatePlanMutation(
+    created.document,
+    change(removed, editID, { ...create, payload: revised }),
+    contextWithPeer(),
+  );
+  const edited = updated.document.circles["9001"]!.needs[needID]!;
+  assert.equal(edited.rootOperationID, createID);
+  assert.equal(edited.presence.state, "active");
+  assert.equal(edited.presence.operationID, editID);
+  assert.equal(edited.requesterUserID, userB);
+  assert.equal(edited.itemName, "新刊セット");
+  assert.equal(edited.unitPrice, 1_200);
+  assert.equal(edited.wantedQuantity, 2);
+
+  for (const [operation, payload] of [
+    [created.operations[0]!, create.payload],
+    [updated.operations[1]!, revised],
+  ] as const) {
+    const event = operationEventPayload(planID, operation);
+    assert.equal(event.actorUserID, userID);
+    assert.deepEqual(event.payload, payload);
+  }
+});
+
+test("new purchase requests reject missing details, invalid prices, and non-member requesters", async () => {
   const base = await documentWithCircle();
   const cases: PlanOperation[] = [
     {

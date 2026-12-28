@@ -56,6 +56,8 @@ export interface SharedPlanOutboxEvent {
   i18nKey: string;
   payloadVersion: 1;
   payloadJSON: string;
+  /** The reactivation in this frame carries the push for this removal. */
+  inboxOnly?: boolean;
   membershipEpoch: number;
   planNotificationEpoch: number;
   createdAt: number;
@@ -64,6 +66,39 @@ export interface SharedPlanOutboxEvent {
 export interface SharedPlanOutboxRecipient {
   userID: number;
   membershipNotificationEpoch: number;
+}
+
+/**
+ * Run once per committed frame, before splitting the outbox into batches.
+ * Renaming or repricing a purchase writes a delete followed by a create.
+ * Keep both events in the inbox even when their deliveries drain separately.
+ */
+export function coalescePurchaseEdits(events: SharedPlanOutboxEvent[]): void {
+  const removals = new Map<string, SharedPlanOutboxEvent>();
+  for (const event of events) {
+    const removing = event.eventType === "shared_plan.need.delete.v1";
+    if (
+      !removing &&
+      (removals.size === 0 || event.eventType !== "shared_plan.need.create.v1")
+    )
+      continue;
+    const envelope = JSON.parse(event.payloadJSON) as {
+      payload: { wcID: number; needID: string; itemName?: string };
+    };
+    const { wcID, needID, itemName } = envelope.payload;
+    const key = `${event.actorUserID}:${wcID}:${needID}`;
+    if (removing) {
+      removals.set(key, event);
+      continue;
+    }
+    const removal = removals.get(key);
+    if (!removal) continue;
+    removals.delete(key);
+    if (itemName === undefined) continue;
+    removal.inboxOnly = true;
+    // Mark the notification envelope, leaving the v1 operation payload intact.
+    event.payloadJSON = JSON.stringify({ ...envelope, reactivated: true });
+  }
 }
 
 export function notificationOutboxFitsBounds(
@@ -140,6 +175,7 @@ export async function fanoutSharedPlanOutboxEvent(
     JOIN ${pushDevices} AS device
       ON device.user_id = user.id AND device.enabled = 1
     WHERE event.id = ${event.eventID} AND user.deletion_pending_at IS NULL
+      AND ${event.inboxOnly ? 0 : 1}
       AND member.revoked_at IS NULL AND plan.archived_at IS NULL
       AND (${event.actorUserID} IS NULL OR user.id <> ${event.actorUserID})
       AND plan.notification_epoch = ${event.planNotificationEpoch}

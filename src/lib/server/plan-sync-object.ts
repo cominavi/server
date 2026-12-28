@@ -39,6 +39,7 @@ import {
   type ValidatedPlanMutation,
 } from "./plan-document";
 import {
+  coalescePurchaseEdits,
   fanoutSharedPlanOutboxEvent,
   maximumNotificationAudienceMembers,
   maximumNotificationFanoutPairsPerDrain,
@@ -1025,6 +1026,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         createdAt: now,
       });
     }
+    coalescePurchaseEdits(events);
     for (const conflict of validated.conflicts) {
       const eventID = await sha256Hex(
         canonicalJSON({
