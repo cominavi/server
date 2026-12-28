@@ -1129,6 +1129,7 @@ function setup(): SQLiteD1Database {
       "migrations/0007_catalog_genres_all_days.sql",
       "migrations/0008_circle_tag_overlays.sql",
       "migrations/0009_crawler_realtime_snapshots.sql",
+      "migrations/0017_snapshot_update_overflow.sql",
     ]
       .map((path) => readFileSync(path, "utf8"))
       .join("\n"),

@@ -86,7 +86,7 @@ const eventSchema = z.object({
 
 const maximumPublicationEvents = 20_000;
 
-const snapshotSchema = z.object({
+export const snapshotSchema = z.object({
   schemaVersion: z.literal(1),
   source: z.literal("cominavi-collector"),
   eventNumber: z.number().int().positive().max(10_000),
@@ -347,14 +347,17 @@ export async function publishCrawlerRealtimeSnapshotResponse(
 }
 
 /** Accepts exactly the bodies that `publicationBodySchema` accepts. */
-function assertPublicationInput(value: unknown): void {
+export function assertPublicationInput(
+  value: unknown,
+  limit = maximumPublicationEvents,
+): void {
   const snapshot = isRecord(value) ? value.snapshot : undefined;
   const events = isRecord(snapshot) ? snapshot.events : undefined;
   if (
     !isRecord(value) ||
     !isRecord(snapshot) ||
     !Array.isArray(events) ||
-    events.length > maximumPublicationEvents ||
+    events.length > limit ||
     !publicationBodyWithoutEventsSchema.safeParse({
       ...value,
       snapshot: { ...snapshot, events: [] },

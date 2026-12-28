@@ -8,8 +8,8 @@ import type { CrawlerEvent } from "./crawler-ingest";
  * depends only on the publication, so it is rendered once per publication
  * into R2 and streamed afterwards.
  *
- * A rendered object is derived data: it can be deleted at any time and is
- * rebuilt from the immutable snapshot object on the next reset request.
+ * A locally rendered cache entry can be rebuilt on demand. A streamed
+ * publication instead keeps both immutable objects for the version's life.
  */
 
 const renderedSnapshotContentType =
@@ -22,6 +22,7 @@ const renderedSnapshotContentType =
 const rendererVersion = "1";
 /** Covers every renderer version, so cleanup also removes older formats. */
 export const renderedSnapshotObjectPrefix = "crawler-realtime-rendered/";
+export const streamedSnapshotPrefix = "crawler-realtime/streamed-v1/";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -35,6 +36,7 @@ export interface RenderedSnapshotIdentity {
   eventNumber: number;
   revision: string;
   publicationCursor: number;
+  sourceKey?: string;
 }
 
 export interface RenderedSnapshotMetadata {
@@ -60,6 +62,8 @@ export interface StoredRenderedSnapshot extends RenderedSnapshotMetadata {
 export function renderedSnapshotObjectKey(
   identity: RenderedSnapshotIdentity,
 ): string {
+  if (identity.sourceKey?.startsWith(streamedSnapshotPrefix))
+    return identity.sourceKey + ".updates";
   return `${renderedSnapshotObjectPrefix}v${rendererVersion}/events/${identity.eventNumber}/sha256/${identity.revision}/cursor-${identity.publicationCursor}.json`;
 }
 
@@ -182,7 +186,18 @@ export async function storeRenderedSnapshot(
   identity: RenderedSnapshotIdentity,
   rendered: RenderedSnapshot,
 ): Promise<void> {
-  await bucket.put(renderedSnapshotObjectKey(identity), rendered.bytes, {
+  await bucket.put(
+    renderedSnapshotObjectKey(identity),
+    rendered.bytes,
+    renderedSnapshotMetadata(identity, rendered),
+  );
+}
+
+export function renderedSnapshotMetadata(
+  identity: RenderedSnapshotIdentity,
+  rendered: RenderedSnapshotMetadata,
+) {
+  return {
     httpMetadata: { contentType: renderedSnapshotContentType },
     customMetadata: {
       rendererVersion,
@@ -194,7 +209,7 @@ export async function storeRenderedSnapshot(
       firstEventKey: rendered.firstEventKey,
       lastEventKey: rendered.lastEventKey,
     },
-  });
+  };
 }
 
 /** Returns null when no usable rendered object exists for this identity. */
@@ -232,6 +247,10 @@ function usableMetadata(
 ): RenderedSnapshotMetadata | null {
   const metadata = object.customMetadata ?? {};
   if (
+    (identity.sourceKey?.startsWith(streamedSnapshotPrefix) &&
+      (!object.checksums.sha256 ||
+        Buffer.from(object.checksums.sha256).toString("hex") !==
+          metadata.sha256)) ||
     metadata.rendererVersion !== rendererVersion ||
     metadata.eventNumber !== String(identity.eventNumber) ||
     metadata.revision !== identity.revision ||

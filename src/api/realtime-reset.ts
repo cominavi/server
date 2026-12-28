@@ -93,6 +93,7 @@ export async function prerenderRealtimeReset(
     eventNumber: publication.eventNumber,
     revision: row.revision,
     publicationCursor: row.publicationCursor,
+    sourceKey: row.objectKey,
   };
   await ensureRenderedSnapshot(bucket, row, identity);
 }
@@ -210,6 +211,7 @@ export async function serveRealtimeReset(
       eventNumber,
       revision: row.revision,
       publicationCursor: row.publicationCursor,
+      sourceKey: row.objectKey,
     };
     let stored: StoredRenderedSnapshot | RenderedSnapshot | null =
       await openRenderedSnapshot(bucket, identity, row.updateCount);
@@ -372,17 +374,29 @@ async function renderStoredSnapshot(
   identity: RenderedSnapshotIdentity,
 ): Promise<RenderedSnapshot> {
   const bytes = await loadSnapshotObjectBytes(bucket, row);
+  return renderCanonicalSnapshot(
+    bytes,
+    identity.publicationCursor,
+    row.updateCount,
+  );
+}
+
+export async function renderCanonicalSnapshot(
+  bytes: Uint8Array,
+  publicationCursor: number,
+  updateCount: number,
+): Promise<RenderedSnapshot> {
   const rendered = await renderSnapshotUpdates(
     (function* () {
       for (const slice of snapshotEventSlices(bytes)) {
         yield parseCrawlerSnapshotEvent(decodeSnapshotEventSlice(slice));
       }
     })(),
-    identity.publicationCursor,
+    publicationCursor,
     serializeSnapshotUpdate,
-    renderedSnapshotCapacity(row),
+    renderedSnapshotCapacity({ byteCount: bytes.byteLength, updateCount }),
   );
-  if (rendered.updateCount !== row.updateCount) {
+  if (rendered.updateCount !== updateCount) {
     throw new ServiceError(
       "crawler_snapshot_unavailable",
       503,

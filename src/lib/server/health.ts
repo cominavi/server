@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, lte, min, sql } from "drizzle-orm";
 import { createDatabase } from "../db/client";
 import {
   catalogRefreshJobs,
+  snapshotUpdateCount,
   crawlerSnapshotHeads,
   crawlerSnapshotVersions,
   notificationDeliveries,
@@ -112,7 +113,7 @@ export async function loadHealthReport(
             eventNumber: crawlerSnapshotHeads.eventNumber,
             generation: crawlerSnapshotHeads.generation,
             publicationCursor: crawlerSnapshotHeads.publicationCursor,
-            updateCount: crawlerSnapshotVersions.updateCount,
+            updateCount: snapshotUpdateCount,
             publishedAt: crawlerSnapshotVersions.publishedAt,
             observedAt: crawlerSnapshotVersions.observedAt,
           })

@@ -636,11 +636,20 @@ export const crawlerSnapshotVersions = sqliteTable(
     byteCount: integer("byte_count").notNull(),
     publicationCursor: integer("publication_cursor").notNull(),
     publishedAt: integer("published_at").notNull(),
+    extraUpdateCount: integer("extra_update_count")
+      .notNull()
+      .default(sql.raw("0")),
   },
   (table) => [
     primaryKey({ columns: [table.eventNumber, table.revision] }),
     unique().on(table.eventNumber, table.generation),
     unique().on(table.objectKey),
+    check(
+      "crawler_snapshot_versions_extra",
+      sql.raw(
+        "extra_update_count = 0 OR (update_count = 20000 AND extra_update_count BETWEEN 1 AND 20000)",
+      ),
+    ),
     check(
       "crawler_snapshot_versions_check_1",
       sql.raw("event_number > 0 AND event_number <= 10000"),
@@ -681,6 +690,8 @@ export const crawlerSnapshotVersions = sqliteTable(
     ),
   ],
 );
+
+export const snapshotUpdateCount = sql<number>`${crawlerSnapshotVersions.updateCount} + ${crawlerSnapshotVersions.extraUpdateCount}`;
 
 export const crawlerSnapshotHeads = sqliteTable(
   "crawler_snapshot_heads",
