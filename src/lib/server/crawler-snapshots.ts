@@ -76,6 +76,7 @@ export interface CrawlerSnapshotAuthority {
   publicationRevision: string;
   publicationGeneration: number;
   publicationCursor: number;
+  renderCursor?: number;
   snapshotCatalogSourceMainSHA256: string;
   activeCatalog: {
     versionID: string;
@@ -144,6 +145,13 @@ export const maximumCrawlerSnapshotPublicationBytes = 16 * 1024 * 1024;
 export const maximumCrawlerSnapshotAuthorityBytes = 32 * 1024;
 export const maximumCrawlerCatalogSourceBytes = 256 * 1024 * 1024;
 const renderedSnapshotRetentionMilliseconds = 60 * 60 * 1_000;
+
+// A retired event still consumes its cursor. Use the same global watermark
+// for the publisher's render and the atomic activation check.
+const appendCursor = sql<number>`MAX(
+  COALESCE((SELECT MAX(${circleUpdateEvents.id}) FROM ${circleUpdateEvents}), 0),
+  COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'circle_update_events'), 0)
+)`;
 
 export function canonicalCrawlerSnapshotSemanticJSON(
   snapshot: CrawlerRealtimeSnapshot,
@@ -501,18 +509,11 @@ export async function publishParsedCrawlerSnapshot(
         AND revision = ${publication.snapshot.revision}
       ON CONFLICT(event_number) DO NOTHING`;
 
-  const cursor = sql`MAX(
-          COALESCE((SELECT MAX(${circleUpdateEvents.id}) FROM ${circleUpdateEvents}), 0),
-          COALESCE((
-            SELECT seq FROM sqlite_sequence
-            WHERE name = 'circle_update_events'
-          ), 0)
-        )`;
   // Every rendered update embeds this cursor. Only commit if it still
   // matches the append log and all baseline states fit on one side of it.
   const compatible = streamed
     ? sql`
-    AND ${cursor} = ${streamed.publicationCursor}
+    AND ${appendCursor} = ${streamed.publicationCursor}
     AND NOT EXISTS (
       SELECT COUNT(*) FROM ${circleStateHeads} AS state
       JOIN ${circleUpdateEvents} AS ev ON ev.id = state.update_event_id
@@ -537,7 +538,7 @@ export async function publishParsedCrawlerSnapshot(
         ${requireTimestamp(publication.snapshot.observedAt)},
         ${Math.min(updateCount, maximumSnapshotEvents)}, ${Math.max(0, updateCount - maximumSnapshotEvents)}, ${objectKey}, ${objectSHA256},
         ${byteCount},
-        ${cursor},
+        ${appendCursor},
         ${now}
       WHERE ${catalogAuthorityMatches} AND ${receiptAbsent}
         AND ${baseAuthorityMatches} ${compatible}
@@ -901,6 +902,7 @@ export async function loadCrawlerSnapshotAuthority(
   database: D1Database,
   eventNumber: number,
   proposedPublication?: ProposedCrawlerSnapshotPublication,
+  includeRenderCursor = false,
 ): Promise<CrawlerSnapshotAuthority> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const [snapshot, activeCatalog, proposedActivation] = await Promise.all([
@@ -948,6 +950,12 @@ export async function loadCrawlerSnapshotAuthority(
       publicationRevision: snapshot?.revision ?? "none",
       publicationGeneration: snapshot?.generation ?? 0,
       publicationCursor: snapshot?.publicationCursor ?? 0,
+      // Existing publishers reject unknown response fields.
+      ...(includeRenderCursor
+        ? await createDatabase(database).get<{ renderCursor: number }>(
+            sql`SELECT ${appendCursor} AS renderCursor`,
+          )
+        : {}),
       snapshotCatalogSourceMainSHA256: snapshot?.catalogPayloadSHA256 ?? "none",
       activeCatalog: {
         versionID: activeCatalog.versionID,

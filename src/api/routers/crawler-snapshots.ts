@@ -129,6 +129,7 @@ const authorityRequestSchema = z
   .object({
     schemaVersion: z.literal(1),
     operation: z.literal("readSnapshotAuthority"),
+    includeRenderCursor: z.literal(true).optional(),
     eventNumber: eventNumberSchema,
     proposedPublication: z
       .object({
@@ -146,6 +147,14 @@ const authorityResponseSchema = z.object({
   publicationRevision: z.string().regex(/^(?:none|[0-9a-f]{64})$/),
   publicationGeneration: z.number().int().nonnegative(),
   publicationCursor: z.number().int().nonnegative(),
+  renderCursor: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe(
+      "Current append cursor for the next render, only when includeRenderCursor is true. Refresh after a conflict.",
+    )
+    .optional(),
   snapshotCatalogSourceMainSHA256: z.string().regex(/^(?:none|[0-9a-f]{64})$/),
   activeCatalog: z.object({
     versionID: versionIDSchema,
@@ -410,6 +419,7 @@ export const getCrawlerRealtimeSnapshotAuthority = crawlerSnapshotProcedure
         context.env.COMINAVI_DB,
         input.body.eventNumber,
         input.body.proposedPublication,
+        input.body.includeRenderCursor,
       ),
     };
   });

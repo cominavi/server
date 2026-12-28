@@ -214,6 +214,30 @@ for (const scenario of [
     seedCatalog(database);
     if (scenario.retireFirstEvent) seedAndRetireFirstRealtimeEvent(database);
     const bucket = new MemoryBucket();
+    const app = createHomepageApp(() => new Response("astro"));
+    const readCursors = async () => {
+      const response = await signedCrawlerRead(
+        app,
+        database,
+        bucket,
+        "/api/v2/internal/crawler/realtime-snapshot-authority",
+        {
+          schemaVersion: 1,
+          operation: "readSnapshotAuthority",
+          eventNumber: 108,
+          includeRenderCursor: true,
+        },
+        "crawler-snapshot-authority:108",
+      );
+      assert.equal(response.status, 200);
+      return response.json<{
+        publicationCursor: number;
+        renderCursor: number;
+      }>();
+    };
+    const initial = await readCursors();
+    assert.equal(initial.publicationCursor, 0);
+    assert.equal(initial.renderCursor, scenario.publicationCursor);
     const publication = await fixturePublication();
     const published = await publishCrawlerSnapshot(
       database.binding,
@@ -223,7 +247,9 @@ for (const scenario of [
     assert.equal(published.publicationCursor, scenario.publicationCursor);
 
     seedFirstPostPublicationPresence(database);
-    const app = createHomepageApp(() => new Response("astro"));
+    const afterAppend = await readCursors();
+    assert.equal(afterAppend.publicationCursor, published.publicationCursor);
+    assert.equal(afterAppend.renderCursor, published.publicationCursor + 1);
     const response = await app.fetch(
       new Request(
         `https://cominavi.net/api/v2/events/108/updates?afterCursor=${scenario.publicationCursor}&publicationRevision=${published.revision}`,
@@ -525,6 +551,7 @@ test("signed authority and raw catalog source are operation-bound and no-store",
   assert.equal(authorityJSON.publicationRevision, "none");
   assert.equal(authorityJSON.publicationGeneration, 0);
   assert.equal(authorityJSON.publicationCursor, 0);
+  assert(!("renderCursor" in authorityJSON));
   assert.equal(authorityJSON.snapshotCatalogSourceMainSHA256, "none");
   assert.deepEqual(authorityJSON.proposedPublication, {
     revision: "0".repeat(64),

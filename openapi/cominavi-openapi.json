@@ -6514,6 +6514,9 @@
                   "operation": {
                     "const": "readSnapshotAuthority"
                   },
+                  "includeRenderCursor": {
+                    "const": true
+                  },
                   "eventNumber": {
                     "type": "integer",
                     "minimum": -9007199254740991,
@@ -6601,6 +6604,12 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "renderCursor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Current append cursor for the next render, only when includeRenderCursor is true. Refresh after a conflict."
                     },
                     "snapshotCatalogSourceMainSHA256": {
                       "type": "string",
