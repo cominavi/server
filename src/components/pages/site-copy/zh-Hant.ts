@@ -16,7 +16,7 @@ export const zhHant: SiteCopy = {
     hero: {
       badge: "支援 C109・免費",
       title: "逛 Comiket，|{{不迷路}}",
-      subtitle: "為 Comic Market（Comiket）|[[參加者打造的非官方 App]]",
+      subtitle: "為 Comic Market（Comiket）|參加者打造的|[[非官方 App]]",
       storeAction: "在 App Store 取得",
       storeNote: "免費・iPhone / iPad",
     },
@@ -49,12 +49,12 @@ export const zhHant: SiteCopy = {
       detailsAlt: "社團詳細資訊，顯示攤位位置和要買的東西",
     },
     menu: {
-      title: "{{商品一覽}}，|就在社團頁面裡",
+      title: "{{商品一覽}}，|就在社團|頁面裡",
       text: "自動比對 X 上公開的品書，價格一目了然",
       alt: "社團頁面，顯示商品一覽的圖片、品名和價格",
     },
     shared: {
-      title: "和朋友一起買，|{{即時}}共享",
+      title: "和朋友|一起買，|{{即時}}共享",
       text: "誰去買、買到沒有，看同一份計畫就知道",
       planAlt: "共享計畫，列出每位同伴要買的東西和進度",
       itemAlt: "決定誰想要、誰去買的畫面",

@@ -13,7 +13,8 @@
   --home-accent: #a3d21b;
   --home-accent-ink: #253200;
   --home-night: #10120f;
-  --home-gutter: clamp(1.25rem, 5vw, 5rem);
+  --home-gutter: clamp(min(1.25rem, 5.5vw), 5vw, 5rem);
+  container-type: inline-size;
   overflow: clip;
   background: var(--home-page);
   color: var(--home-ink);
@@ -57,6 +58,32 @@
   font-weight: 800;
   line-height: 1.22;
   letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+/* Prefer authored breaks. A single phrase can still outgrow its column
+   when readers enlarge text or increase letter spacing. */
+.home :is(h1, h2, .home-hero__subtitle) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.home .cjk-phrase {
+  overflow-wrap: break-word;
+}
+
+/* Keep a group together while it fits, then let its own text reflow. */
+.home .cjk-phrase .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: inherit;
+  overflow-wrap: inherit;
+}
+
+/* Use half-width punctuation where the face provides it. */
+.home :is(h1, h2):lang(ja) {
+  font-feature-settings: "halt";
 }
 
 .home:lang(ja) {
@@ -69,9 +96,10 @@
   font-size: clamp(2.1rem, 1.35rem + 3.2vw, 4.25rem);
 }
 
-.home-mark {
+.home .home-mark {
   font-style: normal;
-  white-space: nowrap;
+  word-break: inherit;
+  overflow-wrap: inherit;
   text-decoration: underline;
   text-decoration-color: var(--home-accent);
   text-decoration-skip-ink: none;
@@ -149,7 +177,8 @@
 
 .store-button {
   display: inline-grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: auto minmax(0, auto);
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   column-gap: 0.7rem;
@@ -158,6 +187,7 @@
   background: #161815;
   color: #fff;
   line-height: 1.35;
+  text-wrap: balance;
   transition: background-color 160ms ease;
 }
 
@@ -192,6 +222,7 @@
   position: relative;
   z-index: 10;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -210,10 +241,15 @@
 
 .home-nav nav {
   display: flex;
+  margin-inline-start: auto;
   align-items: center;
   gap: clamp(0.75rem, 2vw, 2rem);
   font-size: 0.8rem;
   font-weight: 700;
+}
+
+.home-nav .lang-switch > ul {
+  min-width: min(11.5rem, 100vw - 2 * var(--home-gutter));
 }
 
 .home-nav__ready {
@@ -222,12 +258,14 @@
 
 .home-hero__stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-width: 90rem;
   margin-inline: auto;
 }
 
 .home-hero__copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   padding: 0.75rem var(--home-gutter) 1.75rem;
 }
@@ -257,6 +295,10 @@
   font-weight: 600;
 }
 
+.home-hero__subtitle:lang(ko) {
+  text-wrap: balance;
+}
+
 .home-hero .store-button {
   width: 100%;
   margin-top: 1.1rem;
@@ -267,7 +309,7 @@
 }
 
 .home-demo__phones {
-  --demo-phone: clamp(13.5rem, 62vw, 18rem);
+  --demo-phone: min(clamp(13.5rem, 62vw, 18rem), 100vw - 2rem);
   position: relative;
   display: grid;
   align-items: start;
@@ -396,7 +438,7 @@
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-top: -1.5rem !important;
   padding: 0.5rem calc(var(--home-gutter) - 0.5rem) 0.75rem !important;
   background: var(--home-accent);
@@ -450,6 +492,7 @@
 
 .home-map__key {
   display: flex;
+  flex-wrap: wrap;
   gap: 1.25rem;
   margin-top: 1.1rem !important;
   font-size: 0.85rem;
@@ -474,6 +517,14 @@
   background: #f5873a;
 }
 
+/* Anchor the phone to the picture, leaving the caption its own row even
+   when the credit wraps to several lines. */
+.home-map__hall {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .home-map__hall img {
   display: block;
   width: 100%;
@@ -485,13 +536,15 @@
   color: #a9b1a3;
   font-size: 0.75rem;
   text-align: right;
+  text-wrap: balance;
 }
 
-.home-map > .phone {
+.home-map__hall .phone {
   --phone-width: min(56vw, 15rem);
   position: absolute;
+  grid-row: 1 / 2;
   right: -1.25rem;
-  bottom: 4rem;
+  bottom: 0.75rem;
   rotate: 4deg;
 }
 
@@ -551,6 +604,7 @@
 /* Before C109 */
 .home-ready {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2.5rem;
   max-width: 90rem;
   margin-inline: auto;
@@ -559,6 +613,7 @@
 
 .home-ready__event {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 1rem !important;
@@ -579,6 +634,7 @@
 
 .home-ready dl div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   max-width: 24rem;
   padding: 0.6rem 0;
@@ -592,7 +648,7 @@
 
 .ready-step {
   display: grid;
-  grid-template-columns: 3rem 1fr;
+  grid-template-columns: 3rem minmax(0, 1fr);
   gap: 1rem;
   padding: 1.25rem 0;
   border-bottom: 1px solid var(--home-line);
@@ -643,6 +699,7 @@
 /* Questions */
 .home-faq {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   padding: 4.5rem max(var(--home-gutter), calc((100% - 80rem) / 2));
   background: var(--home-soft);
@@ -679,6 +736,7 @@
 /* Last action */
 .home-closing {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   padding: 5rem var(--home-gutter);
   background: var(--home-accent);
@@ -728,7 +786,47 @@
   margin-top: 0.4rem;
 }
 
-@media (min-width: 30rem) {
+/* Use the page's available width in rem so text enlargement also switches
+   to the single-column layouts. */
+@container (width < 20rem) {
+  .home-hero h1:not(:lang(ja)) {
+    font-size: calc(1rem + 8vw);
+  }
+
+  .home-hero h1:lang(zh) {
+    font-feature-settings: "halt";
+  }
+
+  .home h2 {
+    font-size: calc(0.9rem + 6vw);
+  }
+
+  .store-button {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 0.75rem;
+    border-radius: 1.5rem;
+    text-align: center;
+    justify-items: center;
+  }
+
+  .store-button .icon {
+    grid-row: auto;
+  }
+
+  .home-demo__toggle {
+    top: calc(var(--demo-phone) * 0.5);
+  }
+
+  .home-demo__stops {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ready-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (min-width: 30rem) {
   .home-hero .store-button {
     width: auto;
   }
@@ -738,7 +836,7 @@
   }
 }
 
-@media (min-width: 60rem) {
+@container (min-width: 60rem) {
   .home-feature {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
@@ -782,7 +880,7 @@
 }
 
 /* The headline and the phones, or the map, need this width side by side. */
-@media (min-width: 80rem) {
+@container (min-width: 80rem) {
   .home-hero__stage {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
     align-items: center;
@@ -836,19 +934,22 @@
   }
 
   .home-map__hall {
-    position: relative;
+    position: static;
+    display: block;
   }
 
   .home-map__hall figcaption {
     position: absolute;
-    top: 57.5rem;
     right: 0;
+    bottom: 0.75rem;
+    max-width: 40%;
     padding: 0.2rem 1rem;
     background: var(--home-night);
   }
 
-  .home-map > .phone {
+  .home-map__hall .phone {
     --phone-width: 18rem;
+    grid-row: auto;
     right: auto;
     bottom: -9rem;
     left: 34%;
