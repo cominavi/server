@@ -359,11 +359,15 @@ export async function validatePlanMutation(
       }
       if (operation.actorUserID !== actor.userPublicID)
         throw invalidOperation("member_reference");
-      // The author must be an active member. The person that an operation names
-      // can have left: a phone that was offline does not know it yet, and the
-      // app answers questions about the items and claims of that person.
       const named = namedMember(operation);
       if (named !== undefined && !context.activeMemberPublicIDs.has(named)) {
+        // Item details require an active requester. Legacy needs and buyer
+        // allocations can still name someone who left while a phone was offline.
+        if (
+          operation.type === "shared_plan.need.create.v1" &&
+          "itemName" in operation.payload
+        )
+          throw invalidOperation("member_reference");
         pastMembers ??= await context.loadPastMemberPublicIDs?.();
         if (!pastMembers?.has(named))
           throw invalidOperation("member_reference");
@@ -1492,15 +1496,8 @@ function validatePayload(operation: PlanOperation): void {
 /** The person whose item or claim an operation writes. */
 function namedMember(operation: PlanOperation): string | undefined {
   const { payload } = operation;
-  if (operation.type === "shared_plan.need.create.v1") {
-    // Only the person who wants an item names and prices it.
-    if (
-      "itemName" in payload &&
-      operation.actorUserID !== payload.requesterUserID
-    )
-      throw invalidOperation("member_reference");
+  if (operation.type === "shared_plan.need.create.v1")
     return String(payload.requesterUserID);
-  }
   if (operation.type === "shared_plan.need.buyer_allocation.v1")
     return String(payload.buyerUserID);
 }

@@ -205,6 +205,26 @@ test("steady editing cannot hold an alert back for more than the maximum", async
   assert.equal(sent?.push.aps.alert.body, "Renさんによる11件の変更");
 });
 
+test("the requester gets an alert naming the member who added their purchase", async () => {
+  const plan = setup({ locale: "en" });
+  const { push } = await plan.single(
+    operation("need.create", {
+      needID,
+      requesterUserID: me.publicID,
+      wantedQuantity: 1,
+      itemName: "Book",
+      unitPrice: 500,
+    }),
+  );
+  assert.equal(push.aps.alert.body, "Ren added “Book”");
+  assert.deepEqual(
+    plan.database.rows(
+      "SELECT user_id FROM shared_plan_event_recipients ORDER BY user_id",
+    ),
+    [{ user_id: me.id }, { user_id: ren.id }, { user_id: sora.id }],
+  );
+});
+
 test("a new circle with its purchase reads as one change, as in the inbox", async () => {
   const plan = setup();
   await plan.edit(edits["circle added"]!, { at: start });
