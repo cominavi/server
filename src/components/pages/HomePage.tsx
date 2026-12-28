@@ -198,9 +198,9 @@ export default function HomePage({
               decoding="async"
             />
           </picture>
+          <Phone name="table" alt={home.map.circleAlt} />
           <figcaption>{home.map.credit}</figcaption>
         </figure>
-        <Phone name="table" alt={home.map.circleAlt} />
       </section>
 
       <section className="home-feature home-feature--search" id="search">
@@ -302,7 +302,9 @@ export default function HomePage({
       </section>
 
       <section className="home-faq" aria-labelledby="faq-title">
-        <h2 id="faq-title">{home.faq.title}</h2>
+        <h2 id="faq-title">
+          <Heading>{home.faq.title}</Heading>
+        </h2>
         <div>
           {home.faq.items.map((item) => (
             <details key={item.question}>
