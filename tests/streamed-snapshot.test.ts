@@ -230,23 +230,61 @@ test("streamed and ordinary resets agree, including tag data, receipts and retur
   assert.equal((await active())?.generation, 2);
 });
 
-test("uncommitted pairs expire and a cleanup claim invalidates pending activation", async () => {
-  const { f, send, active, stage, clean } = setup(),
+test("delayed cleanup cannot remove an exact restage after lease recovery", async () => {
+  const { f, stage, send, active } = setup(),
     p = await pair();
   await stage(p);
-  const original = f.bucket.binding.head;
-  f.bucket.binding.head = async (key) => {
-    const object = await original(key);
-    if (key === p.manifest.rendered.key)
-      f.database.native.exec(
-        "UPDATE crawler_snapshot_object_cleanup SET state='leased',lease_id='cleanup',lease_expires_at=1",
-      );
-    return object;
+  const bucket = f.bucket.binding;
+  const remove = bucket.delete.bind(bucket);
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let calls = 0;
+  bucket.delete = async (keys) => {
+    if (++calls === 1) {
+      started.resolve();
+      await resume.promise;
+    }
+    return remove(keys);
   };
-  assert.equal(await send(p, "activate"), 409);
-  assert.equal(await active(), null);
-  assert.equal(await clean(), 1);
-  assert.equal(f.bucket.objects.size, 0);
+  const cleanup = (now: number) =>
+    processPendingCrawlerSnapshotCleanup(f.database.binding, bucket, now);
+  const now = Date.now() + 720_000;
+  const first = cleanup(now);
+  // A correct cleanup finishes without starting a delete.
+  await Promise.race([started.promise, first]);
+  try {
+    await cleanup(now + 120_000);
+    await stage(p);
+    assert.equal(await send(p, "activate"), 202);
+    assert.equal((await fetchFeed(f, "")).status, 200);
+  } finally {
+    resume.resolve();
+    await first;
+  }
+  assert.equal((await active())?.generation, 1);
+  assert.equal((await fetchFeed(f, "")).status, 200);
+  assert.equal(f.bucket.objects.size, 2);
+  assert.equal(calls, 0);
+});
+
+test("streamed uploads stay outside automatic cleanup even with stale entries", async () => {
+  const { f, stage, clean } = setup(),
+    p = await pair();
+  await stage(p);
+  const db = f.database.native;
+  assert.equal(
+    db.prepare("SELECT 1 FROM crawler_snapshot_object_cleanup").get(),
+    undefined,
+  );
+  for (const part of [p.manifest.source, p.manifest.rendered]) {
+    db.prepare(
+      `INSERT INTO crawler_snapshot_object_cleanup
+       (object_key, event_number, revision, object_sha256, available_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, 1, 1)`,
+    ).run(part.key, eventNumber, p.manifest.snapshot.revision, part.sha256);
+  }
+  assert.equal(await clean(), 0);
+  assert.equal(f.bucket.objects.size, 2);
 });
 
 test("activation rejects stale base, generation, catalog, changed cursor and interleaved states", async () => {

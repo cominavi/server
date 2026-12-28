@@ -369,9 +369,7 @@ export async function publishParsedCrawlerSnapshot(
     payloadSHA256: string;
     byteCount: number;
   },
-  publication:
-    | CrawlerSnapshotPublication
-    | (StreamedPublication & { activationID: string }),
+  publication: CrawlerSnapshotPublication | StreamedPublication,
   nowMilliseconds = Date.now(),
 ): Promise<CrawlerSnapshotPublicationResult> {
   const replay = await loadPublicationReceipt(
@@ -515,8 +513,6 @@ export async function publishParsedCrawlerSnapshot(
   const compatible = streamed
     ? sql`
     AND ${cursor} = ${streamed.publicationCursor}
-    AND EXISTS (SELECT 1 FROM ${crawlerSnapshotObjectCleanup}
-      WHERE object_key = ${objectKey} AND state = 'queued' AND lease_id = ${streamed.activationID})
     AND NOT EXISTS (
       SELECT COUNT(*) FROM ${circleStateHeads} AS state
       JOIN ${circleUpdateEvents} AS ev ON ev.id = state.update_event_id
@@ -568,19 +564,23 @@ export async function publishParsedCrawlerSnapshot(
         AND head.generation = ${publication.snapshot.generation}
         AND head.publication_idempotency_key = ${authenticated.idempotencyKey}
       ON CONFLICT(idempotency_key) DO NOTHING`,
-    sql`DELETE FROM ${crawlerSnapshotObjectCleanup}
+    ...(streamed
+      ? []
+      : [
+          sql`DELETE FROM ${crawlerSnapshotObjectCleanup}
       WHERE ${crawlerSnapshotObjectCleanup.objectKey} = ${objectKey}
         AND EXISTS (
           SELECT 1 FROM ${crawlerSnapshotPublicationReceipts}
           WHERE ${crawlerSnapshotPublicationReceipts.idempotencyKey} = ${authenticated.idempotencyKey}
             AND ${crawlerSnapshotPublicationReceipts.payloadSHA256} = ${authenticated.payloadSHA256}
         )`,
+        ]),
   ]);
   if (
     (results[0]?.meta.changes ?? 0) === 1 &&
     (results[1]?.meta.changes ?? 0) === 1 &&
     (results[2]?.meta.changes ?? 0) === 1 &&
-    (results[3]?.meta.changes ?? 0) === 1
+    (streamed || (results[3]?.meta.changes ?? 0) === 1)
   ) {
     const stored = await loadPublicationReceipt(
       database,
@@ -1270,29 +1270,7 @@ async function ensureReceiptObject(
     .run();
 }
 
-/** Fence both HEADs against cleanup, including a delete and re-stage
- * between HEAD and commit. A cleanup claim replaces this token. A replay
- * after commit needs no pending row and resolves via the durable receipt. */
-export async function fenceStreamedSnapshot(
-  database: D1Database,
-  objectKey: string,
-) {
-  const activationID = crypto.randomUUID();
-  const now = Math.floor(Date.now() / 1000);
-  await createDatabase(database)
-    .update(crawlerSnapshotObjectCleanup)
-    .set({ leaseID: activationID, availableAt: now + 600, updatedAt: now })
-    .where(
-      and(
-        eq(crawlerSnapshotObjectCleanup.objectKey, objectKey),
-        eq(crawlerSnapshotObjectCleanup.state, "queued"),
-      ),
-    )
-    .run();
-  return activationID;
-}
-
-export async function enqueueSnapshotPrewriteCleanup(
+async function enqueueSnapshotPrewriteCleanup(
   database: D1Database,
   identity: {
     objectKey: string;
@@ -1341,12 +1319,7 @@ export async function enqueueSnapshotPrewriteCleanup(
   await db
     .update(crawlerSnapshotObjectCleanup)
     .set({ availableAt: now + 600, updatedAt: now })
-    .where(
-      and(
-        eq(crawlerSnapshotObjectCleanup.objectKey, identity.objectKey),
-        eq(crawlerSnapshotObjectCleanup.state, "queued"),
-      ),
-    )
+    .where(eq(crawlerSnapshotObjectCleanup.objectKey, identity.objectKey))
     .run();
 }
 
@@ -1457,12 +1430,8 @@ export async function processPendingCrawlerSnapshotCleanup(
           ),
         )
         .get();
-      if (authorized) {
-        await bucket.delete(
-          row.objectKey.startsWith(streamedSnapshotPrefix)
-            ? [row.objectKey, row.objectKey + ".updates"]
-            : row.objectKey,
-        );
+      if (authorized && !row.objectKey.startsWith(streamedSnapshotPrefix)) {
+        await bucket.delete(row.objectKey);
         removed += 1;
       }
       await db

@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { authenticateCrawlerRequest } from "../lib/server/crawler-ingest";
 import {
-  enqueueSnapshotPrewriteCleanup,
-  fenceStreamedSnapshot,
   maximumCrawlerSnapshotPublicationBytes,
   publishParsedCrawlerSnapshot,
   type StreamedPublication,
@@ -177,10 +175,6 @@ export async function handleStreamedSnapshot(
     "X-Content-Type-Options": "nosniff",
   };
   if (role === "activate") {
-    const activationID = await fenceStreamedSnapshot(
-      env.COMINAVI_DB,
-      source.key,
-    );
     const [original, feed] = await Promise.all([
       bucket.head(source.key),
       bucket.head(rendered.key),
@@ -191,7 +185,7 @@ export async function handleStreamedSnapshot(
       env.COMINAVI_DB,
       bucket,
       { ...signed, byteCount: source.byteCount },
-      { ...publication, activationID },
+      publication,
     );
     return Response.json(result, {
       status: result.duplicate ? 200 : 202,
@@ -209,16 +203,8 @@ export async function handleStreamedSnapshot(
       400,
       "Invalid upload length or encoding.",
     );
-  await enqueueSnapshotPrewriteCleanup(
-    env.COMINAVI_DB,
-    {
-      eventNumber,
-      revision,
-      objectKey: source.key,
-      objectSHA256: source.sha256,
-    },
-    Date.now(),
-  );
+  // Keep both immutable objects outside the automatic cleanup queue.
+  // A delayed delete could otherwise outlive an exact retry.
   const stored = await bucket
     .put(part.key, request.body, {
       ...(role === "rendered"
