@@ -27,6 +27,7 @@ import {
 import { serveHealth } from "../lib/server/health";
 import { ServiceError } from "../lib/server/service-error";
 import { AuthenticationError } from "../lib/server/cominavi-auth";
+import { handleStreamedSnapshot } from "./streamed-snapshot";
 import { publishCrawlerRealtimeSnapshotResponse } from "./routers/crawler-snapshots";
 import { authenticateRequestWithBindings } from "../lib/server/authenticated-request-core";
 import { assertPlanMember } from "../lib/server/shared-plans";
@@ -92,6 +93,7 @@ const shinagakiAnalysisCacheControl =
   "public, max-age=300, stale-while-revalidate=300, stale-if-error=86400";
 
 export const sentrySensitiveCrawlerRequestHeaders = [
+  "x-cominavi-snapshot",
   "x-cominavi-signature",
   "x-cominavi-timestamp",
   "idempotency-key",
@@ -363,6 +365,23 @@ export function createHomepageApp(
       return apiErrorResponse(error);
     }
   });
+
+  for (const role of ["source", "rendered", "activate"] as const) {
+    app.post(
+      `/api/v2/internal/crawler/realtime-snapshots/${role}`,
+      async (context) => {
+        try {
+          return await handleStreamedSnapshot(
+            context.req.raw,
+            context.env,
+            role,
+          );
+        } catch (error) {
+          return apiErrorResponse(error);
+        }
+      },
+    );
+  }
 
   app.post("/api/v2/internal/crawler/realtime-snapshots", async (context) => {
     try {

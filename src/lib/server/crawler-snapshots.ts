@@ -9,7 +9,9 @@ import {
   catalogEvents,
   catalogStableCircles,
   catalogVersions,
+  circleStateHeads,
   circleUpdateEvents,
+  snapshotUpdateCount,
   crawlerSnapshotHeads,
   crawlerSnapshotObjectCleanup,
   crawlerSnapshotPublicationReceipts,
@@ -20,6 +22,8 @@ import {
   ByteSink,
   renderedSnapshotObjectKey,
   renderedSnapshotObjectPrefix,
+  streamedSnapshotPrefix,
+  type RenderedSnapshotMetadata,
 } from "./realtime-snapshot-render";
 import { ServiceError } from "./service-error";
 
@@ -38,6 +42,14 @@ export interface CrawlerRealtimeSnapshot {
 export interface CrawlerSnapshotPublication {
   baseRevision: string;
   snapshot: CrawlerRealtimeSnapshot;
+}
+
+export interface StreamedPublication {
+  baseRevision: string;
+  snapshot: Omit<CrawlerRealtimeSnapshot, "events">;
+  publicationCursor: number;
+  source: { key: string; sha256: string; byteCount: number };
+  rendered: RenderedSnapshotMetadata & { key: string };
 }
 
 export interface CrawlerSnapshotPublicationResult {
@@ -64,6 +76,7 @@ export interface CrawlerSnapshotAuthority {
   publicationRevision: string;
   publicationGeneration: number;
   publicationCursor: number;
+  renderCursor?: number;
   snapshotCatalogSourceMainSHA256: string;
   activeCatalog: {
     versionID: string;
@@ -133,6 +146,13 @@ export const maximumCrawlerSnapshotAuthorityBytes = 32 * 1024;
 export const maximumCrawlerCatalogSourceBytes = 256 * 1024 * 1024;
 const renderedSnapshotRetentionMilliseconds = 60 * 60 * 1_000;
 
+// A retired event still consumes its cursor. Use the same global watermark
+// for the publisher's render and the atomic activation check.
+const appendCursor = sql<number>`MAX(
+  COALESCE((SELECT MAX(${circleUpdateEvents.id}) FROM ${circleUpdateEvents}), 0),
+  COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'circle_update_events'), 0)
+)`;
+
 export function canonicalCrawlerSnapshotSemanticJSON(
   snapshot: CrawlerRealtimeSnapshot,
 ): string {
@@ -194,6 +214,7 @@ export function canonicalCrawlerSnapshotBytes(
 export async function parseCrawlerSnapshotPublication(
   rawBody: Uint8Array,
   validateInput?: (value: unknown) => void,
+  limit = maximumSnapshotEvents,
 ): Promise<CrawlerSnapshotPublication> {
   let value: unknown;
   try {
@@ -233,7 +254,7 @@ export async function parseCrawlerSnapshotPublication(
     !identifierPattern.test(source.matchingPolicyRevision) ||
     parseTimestamp(source.observedAt) === null ||
     !Array.isArray(source.events) ||
-    source.events.length > maximumSnapshotEvents
+    source.events.length > limit
   ) {
     throw invalidSnapshot("The snapshot does not match schema version 1.");
   }
@@ -356,7 +377,7 @@ export async function publishParsedCrawlerSnapshot(
     payloadSHA256: string;
     byteCount: number;
   },
-  publication: CrawlerSnapshotPublication,
+  publication: CrawlerSnapshotPublication | StreamedPublication,
   nowMilliseconds = Date.now(),
 ): Promise<CrawlerSnapshotPublicationResult> {
   const replay = await loadPublicationReceipt(
@@ -365,14 +386,16 @@ export async function publishParsedCrawlerSnapshot(
     authenticated.payloadSHA256,
   );
   if (replay) {
-    await ensureReceiptObject(
-      database,
-      bucket,
-      publication,
-      replay,
-      authenticated.byteCount,
-      nowMilliseconds,
-    );
+    // The streamed route has already checked both immutable objects by HEAD.
+    if (!("rendered" in publication))
+      await ensureReceiptObject(
+        database,
+        bucket,
+        publication,
+        replay,
+        authenticated.byteCount,
+        nowMilliseconds,
+      );
     return { ...replay, duplicate: true };
   }
 
@@ -395,41 +418,28 @@ export async function publishParsedCrawlerSnapshot(
     !activeCatalog ||
     (activeCatalog.payloadSHA256 !==
       publication.snapshot.catalogPayloadSHA256 &&
-      activeBefore?.catalogPayloadSHA256 !==
-        publication.snapshot.catalogPayloadSHA256)
+      ("rendered" in publication ||
+        activeBefore?.catalogPayloadSHA256 !==
+          publication.snapshot.catalogPayloadSHA256))
   ) {
     throw snapshotCatalogMismatch(activeCatalog?.payloadSHA256 ?? null);
   }
-  await assertSnapshotCatalogTargets(database, publication.snapshot);
-
-  const normalizedBytes = canonicalCrawlerSnapshotBytes(
-    publication.snapshot,
-    authenticated.byteCount,
-  );
-  if (normalizedBytes.byteLength > maximumCrawlerSnapshotPublicationBytes) {
-    throw invalidSnapshot("The normalized snapshot is too large.", 413);
-  }
-  const objectSHA256 = await sha256Hex(normalizedBytes);
-  const objectKey = snapshotObjectKey(
-    publication.snapshot.eventNumber,
-    publication.snapshot.revision,
-  );
-  await enqueueSnapshotPrewriteCleanup(
-    database,
-    {
-      objectKey,
-      eventNumber: publication.snapshot.eventNumber,
-      revision: publication.snapshot.revision,
-      objectSHA256,
-    },
-    nowMilliseconds,
-  );
-  await ensureImmutableSnapshotObject(bucket, {
-    objectKey,
-    objectSHA256,
-    bytes: normalizedBytes,
-    snapshot: publication.snapshot,
-  });
+  const streamed = "rendered" in publication ? publication : null;
+  const { objectKey, objectSHA256, byteCount, updateCount } =
+    "rendered" in publication
+      ? {
+          objectKey: publication.source.key,
+          objectSHA256: publication.source.sha256,
+          byteCount: publication.source.byteCount,
+          updateCount: publication.rendered.updateCount,
+        }
+      : await storeParsedSnapshot(
+          database,
+          bucket,
+          publication,
+          authenticated.byteCount,
+          nowMilliseconds,
+        );
 
   const now = Math.floor(nowMilliseconds / 1_000);
   const publishedAt = new Date(now * 1_000).toISOString();
@@ -447,7 +457,7 @@ export async function publishParsedCrawlerSnapshot(
       WHERE ${catalogEvents.comiketNo} = ${publication.snapshot.eventNumber}
         AND ${catalogVersions.sourceMainSHA256} = ${publication.snapshot.catalogPayloadSHA256}
     )
-    OR EXISTS (
+    OR (${streamed ? 0 : 1} AND EXISTS (
       SELECT 1 FROM ${crawlerSnapshotHeads}
       JOIN ${crawlerSnapshotVersions}
         ON ${crawlerSnapshotVersions.eventNumber} = ${crawlerSnapshotHeads.eventNumber}
@@ -456,7 +466,7 @@ export async function publishParsedCrawlerSnapshot(
         AND ${crawlerSnapshotHeads.revision} = ${publication.baseRevision}
         AND ${crawlerSnapshotHeads.generation} = ${publication.snapshot.generation - 1}
         AND ${crawlerSnapshotVersions.catalogPayloadSHA256} = ${publication.snapshot.catalogPayloadSHA256}
-    )
+    ))
   )`;
   const baseAuthorityMatches = activeBefore
     ? sql`EXISTS (
@@ -499,11 +509,26 @@ export async function publishParsedCrawlerSnapshot(
         AND revision = ${publication.snapshot.revision}
       ON CONFLICT(event_number) DO NOTHING`;
 
+  // Every rendered update embeds this cursor. Only commit if it still
+  // matches the append log and all baseline states fit on one side of it.
+  const compatible = streamed
+    ? sql`
+    AND ${appendCursor} = ${streamed.publicationCursor}
+    AND NOT EXISTS (
+      SELECT COUNT(*) FROM ${circleStateHeads} AS state
+      JOIN ${circleUpdateEvents} AS ev ON ev.id = state.update_event_id
+      WHERE state.comiket_no = ${publication.snapshot.eventNumber}
+        AND state.state_kind IN ('attendance','inventory','presence')
+        AND state.update_event_id <= ${streamed.publicationCursor}
+      HAVING MIN(ev.event_key) <= ${streamed.rendered.lastEventKey}
+        AND MAX(ev.event_key) >= ${streamed.rendered.firstEventKey}
+    )`
+    : sql``;
   const results = await runDrizzleBatch(database, [
     sql`INSERT INTO ${crawlerSnapshotVersions} (
         event_number, revision, schema_version, generation,
         catalog_payload_sha256, matching_policy_revision,
-        observed_at, update_count, object_key, object_sha256, byte_count,
+        observed_at, update_count, extra_update_count, object_key, object_sha256, byte_count,
         publication_cursor, published_at
       )
       SELECT ${publication.snapshot.eventNumber}, ${publication.snapshot.revision}, 1,
@@ -511,18 +536,12 @@ export async function publishParsedCrawlerSnapshot(
         ${publication.snapshot.catalogPayloadSHA256},
         ${publication.snapshot.matchingPolicyRevision},
         ${requireTimestamp(publication.snapshot.observedAt)},
-        ${publication.snapshot.events.length}, ${objectKey}, ${objectSHA256},
-        ${normalizedBytes.byteLength},
-        MAX(
-          COALESCE((SELECT MAX(${circleUpdateEvents.id}) FROM ${circleUpdateEvents}), 0),
-          COALESCE((
-            SELECT seq FROM sqlite_sequence
-            WHERE name = 'circle_update_events'
-          ), 0)
-        ),
+        ${Math.min(updateCount, maximumSnapshotEvents)}, ${Math.max(0, updateCount - maximumSnapshotEvents)}, ${objectKey}, ${objectSHA256},
+        ${byteCount},
+        ${appendCursor},
         ${now}
       WHERE ${catalogAuthorityMatches} AND ${receiptAbsent}
-        AND ${baseAuthorityMatches}
+        AND ${baseAuthorityMatches} ${compatible}
       ON CONFLICT(event_number, revision) DO NOTHING`,
     activateHead,
     sql`INSERT INTO ${crawlerSnapshotPublicationReceipts} (
@@ -546,19 +565,23 @@ export async function publishParsedCrawlerSnapshot(
         AND head.generation = ${publication.snapshot.generation}
         AND head.publication_idempotency_key = ${authenticated.idempotencyKey}
       ON CONFLICT(idempotency_key) DO NOTHING`,
-    sql`DELETE FROM ${crawlerSnapshotObjectCleanup}
+    ...(streamed
+      ? []
+      : [
+          sql`DELETE FROM ${crawlerSnapshotObjectCleanup}
       WHERE ${crawlerSnapshotObjectCleanup.objectKey} = ${objectKey}
         AND EXISTS (
           SELECT 1 FROM ${crawlerSnapshotPublicationReceipts}
           WHERE ${crawlerSnapshotPublicationReceipts.idempotencyKey} = ${authenticated.idempotencyKey}
             AND ${crawlerSnapshotPublicationReceipts.payloadSHA256} = ${authenticated.payloadSHA256}
         )`,
+        ]),
   ]);
   if (
     (results[0]?.meta.changes ?? 0) === 1 &&
     (results[1]?.meta.changes ?? 0) === 1 &&
     (results[2]?.meta.changes ?? 0) === 1 &&
-    (results[3]?.meta.changes ?? 0) === 1
+    (streamed || (results[3]?.meta.changes ?? 0) === 1)
   ) {
     const stored = await loadPublicationReceipt(
       database,
@@ -582,6 +605,52 @@ export async function publishParsedCrawlerSnapshot(
     activeAfter,
     (activeAfter?.generation ?? 0) + 1,
   );
+}
+
+async function storeParsedSnapshot(
+  database: D1Database,
+  bucket: R2Bucket,
+  publication: CrawlerSnapshotPublication,
+  capacity: number,
+  nowMilliseconds: number,
+) {
+  await assertSnapshotCatalogTargets(database, publication.snapshot);
+
+  const normalizedBytes = canonicalCrawlerSnapshotBytes(
+    publication.snapshot,
+    capacity,
+  );
+  if (normalizedBytes.byteLength > maximumCrawlerSnapshotPublicationBytes) {
+    throw invalidSnapshot("The normalized snapshot is too large.", 413);
+  }
+  const objectSHA256 = await sha256Hex(normalizedBytes);
+  const objectKey = snapshotObjectKey(
+    publication.snapshot.eventNumber,
+    publication.snapshot.revision,
+  );
+  await enqueueSnapshotPrewriteCleanup(
+    database,
+    {
+      objectKey,
+      eventNumber: publication.snapshot.eventNumber,
+      revision: publication.snapshot.revision,
+      objectSHA256,
+    },
+    nowMilliseconds,
+  );
+  await ensureImmutableSnapshotObject(bucket, {
+    objectKey,
+    objectSHA256,
+    bytes: normalizedBytes,
+    snapshot: publication.snapshot,
+  });
+
+  return {
+    objectKey,
+    objectSHA256,
+    byteCount: normalizedBytes.byteLength,
+    updateCount: publication.snapshot.events.length,
+  };
 }
 
 export async function loadActiveCrawlerSnapshot(
@@ -647,7 +716,7 @@ export async function loadActiveSnapshotVersionRow(
           objectKey: crawlerSnapshotVersions.objectKey,
           objectSHA256: crawlerSnapshotVersions.objectSHA256,
           byteCount: crawlerSnapshotVersions.byteCount,
-          updateCount: crawlerSnapshotVersions.updateCount,
+          updateCount: snapshotUpdateCount,
         })
         .from(crawlerSnapshotHeads)
         .innerJoin(
@@ -681,6 +750,10 @@ export async function loadSnapshotObjectBytes(
   bucket: R2Bucket,
   row: Pick<SnapshotVersionRow, "objectKey" | "objectSHA256" | "byteCount">,
 ): Promise<Uint8Array> {
+  // A streamed source is archival gzip. Never try to rebuild its render
+  // or materialize all its events through the general response handler.
+  if (row.objectKey.startsWith(streamedSnapshotPrefix))
+    throw snapshotUnavailable("The pre-rendered snapshot is required.");
   let object: R2ObjectBody | null;
   try {
     object = await bucket.get(row.objectKey);
@@ -792,8 +865,8 @@ async function loadActiveCatalog(
     : null;
 }
 
-async function assertSnapshotCatalogTargets(
-  database: D1Database,
+export async function assertSnapshotCatalogTargets(
+  database: D1Database | ReadonlySet<number>,
   snapshot: CrawlerRealtimeSnapshot,
 ): Promise<void> {
   const wcIDs = Array.from(
@@ -804,7 +877,10 @@ async function assertSnapshotCatalogTargets(
     ),
   ).sort((left, right) => left - right);
   if (wcIDs.length === 0) return;
-  const missing = await createDatabase(database).all<{ wc_id: number }>(sql`
+  const missing =
+    "has" in database
+      ? wcIDs.filter((id) => !database.has(id))
+      : await createDatabase(database).all<{ wc_id: number }>(sql`
     SELECT CAST(requested.value AS INTEGER) AS wc_id
     FROM json_each(${JSON.stringify(wcIDs)}) AS requested
     LEFT JOIN ${catalogStableCircles} AS circle
@@ -826,6 +902,7 @@ export async function loadCrawlerSnapshotAuthority(
   database: D1Database,
   eventNumber: number,
   proposedPublication?: ProposedCrawlerSnapshotPublication,
+  includeRenderCursor = false,
 ): Promise<CrawlerSnapshotAuthority> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const [snapshot, activeCatalog, proposedActivation] = await Promise.all([
@@ -873,6 +950,12 @@ export async function loadCrawlerSnapshotAuthority(
       publicationRevision: snapshot?.revision ?? "none",
       publicationGeneration: snapshot?.generation ?? 0,
       publicationCursor: snapshot?.publicationCursor ?? 0,
+      // Existing publishers reject unknown response fields.
+      ...(includeRenderCursor
+        ? await createDatabase(database).get<{ renderCursor: number }>(
+            sql`SELECT ${appendCursor} AS renderCursor`,
+          )
+        : {}),
       snapshotCatalogSourceMainSHA256: snapshot?.catalogPayloadSHA256 ?? "none",
       activeCatalog: {
         versionID: activeCatalog.versionID,
@@ -1355,7 +1438,7 @@ export async function processPendingCrawlerSnapshotCleanup(
           ),
         )
         .get();
-      if (authorized) {
+      if (authorized && !row.objectKey.startsWith(streamedSnapshotPrefix)) {
         await bucket.delete(row.objectKey);
         removed += 1;
       }
