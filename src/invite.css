@@ -1,0 +1,284 @@
+.invite-hero {
+  overflow: clip;
+}
+
+.invite-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  max-width: 90rem;
+  margin-inline: auto;
+  padding: 1.25rem var(--home-gutter) 0;
+}
+
+.invite-copy h1 {
+  font-size: clamp(2.25rem, 1.5rem + 4vw, 4.75rem);
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+
+.invite-copy .invite-title {
+  font-size: clamp(2rem, 9vw, 4.25rem);
+}
+
+.invite-copy bdi.home-mark {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.invite-title__action {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 0.65em;
+}
+
+.invite-lead {
+  margin-top: 1rem;
+  max-width: 36rem;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.invite-context {
+  --rule: 1px solid rgb(37 50 0 / 28%);
+  max-width: 38rem;
+  margin-top: 1.25rem;
+  border-block: var(--rule);
+}
+
+.invite-person {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding-block: 0.85rem;
+  border-bottom: var(--rule);
+}
+
+.invite-person strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.invite-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #fff;
+  font-weight: 700;
+}
+
+.invite-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.invite-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem 1.25rem;
+  padding-block: 0.9rem;
+}
+
+.invite-person p,
+.invite-facts dt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.invite-facts .icon,
+.invite-privacy .icon,
+.invite-link .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.invite-facts dd {
+  margin-top: 0.15rem;
+  text-wrap: balance;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.invite-facts > div:first-child dd {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.invite-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.invite-link:hover {
+  text-decoration-thickness: 0.15em;
+}
+
+.invite-privacy {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 38rem;
+  margin-top: 0.8rem;
+  font-size: 0.85rem;
+  text-wrap: pretty;
+}
+
+.invite-privacy span {
+  min-width: 0;
+}
+
+.invite-privacy .icon {
+  margin-top: 0.2rem;
+}
+
+/* A labelled example, separate from the personal details of the invitation. */
+.invite-example {
+  position: relative;
+  display: flex;
+  align-items: start;
+  justify-content: center;
+  height: min(64vw, 21rem);
+  padding-top: 1.25rem;
+}
+
+.invite-example .phone {
+  --phone-width: min(47vw, 17rem);
+  rotate: -6deg;
+}
+
+.invite-example .phone + .phone {
+  margin: 2.5rem 0 0 -10%;
+  rotate: 5deg;
+}
+
+.invite-example figcaption {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 3px solid #fff;
+  border-radius: 99rem;
+  background: #161815;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  rotate: -3deg;
+}
+
+.invite-example figcaption .icon {
+  color: var(--home-accent);
+}
+
+.invite-ready {
+  gap: 1rem;
+  padding-block: clamp(3rem, 6vw, 6rem);
+}
+
+.invite-ready header p {
+  margin-top: 1.25rem;
+  font-weight: 600;
+}
+
+.invite .home-footer {
+  border-top: 1px solid var(--home-line);
+}
+
+@container (width < 32rem) {
+  .invite-actions > a {
+    width: 100%;
+  }
+}
+
+@container (width < 24rem) {
+  .invite :is(.nowrap, p, h1, h2, h3, dd, a) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@container (width < 20rem) {
+  .invite-privacy .cjk-phrase {
+    word-break: normal;
+  }
+
+  .invite-example {
+    display: none;
+  }
+
+  .invite-stage {
+    padding-bottom: 2rem;
+  }
+}
+
+@container (min-width: 23.5rem) {
+  .invite-facts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+}
+
+@container (min-width: 60rem) {
+  .invite-stage {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 4rem;
+    align-items: center;
+    padding-top: 2.5rem;
+  }
+
+  .invite-copy .invite-title {
+    font-size: min(4.8vw, 4.25rem);
+  }
+
+  .invite-copy {
+    padding-bottom: 4rem;
+  }
+
+  .invite-example {
+    align-self: end;
+    height: min(41vw, 38rem);
+  }
+
+  .invite-example .phone {
+    --phone-width: min(23vw, 20rem);
+  }
+
+  .invite-example .phone + .phone {
+    margin-top: 5rem;
+  }
+
+  .invite-example figcaption {
+    top: 2.75rem;
+    font-size: 1.1rem;
+  }
+
+  .invite-ready {
+    gap: 5rem;
+  }
+}

@@ -2,10 +2,11 @@ import React from "react";
 import LanguageSwitch from "./LanguageSwitch";
 import { Rich } from "./RichText";
 import {
-  BrandMark,
   Heading,
   Icon,
-  type IconName,
+  PlanScreens,
+  ReadySteps,
+  SiteHeader,
   Phone,
   SiteFooter,
   source,
@@ -22,9 +23,6 @@ type HomePageProps = {
 };
 
 const c109Days = ["2026-12-29", "2026-12-30", "2026-12-31"];
-
-// Sign in, download the catalog, open the Shared Plan.
-const readyIcons: IconName[] = ["log-in", "download", "users"];
 
 /**
  * When each feature starts in `demo.mp4`, in seconds.
@@ -43,20 +41,11 @@ export default function HomePage({
   locale = defaultSiteLocale,
 }: HomePageProps) {
   const { home, ready, languageLabel } = siteCopy[locale];
-  const brandName = locale === "ja" ? "コミナビ" : "ComiNavi";
 
   return (
     <main className="home">
       <section className="home-hero" id="top">
-        <header className="home-nav">
-          <a
-            className="home-wordmark"
-            href="#top"
-            aria-label={home.nav.homeLabel}
-          >
-            <BrandMark />
-            <span>{brandName}</span>
-          </a>
+        <SiteHeader locale={locale} href="#top">
           <nav aria-label={home.nav.navigationLabel}>
             <a className="home-nav__ready" href="#c109">
               {home.nav.ready}
@@ -67,7 +56,7 @@ export default function HomePage({
               mode="routes"
             />
           </nav>
-        </header>
+        </SiteHeader>
 
         <div className="home-hero__stage">
           <div className="home-hero__copy">
@@ -237,19 +226,7 @@ export default function HomePage({
           <p>{home.shared.text}</p>
         </div>
         <div className="home-feature__phones">
-          {/* Cut below the header, which names the event of the demo data. */}
-          <Phone
-            name="plan-detail"
-            alt={home.shared.planAlt}
-            className="phone--detail"
-            height={1380}
-          />
-          <Phone
-            name="item-detail"
-            alt={home.shared.itemAlt}
-            className="phone--detail"
-            height={1380}
-          />
+          <PlanScreens locale={locale} />
         </div>
       </section>
 
@@ -274,23 +251,7 @@ export default function HomePage({
           </dl>
         </header>
         <div>
-          <ol>
-            {ready.steps.map((step, index) => (
-              <li className="ready-step" key={step.shortTitle}>
-                <Icon name={readyIcons[index]} />
-                <div>
-                  <h3>{step.shortTitle}</h3>
-                  <p>
-                    <Rich>
-                      {index === 1
-                        ? ready.shortCatalogDetailC109
-                        : step.shortDetail}
-                    </Rich>
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <ReadySteps locale={locale} isC109 />
           <p className="home-ready__notice">
             <Rich>{ready.notice}</Rich>{" "}
             <a href={ready.official.href} rel="noopener">

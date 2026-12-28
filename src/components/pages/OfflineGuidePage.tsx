@@ -1,6 +1,6 @@
 import React from "react";
 import {
-  BrandMark,
+  SiteHeader,
   Heading,
   Icon,
   type IconName,
@@ -65,12 +65,7 @@ export default function OfflineGuidePage({
   return (
     <main className="home guide">
       <section className="guide-hero" id="top">
-        <header className="home-nav">
-          <a className="home-wordmark" href="/" aria-label="コミナビ ホーム">
-            <BrandMark />
-            <span>コミナビ</span>
-          </a>
-        </header>
+        <SiteHeader locale={defaultSiteLocale} />
         <div className="guide-hero__copy">
           <p className="home-hero__badge">非公式アプリ「コミナビ」の使い方</p>
           <h1>

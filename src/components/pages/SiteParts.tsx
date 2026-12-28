@@ -1,12 +1,14 @@
 import React from "react";
 import { Rich } from "./RichText";
+import { siteName } from "./home-metadata";
 import { siteCopy } from "./site-copy";
-import { offlineGuidePath, type SiteLocale } from "./site-locale";
-
-// Parts that the homepage and the guide share. `src/home.css` styles them.
+import { homePath, offlineGuidePath, type SiteLocale } from "./site-locale";
 
 export type IconName =
+  | "arrow-right"
+  | "calendar-days"
   | "check"
+  | "clock"
   | "chevron-down"
   | "download"
   | "external-link"
@@ -14,7 +16,11 @@ export type IconName =
   | "list-checks"
   | "log-in"
   | "map"
+  | "navigation"
   | "search"
+  | "shield-check"
+  | "smartphone"
+  | "triangle-alert"
   | "users";
 
 export function Icon({ name }: { name: IconName }) {
@@ -25,11 +31,35 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-export function BrandMark() {
+function BrandMark() {
   return (
     <svg className="brand-mark" aria-hidden="true">
       <use href="#brand-cominavi" />
     </svg>
+  );
+}
+
+export function SiteHeader({
+  locale,
+  href = homePath(locale),
+  children,
+}: {
+  locale: SiteLocale;
+  href?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <header className="home-nav">
+      <a
+        className="home-wordmark"
+        href={href}
+        aria-label={siteCopy[locale].home.nav.homeLabel}
+      >
+        <BrandMark />
+        <span>{siteName(locale)}</span>
+      </a>
+      {children}
+    </header>
   );
 }
 
@@ -94,6 +124,60 @@ export function Phone({
   );
 }
 
+export function PlanScreens({ locale }: { locale: SiteLocale }) {
+  const { home } = siteCopy[locale];
+  return (
+    <>
+      {/* Cut below the header, which names the event of the demo data. */}
+      <Phone
+        name="plan-detail"
+        alt={home.shared.planAlt}
+        className="phone--detail"
+        height={1380}
+      />
+      <Phone
+        name="item-detail"
+        alt={home.shared.itemAlt}
+        className="phone--detail"
+        height={1380}
+      />
+    </>
+  );
+}
+
+// Sign in, download the catalog, open the Shared Plan. Only the C109
+// checklist can promise a particular catalog size.
+const readyIcons: IconName[] = ["log-in", "download", "users"];
+
+export function ReadySteps({
+  locale,
+  isC109,
+}: {
+  locale: SiteLocale;
+  isC109: boolean;
+}) {
+  const { ready } = siteCopy[locale];
+  return (
+    <ol role="list">
+      {ready.steps.map((step, index) => (
+        <li className="ready-step" key={step.shortTitle}>
+          <Icon name={readyIcons[index]} />
+          <div>
+            <h3>{step.shortTitle}</h3>
+            <p>
+              <Rich>
+                {index === 1 && isC109
+                  ? ready.shortCatalogDetailC109
+                  : step.shortDetail}
+              </Rich>
+            </p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function StoreButton({
   href,
   copy,
@@ -113,40 +197,45 @@ export function StoreButton({
   );
 }
 
-/** The same footer on each page. `#top` is the first section of the page. */
+/** Invitations keep their URL fragment-free and offer only the App Store. */
 export function SiteFooter({
   locale,
   testFlightURL,
+  showSample = true,
+  linkHome = false,
 }: {
   locale: SiteLocale;
-  testFlightURL: string;
+  testFlightURL?: string;
+  showSample?: boolean;
+  linkHome?: boolean;
 }) {
   const { home } = siteCopy[locale];
-  const brandName = locale === "ja" ? "コミナビ" : "ComiNavi";
   // The privacy policy has a Japanese and an English part.
   const privacyURL = locale === "ja" ? "/privacy/" : "/privacy/#english";
   return (
     <footer className="home-footer">
       <a
         className="home-wordmark"
-        href="#top"
-        aria-label={home.footer.topLabel}
+        href={linkHome ? homePath(locale) : "#top"}
+        aria-label={linkHome ? home.nav.homeLabel : home.footer.topLabel}
       >
         <BrandMark />
-        <span>{brandName}</span>
+        <span>{siteName(locale)}</span>
       </a>
       <nav aria-label={home.footer.navigationLabel}>
         <a href={privacyURL}>{home.footer.privacy}</a>
         {locale === "ja" ? (
           <a href={offlineGuidePath}>通信できないときの使い方</a>
         ) : null}
-        <a href={testFlightURL}>{home.footer.testFlight}</a>
+        {testFlightURL ? (
+          <a href={testFlightURL}>{home.footer.testFlight}</a>
+        ) : null}
         <a href="https://webcatalog.circle.ms/" rel="noopener">
           {home.footer.catalog}
         </a>
         <a href="https://github.com/ProjectAnni/cominavi">GitHub</a>
       </nav>
-      <p>{home.footer.sample}</p>
+      {showSample ? <p>{home.footer.sample}</p> : null}
       <p>{home.footer.trademark}</p>
     </footer>
   );

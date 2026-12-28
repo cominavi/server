@@ -131,6 +131,7 @@ export type SiteCopy = {
     homeLabel: string;
     about: string;
     orientation: string;
+    example: string;
     /** The small action beside the plan name, and the side it stands on. */
     joinAction: string;
     joinActionPosition: "before" | "after";

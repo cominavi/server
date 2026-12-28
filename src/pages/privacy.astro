@@ -1,6 +1,8 @@
 ---
+import { env } from "cloudflare:workers";
 import PrivacyPage from "../components/pages/PrivacyPage";
 import Layout from "../layouts/Layout.astro";
+import "../privacy.css";
 ---
 
 <Layout
@@ -8,5 +10,5 @@ import Layout from "../layouts/Layout.astro";
   title="プライバシーポリシー | コミナビ"
   description="コミナビが取り扱う情報、利用目的、外部サービス、保存と削除について説明します。"
 >
-  <PrivacyPage />
+  <PrivacyPage testFlightURL={env.COMINAVI_TESTFLIGHT_URL} />
 </Layout>

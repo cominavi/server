@@ -21,10 +21,6 @@
   line-height: 1.7;
 }
 
-:root:has(.home) {
-  color-scheme: light dark;
-}
-
 @media (prefers-color-scheme: dark) {
   .home {
     --home-ink: #f1f4ec;
@@ -40,7 +36,7 @@
   }
 }
 
-.home :is(h1, h2, h3, p, ul, ol, dl, dd, figure) {
+:where(.home) :where(h1, h2, h3, p, ul, ol, dl, dd, figure) {
   margin: 0;
   padding: 0;
 }
@@ -50,11 +46,10 @@
 }
 
 /*
-  Japanese uses the gothic face of the system, as the App Store pictures do.
-  Headings are heavy, and the rounded face of Apple systems has one regular
-  weight only.
+  Keep the shared type and icon defaults below page-specific selectors.
+  Astro can inline a small page stylesheet before the shared stylesheet.
 */
-.home :is(h1, h2) {
+:where(.home) :is(h1, h2) {
   font-weight: 800;
   line-height: 1.22;
   letter-spacing: -0.035em;
@@ -86,13 +81,7 @@
   font-feature-settings: "halt";
 }
 
-.home:lang(ja) {
-  font-family:
-    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
-    "Noto Sans CJK JP", "Yu Gothic UI", system-ui, sans-serif;
-}
-
-.home h2 {
+:where(.home) h2 {
   font-size: clamp(2.1rem, 1.35rem + 3.2vw, 4.25rem);
 }
 
@@ -107,7 +96,7 @@
   text-underline-offset: 0.06em;
 }
 
-.home .icon,
+:where(.home) .icon,
 .home .brand-mark {
   flex: none;
   width: 1.25rem;
@@ -175,14 +164,11 @@
   aspect-ratio: 720 / 1380;
 }
 
+.home-action,
 .store-button {
-  display: inline-grid;
-  grid-template-columns: auto minmax(0, auto);
   max-width: 100%;
   align-items: center;
   justify-content: center;
-  column-gap: 0.7rem;
-  padding: 0.85rem 2rem 0.8rem 1.6rem;
   border-radius: 99rem;
   background: #161815;
   color: #fff;
@@ -191,6 +177,28 @@
   transition: background-color 160ms ease;
 }
 
+.home-action {
+  display: inline-flex;
+  gap: 0.65rem;
+  min-height: 3.5rem;
+  padding: 0.85rem 1.5rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.home-action .icon {
+  color: var(--home-accent);
+}
+
+.store-button {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, auto);
+  column-gap: 0.7rem;
+  padding: 0.85rem 2rem 0.8rem 1.6rem;
+}
+
+.home-action:hover,
 .store-button:hover {
   background: #30352b;
 }
@@ -213,7 +221,8 @@
 }
 
 /* First screen */
-.home-hero {
+.home-hero,
+.guide-hero {
   background: var(--home-accent);
   color: var(--home-accent-ink);
 }
@@ -248,6 +257,20 @@
   font-weight: 700;
 }
 
+.home-nav > a:not(.home-wordmark) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.home-nav a:not(.home-wordmark):hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
 .home-nav .lang-switch > ul {
   min-width: min(11.5rem, 100vw - 2 * var(--home-gutter));
 }
@@ -271,7 +294,11 @@
 }
 
 .home-hero__badge {
-  padding: 0.3rem 0.85rem !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.3rem 0.85rem;
   border-radius: 99rem;
   background: var(--home-accent-ink);
   color: #fff;
@@ -279,13 +306,14 @@
   font-weight: 700;
 }
 
-.home-hero h1 {
+:where(.home-hero) h1 {
   margin-top: 0.85rem;
   font-size: clamp(2.5rem, 13vw, 4.4rem);
   line-height: 1.14;
 }
 
-.home-hero .home-mark {
+.home-hero .home-mark,
+.guide-hero .home-mark {
   text-decoration-color: #fff;
 }
 
@@ -461,6 +489,22 @@
 
 .home-demo__stops :is(a:hover, [data-current]) {
   background: #fff;
+}
+
+/* Missing pages and server errors */
+.error-copy {
+  max-width: 90rem;
+  margin-inline: auto;
+  padding: clamp(2rem, 8vw, 8rem) var(--home-gutter);
+}
+
+.error-copy h1 {
+  font-size: clamp(1.75rem, 1rem + 4.5vw, 4.5rem);
+  line-height: 1.25;
+}
+
+.error-copy p[lang] {
+  margin: 1rem 0 1.5rem;
 }
 
 /* Venue map */
@@ -654,7 +698,8 @@
   border-bottom: 1px solid var(--home-line);
 }
 
-.ready-step .icon {
+.ready-step .icon,
+.privacy-section .icon {
   box-sizing: border-box;
   width: 3rem;
   height: 3rem;
@@ -789,15 +834,15 @@
 /* Use the page's available width in rem so text enlargement also switches
    to the single-column layouts. */
 @container (width < 20rem) {
-  .home-hero h1:not(:lang(ja)) {
+  .home-hero__copy h1:not(:lang(ja)) {
     font-size: calc(1rem + 8vw);
   }
 
-  .home-hero h1:lang(zh) {
+  .home-hero__copy h1:lang(zh) {
     font-feature-settings: "halt";
   }
 
-  .home h2 {
+  :where(.home) h2 {
     font-size: calc(0.9rem + 6vw);
   }
 
@@ -891,7 +936,7 @@
     padding: 2rem 0 4rem var(--home-gutter);
   }
 
-  .home-hero h1 {
+  :where(.home-hero) h1 {
     margin-top: 1.25rem;
     font-size: clamp(3.5rem, 6vw, 5.5rem);
   }

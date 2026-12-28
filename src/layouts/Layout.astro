@@ -1,6 +1,8 @@
 ---
+import { brand } from "../components/pages/brand";
 import { siteName } from "../components/pages/home-metadata";
 import "../index.css";
+import "../home.css";
 
 interface Props {
   /**
@@ -20,8 +22,6 @@ interface Props {
   socialImage?: string;
   /** A schema.org description of the page. */
   structuredData?: object;
-  /** Loads the rounded Japanese face for systems without one. */
-  roundedFont?: boolean;
   title?: string;
 }
 
@@ -33,13 +33,10 @@ const {
   lang = "ja",
   preloadImage,
   socialImage,
-  roundedFont = true,
   structuredData,
   title = "コミナビ",
 } = Astro.props;
 const absolute = (path: string) => new URL(path, Astro.site).href;
-const japaneseFont =
-  "https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap";
 const openGraphLocales: Record<string, string> = {
   ja: "ja_JP",
   en: "en_US",
@@ -54,26 +51,6 @@ const openGraphLocales: Record<string, string> = {
     <meta charset="utf-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/cominavi-app-icon.png" />
-    {
-      // Only Japanese uses the web font (src/index.css). It loads as a print
-      // stylesheet and turns on when it is there, so the text never waits for
-      // a third host on a crowded venue network.
-      lang === "ja" && roundedFont ? (
-        <>
-          <link rel="preconnect" href="https://fonts.googleapis.com" />
-          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-          <link
-            rel="stylesheet"
-            href={japaneseFont}
-            media="print"
-            onload="this.media='all'"
-          />
-          <noscript>
-            <link rel="stylesheet" href={japaneseFont} />
-          </noscript>
-        </>
-      ) : null
-    }
     <meta name="viewport" content="width=device-width" />
     {
       preloadImage ? (
@@ -156,25 +133,18 @@ const openGraphLocales: Record<string, string> = {
   <body>
     <svg class="icon-sprite" aria-hidden="true">
       <defs>
-        <!-- The ComiNavi logo, traced from the iOS app icon (cominavi-app-icon.png). -->
-        <symbol id="brand-cominavi" viewBox="222 256 604 564">
-          <g
+        <symbol id="brand-cominavi" viewBox={brand.viewBox}>
+          <path
             fill="none"
             stroke="currentColor"
             stroke-linecap="butt"
             stroke-linejoin="miter"
             stroke-width="16"
-          >
-            <path d="M232 272H512V573.5H232"></path>
-            <path
-              d="M564.6 456.6 816.2 553M564.6 583.6 816.2 680M564.7 715.7 816.3 812.1"
-            ></path>
-          </g>
+            d={brand.kana}></path>
           <path
             style="fill: var(--brand-navi, currentColor); stroke: none"
             fill-rule="evenodd"
-            d="M231 638h15.2L289 711.7V638h13v94h-15.2L244 658.3V732h-13zM344 638h16l32.5 94h-13.7l-8.5-26H333l-8.4 26H311zm6.8 13.5-13.9 42h29zM386 638h14l25 75.8L450 638h14l-31 94h-16zM469 638h39v11h-13v72h13v11h-39v-11h13v-72h-13z"
-          ></path>
+            d={brand.navi}></path>
         </symbol>
         <symbol id="icon-compass" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="10"></circle>

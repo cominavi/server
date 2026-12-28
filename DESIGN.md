@@ -13,8 +13,8 @@ description:
 
 ComiNavi's public web surfaces extend the native iOS focused-action language.
 Each important moment has one orientation cue, one clear hierarchy, and one
-obvious next action. Large ambient Lucide symbols make the page feel alive and
-spatial without becoming illustrative chrome.
+obvious next action. A green opening section, a bold heading with a white
+underline and the app wordmark identify every page.
 
 The system is calm rather than quiet to the point of anonymity. Scale, overlap,
 and the green accent provide energy; neutral fields and disciplined secondary
@@ -24,9 +24,9 @@ app.
 **Key Characteristics:**
 
 - Strong left alignment and generous breathing room.
-- One oversized low-opacity symbol as the recurring orientation cue.
+- The same header, type scale and action styles across public pages.
 - ComiNavi green used deliberately for action and identity.
-- Rounded system typography with natural Japanese rhythm.
+- System typography with natural Japanese rhythm.
 - A clear primary action rather than clusters of equal-weight links.
 
 ## Colors
@@ -38,24 +38,22 @@ hairline separators organize dense content without framing every region.
 **The One Accent Rule.** Green identifies ComiNavi and actionable state. Do not
 introduce a second decorative hue to manufacture variety.
 
-| Token        | Value     | Use                                     |
-| ------------ | --------- | --------------------------------------- |
-| Accent       | `#A3D21B` | Primary actions, route, active identity |
-| Accent ink   | `#253200` | Text and icons on the accent            |
-| Ink          | `#161815` | Headings and primary text               |
-| Muted        | `#62685F` | Supporting copy and metadata            |
-| Hairline     | `#DFE4DA` | Open-section dividers                   |
-| Soft surface | `#F3F6EF` | Route and collaboration fields          |
-| Error        | `#DC4C59` | Unavailable invitation status only      |
+| Token        | Value     | Use                                  |
+| ------------ | --------- | ------------------------------------ |
+| Accent       | `#A3D21B` | Opening sections and active identity |
+| Accent ink   | `#253200` | Text and icons on the accent         |
+| Ink          | `#161815` | Headings and primary text            |
+| Muted        | `#5A6057` | Supporting copy and metadata         |
+| Hairline     | `#DFE4DA` | Open-section dividers                |
+| Soft surface | `#F3F6EF` | Secondary sections                   |
+| Error        | `#B12832` | Invalid invite code in light mode    |
 
 ## Typography
 
-The invitation and privacy pages set Japanese in a rounded system stack led by
-Hiragino Maru Gothic and Zen Maru Gothic, with Apple system and Japanese sans
-fallbacks. The homepage uses Hiragino Sans at weight 800 for headings, as the
-App Store pictures do, and loads no web font. Headlines are compact, bold, and
-phrase-balanced. Prose uses ordinary Japanese wrapping and comfortable line
-height; metadata remains small but never faint.
+All pages use the local system fonts defined in `src/index.css`. Japanese
+headings use Hiragino Sans at weight 800, as in the App Store pictures.
+Headings break at natural phrases. Body text wraps normally and uses generous
+line height. No page downloads a web font.
 
 **The Spoken Phrase Rule.** Authored display copy may break only at natural
 semantic phrases. Dynamic plan names and prose retain native line wrapping.
@@ -92,10 +90,10 @@ sections generally stay open and rely on spacing rather than boxes.
 ## Components
 
 - **Wordmark:** the app-icon logo (コ, the three ミ strokes, and NAVI) as the
-  `#brand-cominavi` vector symbol in near-black, followed by `ComiNavi` in bold
-  system type. Every page header and footer uses this lockup; never substitute a
-  Lucide symbol or the raster app icon. The favicon is a small-size cut with
-  heavier コ and ミ strokes and no NAVI.
+  `#brand-cominavi` vector symbol in near-black, followed by `コミナビ` in Japanese
+  and `ComiNavi` in the other languages. Use this lockup on every header and
+  footer. The favicon is a small-size cut with heavier コ and ミ strokes
+  and no NAVI.
 - **Homepage fields:** the first screen, the Shared Plans passage, and the last
   action stand on solid accent green with accent ink, as in the App Store
   pictures. The venue map stands on a near-black field in both color schemes.
@@ -114,23 +112,24 @@ sections generally stay open and rely on spacing rather than boxes.
   picture of its first frame, coloured tables, stands under it. It stops outside
   the screen. A sticker and the row under the phones name the feature that it
   shows.
-- **Route thread:** solid green SVG path on invitations, never with a gradient
-  or decorative glow.
-- **Primary action:** green capsule, directional icon, comfortable touch height,
-  and a visible focus ring.
+- **Primary action:** a dark capsule on green or a green capsule on a neutral
+  surface, with a comfortable touch height and a visible focus ring.
 - **Invitation context:** inviter avatar and display name first, followed by the
   Comiket and explicit Japan-time expiration.
 - **Invitation title:** the dynamic plan name is unquoted; the smaller action
   `に参加` follows it on the same line and wraps as one unit, so the title reads
   as one sentence without enlarging the name.
-- **Invitation action state:** valid and unavailable invitations use the same
-  full-page composition. The valid state's decoration is the route alone, and
-  phones drop it so nothing runs behind the text. The unavailable state swaps in
-  the iOS-like red status strip and ambient warning symbol without becoming a
-  generic error card. A link that the server could not check uses the same
-  composition, says that the link may be good, and has "Open in ComiNavi" as its
-  primary action.
-
+- **Invitation states:** show the homepage’s Shared Plan screens with an
+  explicit example label. On phones they follow the invite details and actions.
+  A valid invitation opens in the app. When the server cannot check the link,
+  explain that it may still work and keep the app action first. When the link is
+  unavailable, lead with the homepage and retain the app fallback for a
+  well-formed link. Keep the invitation URL free of fragments and queries.
+- **Privacy:** both language sections use marked titles, operator and date rows,
+  and the same icon and divider treatment as the homepage checklist. Keep
+  `/privacy/#english` as the direct link to the English policy.
+- **Sign-in:** the restricted form shares the vector mark from `brand.ts` and
+  embeds its own styles to keep the page self-contained under its security policy.
 - **Guide:** a page under `/guide/` in one reading column, with the header,
   marked words, readiness steps, and footer of the homepage
   (`src/guide.css`). A guide says only what the app does today, and a badge
@@ -138,8 +137,8 @@ sections generally stay open and rely on spacing rather than boxes.
 - **Readiness steps:** the "before you go" passage of the homepage. An accent
   capsule names the Comiket, the event days stand in hairline rows, and each
   step is an open row of icon, title, and one sentence. The invitation page
-  repeats the same steps as one compact hairline list under its actions; it
-  never becomes a card.
+  uses the same component under its actions. Only a C109 invitation shows
+  the C109 dates and catalog size.
 - **Language switch:** a globe, the current language's own name, and a
   disclosure list of every language under its own name, at the end of the page
   header. The current language carries a check mark.

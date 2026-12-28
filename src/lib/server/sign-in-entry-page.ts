@@ -1,3 +1,4 @@
+import { brand } from "../../components/pages/brand";
 import { issueAppleEntryGrant, validateAppleNonce } from "./apple-entry-grants";
 import {
   issueGoogleEntryGrant,
@@ -129,30 +130,68 @@ export function entryForm(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ComiNavi ${name} sign-in</title>
 <style>
-:root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --line: #d2d2d7; --accent: #0a66d8; --bad: #c4291c; }
-@media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #000; --line: #424245; --accent: #4c9bff; --bad: #ff6b5e; } }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", sans-serif; }
-main { max-width: 420px; margin: 0 auto; padding: 32px 16px; }
-h1 { font-size: 22px; margin: 0 0 12px; }
-p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
-label { display: block; margin: 20px 0 6px; font-weight: 600; }
-input[type=text] { box-sizing: border-box; width: 100%; padding: 12px; font: 18px ui-monospace, SFMono-Regular, monospace; letter-spacing: 0.04em; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); }
-button { width: 100%; margin-top: 16px; padding: 12px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; }
-.error { color: var(--bad); font-weight: 600; }
+:root {
+  color-scheme: light dark;
+  --accent: #a3d21b;
+  --ink: #161815;
+  --muted: #5a6057;
+  --page: #fff;
+  --error: #b12832;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #f1f4ec; --muted: #a9b1a3; --page: #161815; --error: #ff959d; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.6 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+[lang=en] { font-family: ui-rounded, system-ui, sans-serif; }
+[lang=zh-Hans] { font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+header { background: var(--accent); color: #253200; }
+header > div, main { max-width: 36rem; margin-inline: auto; padding: 1.75rem min(5vw, 2rem); }
+header > div { padding-top: 0.85rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; }
+.brand svg { width: 2.5rem; height: 2.34rem; }
+h1 { font-size: clamp(1.75rem, 1rem + 4vw, 3rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.3; word-break: keep-all; margin: 1.5rem 0 0.75rem; }
+h1 span { text-decoration: underline #fff 0.17em; text-decoration-skip-ink: none; text-underline-offset: 0.06em; }
+p { margin: 0 0 0.65rem; color: var(--muted); font-size: 0.9rem; }
+label { display: block; margin: 1.5rem 0 0.5rem; font-weight: 700; }
+input[type=text] { width: 100%; padding: 0.85rem; font: 1rem ui-monospace, monospace; border: 1px solid var(--muted); border-radius: 0.75rem; background: var(--page); color: var(--ink); }
+button { width: 100%; margin-top: 1rem; padding: 0.95rem; font: inherit; font-weight: 700; color: #253200; background: var(--accent); border: 0; border-radius: 99rem; cursor: pointer; }
+button:hover { background: #b6e535; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.error { margin: 0.75rem 0 0; color: var(--error); font-weight: 700; }
 </style>
 </head>
 <body>
+<header>
+  <div>
+    <div class="brand">
+      <svg aria-hidden="true" viewBox="${brand.viewBox}">
+        <path d="${brand.kana}" fill="none" stroke="currentColor" stroke-width="16"/>
+        <path d="${brand.navi}" fill="currentColor" fill-rule="evenodd"/>
+      </svg>
+      コミナビ
+    </div>
+    <h1><span>${name}</span> で<wbr>サインイン</h1>
+    <strong lang="en">Sign in with ${name}</strong>
+  </div>
+</header>
 <main>
-<h1>${name} でサインイン / Sign in with ${name}</h1>
 <p>${name} サインインは招待された方のみ利用できます。招待コードをお持ちの場合は入力してください。登録済みの方は空欄のまま続けてください。</p>
-<p>${name} sign-in is for invited people only. Enter your invite code if you have one; if you are already on the list, leave it empty.</p>
-<p>${name} 登录仅限受邀用户。如有邀请码请输入；已在名单中的用户请留空继续。</p>
-${rejected ? `<p class="error" role="alert">招待コードが無効か、すでに使用されています。/ This invite code is invalid or already used. / 邀请码无效或已被使用。</p>` : ""}
+<p lang="en">${name} sign-in is for invited people only. Enter your invite code if you have one. If you are already on the list, leave it empty.</p>
+<p lang="zh-Hans">${name} 登录仅限受邀用户。如有邀请码请输入。已在名单中的用户请留空继续。</p>
 <form method="post">
 <input type="hidden" name="nonce" value="${nonce}">
-<label for="inviteCode">招待コード / Invite code / 邀请码</label>
-<input type="text" id="inviteCode" name="inviteCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" maxlength="64">
-<button type="submit">続ける / Continue / 继续</button>
+<label for="inviteCode">招待コード / <span lang="en">Invite code</span> / <span lang="zh-Hans">邀请码</span></label>
+<input type="text" id="inviteCode" name="inviteCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" maxlength="64"${rejected ? ' aria-invalid="true" aria-describedby="error"' : ""}>
+${rejected ? `<p id="error" class="error" role="alert">招待コードが無効か、すでに使用されています。<br><span lang="en">This invite code is invalid or already used.</span><br><span lang="zh-Hans">邀请码无效或已被使用。</span></p>` : ""}
+<button type="submit">続ける / <span lang="en">Continue</span> / <span lang="zh-Hans">继续</span></button>
 </form>
 </main>
 </body>

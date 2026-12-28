@@ -3,6 +3,8 @@ import { access, readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import ErrorPage from "../src/components/pages/ErrorPage";
+import InvitePage from "../src/components/pages/InvitePage";
 import HomePage from "../src/components/pages/HomePage";
 import LanguageSwitch from "../src/components/pages/LanguageSwitch";
 import OfflineGuidePage from "../src/components/pages/OfflineGuidePage";
@@ -13,7 +15,11 @@ import {
   homeStructuredData,
 } from "../src/components/pages/home-metadata";
 import { siteCopy } from "../src/components/pages/site-copy";
-import { homePath, siteLocales } from "../src/components/pages/site-locale";
+import {
+  homePath,
+  siteLocales,
+  type SiteLocale,
+} from "../src/components/pages/site-locale";
 import { GET as sitemap } from "../src/pages/sitemap.xml";
 
 const appStoreURL = "https://apps.apple.com/jp/app/id6795657806";
@@ -144,12 +150,29 @@ test("the offline guide names the app unofficial and uses existing pictures", as
 });
 
 test("the privacy body is server-rendered from TSX in Japanese and English", () => {
-  const markup = renderToStaticMarkup(createElement(PrivacyPage));
-  assert.match(markup, /<main class="privacy">/);
-  assert.equal(markup.match(/class="privacy__number"/g)?.length, 5);
-  assert.match(markup, /プライバシー<wbr\/>ポリシー/);
-  assert.match(markup, /<h2>Privacy Policy<\/h2>/);
-  assert.match(markup, /hello@mikunet\.llc/);
+  const markup = renderToStaticMarkup(
+    createElement(PrivacyPage, { testFlightURL }),
+  );
+  assert.match(markup, /<main class="home privacy">/);
+  assert.match(markup, /class="home-nav"/);
+  assert.match(markup, /href="#english"/);
+  assert.match(markup, /id="english"/);
+  assert.match(markup, /<article lang="en">/);
+  assert.equal(markup.match(/class="privacy-section"/g)?.length, 10);
+  assert.match(markup, /プライバシー<\/em><wbr\/>ポリシー/);
+  assert.match(markup, /Privacy<\/em> Policy/);
+  assert.equal(markup.match(/dateTime="2026-12-24"/g)?.length, 2);
+  assert.equal(markup.match(/mailto:hello@mikunet\.llc/g)?.length, 2);
+  assert.match(markup, /class="home-footer"/);
+});
+
+test("each error page offers a way back to the homepage", () => {
+  for (const status of [404, 500] as const) {
+    const markup = renderToStaticMarkup(createElement(ErrorPage, { status }));
+    assert.ok(markup.includes(String(status)));
+    assert.match(markup, /class="home-action" href="\/"/);
+    assert.match(markup, /class="home-footer"/);
+  }
 });
 
 test("Astro pages are thin zero-hydration wrappers around TSX", async () => {
@@ -169,7 +192,10 @@ test("Astro pages are thin zero-hydration wrappers around TSX", async () => {
     localized,
     /<HomePage\s+appStoreURL=\{appStoreURL\}\s+testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\}\s+locale=\{locale\}\s+\/>/,
   );
-  assert.match(privacy, /<PrivacyPage \/>/);
+  assert.match(
+    privacy,
+    /<PrivacyPage testFlightURL=\{env\.COMINAVI_TESTFLIGHT_URL\} \/>/,
+  );
   assert.doesNotMatch(`${home}\n${localized}\n${privacy}`, /client:/);
   // Both homepage wrappers declare every language to search engines.
   assert.match(home, /alternates=\{homeAlternates\(\)\}/);
@@ -231,7 +257,8 @@ test("an invitation that could not be checked is not called unavailable", async 
   // Every link of the right form has the button into the app, in the valid
   // state and in both problem states.
   assert.match(join, /const canOpenInApp = \/\^\[A-Za-z0-9_-\]\{12\}\$\//);
-  assert.equal(join.match(/href=\{fallbackURL\}/g)?.length, 2);
+  assert.match(join, /fallbackURL=\{canOpenInApp \? fallbackURL : null\}/);
+  assert.match(join, /const isUnchecked = !isChecked && canOpenInApp;/);
   for (const copy of Object.values(siteCopy)) {
     const { unavailable, unchecked } = copy.invite;
     assert.notEqual(unchecked.title, unavailable.title);
@@ -240,16 +267,121 @@ test("an invitation that could not be checked is not called unavailable", async 
   }
 });
 
-test("no page waits for the web font", async () => {
+const preview = {
+  planID: "private-plan-id",
+  planName: "Snow & Ice",
+  comiketNo: 109,
+  expiresAt: "2026-12-30T22:00:00.000Z",
+  inviter: {
+    userID: "private-inviter-id",
+    displayName: "Sora <sky>",
+    avatarURL: "/join/abcdefghijkl/avatar",
+  },
+};
+const fallbackURL = "cominavi://join/abcdefghijkl";
+
+function renderInvite(
+  locale: SiteLocale,
+  state: "valid" | "unchecked" | "unavailable" | "malformed" | "past",
+) {
+  return renderToStaticMarkup(
+    createElement(InvitePage, {
+      locale,
+      invitation:
+        state === "valid"
+          ? preview
+          : state === "past"
+            ? { ...preview, comiketNo: 108 }
+            : null,
+      fallbackURL: state === "malformed" ? null : fallbackURL,
+      isUnchecked: state === "unchecked",
+      appStoreURL: homeAppStoreURL(locale, appStoreURL),
+    }),
+  );
+}
+
+test("invitations keep the localized plan, trust context and actions before the sample screens", () => {
+  for (const locale of siteLocales) {
+    const { invite } = siteCopy[locale];
+    const markup = renderInvite(locale, "valid");
+    const title = markup
+      .match(/<h1[^>]*>(.*?)<\/h1>/)?.[1]
+      ?.replace(/<[^>]+>/g, "");
+    assert.equal(
+      title,
+      invite.joinActionPosition === "before"
+        ? `${invite.joinAction} Snow &amp; Ice`
+        : `Snow &amp; Ice ${invite.joinAction}`,
+      locale,
+    );
+    assert.match(markup, /Sora &lt;sky&gt;/);
+    assert.ok(markup.includes(`src="${preview.inviter.avatarURL}"`));
+    assert.ok(markup.includes(invite.eventName(109)));
+    assert.ok(markup.includes(`dateTime="${preview.expiresAt}"`));
+    assert.doesNotMatch(markup, /private-plan-id|private-inviter-id/);
+    assert.ok(
+      markup.indexOf("<time") < markup.indexOf(`href="${fallbackURL}"`),
+    );
+    assert.ok(
+      markup.indexOf(`href="${fallbackURL}"`) < markup.indexOf("<picture>"),
+    );
+    assert.match(markup, /class="invite-privacy"/);
+    assert.ok(markup.includes(invite.example));
+    assert.equal(markup.match(/class="ready-step"/g)?.length, 3);
+    assert.match(markup, /500 ?MB/);
+    assert.doesNotMatch(renderInvite(locale, "past"), /C109|500 ?MB/);
+    assert.doesNotMatch(markup, /\{\{|\}\}|\[\[|\]\]|&lt;&lt;|\|/);
+  }
+  assert.match(renderInvite("ja", "valid"), /2026年12月31日 7:00（日本時間）/);
+});
+
+test("invitation actions preserve the link, distinguish lookup failures and never offer TestFlight", () => {
+  for (const locale of siteLocales) {
+    const { invite } = siteCopy[locale];
+    for (const state of [
+      "valid",
+      "unchecked",
+      "unavailable",
+      "malformed",
+    ] as const) {
+      const markup = renderInvite(locale, state);
+      assert.ok(
+        markup.includes(`href="${homeAppStoreURL(locale, appStoreURL)}"`),
+      );
+      assert.ok(markup.includes(invite.store));
+      assert.doesNotMatch(
+        markup,
+        /TestFlight|testflight\.apple|<a [^>]*href="#|\?lang=/,
+      );
+      assert.equal(
+        markup.includes(`href="${fallbackURL}"`),
+        state !== "malformed",
+      );
+      assert.equal(markup.includes(invite.open), state !== "malformed");
+      const primary =
+        state === "valid" || state === "unchecked"
+          ? fallbackURL
+          : homePath(locale);
+      assert.ok(markup.includes(`class="home-action" href="${primary}"`));
+      if (state !== "valid") {
+        assert.ok(
+          markup.includes(
+            state === "unchecked"
+              ? invite.unchecked.status
+              : invite.unavailable.status,
+          ),
+        );
+        assert.doesNotMatch(markup, /invite-context|ready-step/);
+      }
+    }
+  }
+});
+
+test("public pages use the same stylesheet and local system fonts", async () => {
   const layout = await readFile(
     new URL("../src/layouts/Layout.astro", import.meta.url),
     "utf8",
   );
-  const [scripted] = layout.split("<noscript>");
-  const sheets = scripted.match(/<link\s+rel="stylesheet"[^>]*>/g) ?? [];
-  assert.equal(sheets.length, 1);
-  assert.match(sheets[0] ?? "", /media="print"/);
-  assert.match(sheets[0] ?? "", /onload="this\.media='all'"/);
-  // The other languages do not use it and do not ask for it.
-  assert.match(layout, /lang === "ja" && roundedFont \? \(/);
+  assert.match(layout, /import "\.\.\/home\.css"/);
+  assert.doesNotMatch(layout, /fonts\.googleapis|fonts\.gstatic|roundedFont/);
 });

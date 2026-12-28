@@ -333,20 +333,11 @@ test("join capabilities are crawlable but never cached, referred, or indexed", (
   assert.match(source, /X-Robots-Tag", "noindex, nofollow, noarchive/);
   assert.match(robots, /^User-agent:\s*\*\s*$/m);
   assert.doesNotMatch(robots, /^Disallow:\s*\/join(?:\/|\s*$)/m);
-  assert.match(source, /invitation\.expiresAt/);
-  assert.match(source, /invitation\.inviter\.displayName/);
-  assert.match(source, /invitation\.inviter\.avatarURL/);
-  assert.match(source, /class="invite-title__plan"/);
-  // The small action beside the plan name comes from the copy of the page's
-  // language; Japanese keeps it after the name.
-  assert.equal(
-    source.match(/class="invite-title__action">\s*\{invite\.joinAction\}/g)
-      ?.length,
-    2,
-  );
+  // The plan, inviter, expiry and localized action are checked against the
+  // rendered page for every language in page-authoring.test.ts.
+  assert.match(source, /invitation=\{invitation\}/);
   assert.equal(siteCopy.ja.invite.joinAction, "に参加");
   assert.equal(siteCopy.ja.invite.joinActionPosition, "after");
-  assert.doesNotMatch(source, /「\{invitation\.planName\}」/);
 });
 
 test("join page sends visitors to the App Store", () => {
@@ -361,8 +352,10 @@ test("join page sends visitors to the App Store", () => {
   // asserted in page-authoring.test.ts; this test covers the join page and
   // wrangler.
   assert.match(pageSource, /env\.COMINAVI_APP_STORE_URL/);
-  // Both invitation states offer the App Store, in the page's language.
-  assert.equal(pageSource.match(/<span>\{invite\.store\}<\/span>/g)?.length, 2);
+  assert.match(
+    pageSource,
+    /appStoreURL=\{homeAppStoreURL\(locale, env\.COMINAVI_APP_STORE_URL\)\}/,
+  );
   assert.equal(siteCopy.ja.invite.store, "App Store で入手");
   assert.doesNotMatch(pageSource, /TestFlight/);
   assert.match(homeSource, /env\.COMINAVI_APP_STORE_URL/);

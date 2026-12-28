@@ -448,6 +448,13 @@ test("the entry page asks for an optional code and returns a grant that carries 
   assert.equal(page.headers.get("Cache-Control"), "no-store");
   const html = await page.text();
   assert.match(html, /name="inviteCode"/);
+  assert.match(html, /<form method="post">/);
+  assert.match(html, /<h1><span>Apple<\/span>/);
+  assert.doesNotMatch(html, /<script|<link|<img|<iframe/i);
+  assert.match(
+    page.headers.get("Content-Security-Policy") ?? "",
+    /default-src 'none'/,
+  );
   assert.match(html, new RegExp(`value="${appleNonce}"`));
 
   const badNonce = await handleEntryPageGET(
@@ -472,7 +479,9 @@ test("the entry page asks for an optional code and returns a grant that carries 
     inviteCode: "AAAAA-AAAAA-AAAAA-AAAAA",
   });
   assert.equal(wrong.status, 400);
-  assert.match(await wrong.text(), /role="alert"/);
+  const rejectedForm = await wrong.text();
+  assert.match(rejectedForm, /role="alert"/);
+  assert.match(rejectedForm, /aria-invalid="true" aria-describedby="error"/);
   assert.equal(count(database, "google_entry_grants"), 0);
 
   const empty = await post({ nonce: appleNonce, inviteCode: "" });

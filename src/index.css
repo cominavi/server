@@ -1,30 +1,14 @@
 :root {
-  color: #111318;
-  font-family:
-    "Hiragino Maru Gothic ProN",
-    "Hiragino Maru Gothic Pro",
-    "Zen Maru Gothic",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Hiragino Sans",
-    "Yu Gothic UI",
-    "Yu Gothic",
-    system-ui,
-    "Segoe UI",
-    sans-serif;
+  color-scheme: light dark;
+  --font-ja:
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
+    "Noto Sans CJK JP", "Yu Gothic UI", system-ui, sans-serif;
+  font-family: var(--font-ja);
   font-synthesis: none;
   font-kerning: normal;
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  --ink: #111318;
-  --muted: #666c76;
-  --paper: #f4f4f0;
-  --line: #d7d9d5;
-  --accent: #a3d21b;
-  --text-meta: 0.6875rem;
-  --text-label: 0.75rem;
-  --text-secondary: 0.875rem;
 }
 
 /*
@@ -48,19 +32,23 @@
     "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif;
 }
 
-html:lang(en) {
+[lang]:lang(ja) {
+  font-family: var(--font-ja);
+}
+
+[lang]:lang(en) {
   font-family: var(--font-en);
 }
 
-html:lang(zh-Hans) {
+[lang]:lang(zh-Hans) {
   font-family: var(--font-zh-hans);
 }
 
-html:lang(zh-Hant) {
+[lang]:lang(zh-Hant) {
   font-family: var(--font-zh-hant);
 }
 
-html:lang(ko) {
+[lang]:lang(ko) {
   font-family: var(--font-ko);
 }
 
@@ -70,17 +58,12 @@ html:lang(ko) {
   languages loosen it. English and Korean balance their headings, because they
   have no authored phrase breaks.
 */
-html:lang(en) :is(.home, .invite-page) :is(h1, h2, h3, h4) {
+.home :is(h1, h2, h3, h4):is(:lang(en), :lang(ko)) {
   letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
-html:lang(ko) :is(.home, .invite-page) :is(h1, h2, h3, h4) {
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
-html:lang(zh) :is(.home, .invite-page) :is(h1, h2, h3, h4) {
+.home :is(h1, h2, h3, h4):lang(zh) {
   letter-spacing: -0.02em;
 }
 
@@ -104,11 +87,6 @@ body {
   width: 100%;
   min-height: 100%;
   margin: 0;
-}
-
-body {
-  overflow-x: hidden;
-  background: var(--paper);
 }
 
 a {
@@ -143,193 +121,6 @@ a {
   line-break: strict;
   text-wrap: pretty;
   word-break: keep-all;
-}
-
-h1.cjk-phrase,
-h2.cjk-phrase,
-h3.cjk-phrase,
-h4.cjk-phrase {
-  text-wrap: balance;
-}
-
-.home {
-  min-height: 100%;
-}
-
-.wordmark {
-  letter-spacing: 0.14em;
-}
-
-.privacy {
-  min-height: 100svh;
-  background: var(--paper);
-}
-
-.privacy__nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: min(100%, 84rem);
-  margin: 0 auto;
-  padding: 1.5rem min(5vw, 5rem);
-  font-size: var(--text-label);
-  font-weight: 750;
-  letter-spacing: 0.08em;
-}
-
-.privacy__nav a {
-  text-underline-offset: 0.28em;
-}
-
-.privacy__nav a:hover {
-  text-decoration: underline;
-}
-
-.privacy__document {
-  width: min(100%, 72rem);
-  margin: 0 auto;
-  padding: clamp(3rem, 9vw, 7rem) min(5vw, 5rem) 5rem;
-}
-
-.privacy__hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 0.65fr);
-  gap: 1rem clamp(3rem, 8vw, 8rem);
-  align-items: end;
-  padding-bottom: clamp(3.5rem, 8vw, 6.5rem);
-}
-
-.privacy__eyebrow {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-meta);
-  font-weight: 750;
-  letter-spacing: 0.16em;
-}
-
-.privacy__hero h1,
-.privacy__english h2 {
-  margin: 0;
-  font-size: clamp(2.35rem, 6vw, 4.8rem);
-  letter-spacing: -0.03em;
-  line-height: 1.12;
-}
-
-.privacy__hero > p:not(.privacy__eyebrow) {
-  max-width: 29ic;
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.85;
-  text-wrap: pretty;
-}
-
-.privacy__hero dl {
-  display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  gap: 0.75rem 2rem;
-  margin: 2rem 0 0;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--line);
-}
-
-.privacy__hero dl div {
-  display: flex;
-  gap: 0.75rem;
-}
-
-.privacy__hero dt {
-  color: var(--muted);
-}
-
-.privacy__hero dd {
-  margin: 0;
-  font-weight: 650;
-}
-
-.privacy__sections {
-  border-top: 1px solid var(--ink);
-}
-
-.privacy__sections > section {
-  display: grid;
-  grid-template-columns: 4rem minmax(0, 1fr);
-  gap: clamp(1rem, 3vw, 2.5rem);
-  padding: clamp(2rem, 5vw, 3.75rem) 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.privacy__number {
-  margin: 0;
-  color: #747a83;
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  font-size: var(--text-label);
-}
-
-.privacy__sections h2,
-.privacy__english h3 {
-  margin: 0 0 1rem;
-  font-size: clamp(1.25rem, 2.4vw, 1.7rem);
-  line-height: 1.4;
-}
-
-.privacy__sections section p:not(.privacy__number),
-.privacy__english section p {
-  max-width: 48rem;
-  margin: 0.8rem 0 0;
-  color: var(--muted);
-  line-height: 1.9;
-  text-wrap: pretty;
-}
-
-.privacy__sections a,
-.privacy__english a {
-  color: #587900;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 0.22em;
-}
-
-.privacy__english {
-  margin-top: clamp(5rem, 12vw, 9rem);
-  padding-top: clamp(3rem, 7vw, 5rem);
-  border-top: 3px solid var(--accent);
-}
-
-.privacy__english header {
-  margin-bottom: 3rem;
-}
-
-.privacy__english header > p:last-child {
-  color: var(--muted);
-}
-
-.privacy__english section {
-  padding: 2rem 0;
-  border-top: 1px solid var(--line);
-}
-
-@media (max-width: 700px) {
-  .privacy__hero {
-    display: block;
-  }
-
-  .privacy__eyebrow {
-    margin-bottom: 1.25rem;
-  }
-
-  .privacy__hero > p:not(.privacy__eyebrow) {
-    margin-top: 1.5rem;
-  }
-
-  .privacy__hero dl {
-    margin-top: 2rem;
-  }
-
-  .privacy__sections > section {
-    grid-template-columns: 2.5rem minmax(0, 1fr);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -445,27 +236,4 @@ h4.cjk-phrase {
 .lang-switch li > button:focus-visible {
   outline: 3px solid #749900;
   outline-offset: 2px;
-}
-
-/* A language's name is always set in that language's own face. */
-.lang-switch :lang(ja) {
-  font-family:
-    "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Hiragino Sans",
-    "Yu Gothic UI", system-ui, sans-serif;
-}
-
-.lang-switch :lang(en) {
-  font-family: var(--font-en);
-}
-
-.lang-switch :lang(zh-Hans) {
-  font-family: var(--font-zh-hans);
-}
-
-.lang-switch :lang(zh-Hant) {
-  font-family: var(--font-zh-hant);
-}
-
-.lang-switch :lang(ko) {
-  font-family: var(--font-ko);
 }

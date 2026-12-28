@@ -7,7 +7,6 @@ import {
 } from "../components/pages/home-metadata";
 import { siteCopy } from "../components/pages/site-copy";
 import { homeAlternates } from "../components/pages/site-locale";
-import "../home.css";
 import Layout from "../layouts/Layout.astro";
 
 const { home } = siteCopy.ja;
@@ -19,7 +18,6 @@ const { home } = siteCopy.ja;
   canonicalPath="/"
   description={home.documentDescription}
   preloadImage="/media/home/poster-590.avif"
-  roundedFont={false}
   socialImage={homeSocialImage("ja")}
   structuredData={homeStructuredData("ja", env.COMINAVI_APP_STORE_URL)}
   title={home.documentTitle}

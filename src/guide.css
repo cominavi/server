@@ -1,9 +1,4 @@
 /* A guide: the parts of the homepage in one reading column. */
-.guide-hero {
-  background: var(--home-accent);
-  color: var(--home-accent-ink);
-}
-
 .guide-hero__copy,
 .guide-section {
   max-width: 48rem;
@@ -22,10 +17,6 @@
 
 .guide-hero .home-hero__badge {
   width: fit-content;
-}
-
-.guide-hero .home-mark {
-  text-decoration-color: #fff;
 }
 
 .guide h2 {
