@@ -757,10 +757,11 @@ async function loadSharedPlanPushEvents(
     .where(inDeliveries(ids))
     .orderBy(asc(sharedPlanNotificationDeliveries.id));
   return rows.map(({ payloadJSON, ...row }) => {
-    const { payload } = JSON.parse(payloadJSON) as {
+    const { payload, reactivated } = JSON.parse(payloadJSON) as {
       payload?: Record<string, unknown>;
+      reactivated?: boolean;
     };
-    return { ...row, payload: payload ?? {} };
+    return { ...row, payload: payload ?? {}, reactivated };
   });
 }
 

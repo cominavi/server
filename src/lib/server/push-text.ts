@@ -42,6 +42,7 @@ const english = {
   circleAndPurchaseAdded: "{actor} added a circle and a purchase",
   purchaseAdded: "{actor} added a purchase",
   purchaseAddedItem: "{actor} added “{item}”",
+  purchaseUpdatedItem: "{actor} updated “{item}”",
   purchaseRemoved: "{actor} removed a purchase",
   purchaseRemovedItem: "{actor} removed “{item}”",
   purchaseRemovedYours: "{actor} removed your “{item}”",
@@ -99,6 +100,7 @@ const texts: Record<PushLocale, Record<PushTextKey, string>> = {
     circleAndPurchaseAdded: "{actor}がサークルと購入物を追加しました",
     purchaseAdded: "{actor}が購入物を追加しました",
     purchaseAddedItem: "{actor}が「{item}」を追加しました",
+    purchaseUpdatedItem: "{actor}が「{item}」を更新しました",
     purchaseRemoved: "{actor}が購入物を削除しました",
     purchaseRemovedItem: "{actor}が「{item}」を削除しました",
     purchaseRemovedYours: "{actor}があなたの「{item}」を削除しました",
@@ -149,6 +151,7 @@ const texts: Record<PushLocale, Record<PushTextKey, string>> = {
     circleAndPurchaseAdded: "{actor} 님이 서클과 구매 항목을 추가했습니다",
     purchaseAdded: "{actor} 님이 구매 항목을 추가했습니다",
     purchaseAddedItem: "{actor} 님이 ‘{item}’\u2060을\u2060(를) 추가했습니다",
+    purchaseUpdatedItem: "{actor} 님이 ‘{item}’\u2060을\u2060(를) 수정했습니다",
     purchaseRemoved: "{actor} 님이 구매 항목을 삭제했습니다",
     purchaseRemovedItem: "{actor} 님이 ‘{item}’\u2060을\u2060(를) 삭제했습니다",
     purchaseRemovedYours:
@@ -201,6 +204,7 @@ const texts: Record<PushLocale, Record<PushTextKey, string>> = {
     circleAndPurchaseAdded: "{actor} 添加了社团和购买项目",
     purchaseAdded: "{actor} 添加了一个购买项目",
     purchaseAddedItem: "{actor} 添加了“{item}”",
+    purchaseUpdatedItem: "{actor} 更新了“{item}”",
     purchaseRemoved: "{actor} 移除了一个购买项目",
     purchaseRemovedItem: "{actor} 移除了“{item}”",
     purchaseRemovedYours: "{actor} 移除了你的“{item}”",
@@ -251,6 +255,7 @@ const texts: Record<PushLocale, Record<PushTextKey, string>> = {
     circleAndPurchaseAdded: "{actor} 新增了社團和購買項目",
     purchaseAdded: "{actor} 新增了一個購買項目",
     purchaseAddedItem: "{actor} 新增了「{item}」",
+    purchaseUpdatedItem: "{actor} 更新了「{item}」",
     purchaseRemoved: "{actor} 移除了一個購買項目",
     purchaseRemovedItem: "{actor} 移除了「{item}」",
     purchaseRemovedYours: "{actor} 移除了你的「{item}」",
@@ -325,6 +330,7 @@ export interface SharedPlanPushEvent {
   actorName: string | null;
   /** The operation's typed payload; empty for a conflict. */
   payload: Record<string, unknown>;
+  reactivated?: boolean;
   itemName: string | null;
   /** Public ID of the member who asked for the item. */
   requesterPublicID: string | null;
@@ -403,6 +409,7 @@ function isCircleAndPurchase(
   );
   return (
     circle?.payload.state === "active" &&
+    !purchase?.reactivated &&
     circle.payload.wcID === purchase?.payload.wcID &&
     circle.actorPublicID === purchase?.actorPublicID
   );
@@ -436,6 +443,11 @@ function sentence(
     case "shared_plan.circle.communication.set.v1":
       return text(locale, "circleStatus", { actor });
     case "shared_plan.need.create.v1":
+      if (event.reactivated && typeof payload.itemName === "string")
+        return text(locale, "purchaseUpdatedItem", {
+          actor,
+          item: clip(payload.itemName, 80),
+        });
       return say("purchaseAdded", "purchaseAddedItem");
     case "shared_plan.need.delete.v1":
       return say(

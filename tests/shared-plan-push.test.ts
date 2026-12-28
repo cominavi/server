@@ -5,8 +5,10 @@ import test from "node:test";
 
 import { processPushQueueMessage } from "../src/lib/server/apns";
 import {
+  coalescePurchaseEdits,
   fanoutSharedPlanOutboxEvent,
   pushWindows,
+  type SharedPlanOutboxEvent,
 } from "../src/lib/server/plan-notifications";
 import {
   enqueuePendingPushDeliveries,
@@ -284,6 +286,65 @@ test("several assignments ring once", async () => {
   );
 });
 
+test("a correction keeps both inbox events and sends one update to the requester", async () => {
+  const plan = setup({ locale: "en" });
+  await plan.seedItem();
+  const revised = operation("need.create", {
+    needID,
+    requesterUserID: me.publicID,
+    wantedQuantity: 1,
+    itemName: "Revised Book",
+    unitPrice: 1_200,
+  });
+  await plan.edit([edits["purchase removed"]!, revised], { at: start });
+  assert.deepEqual(
+    plan.database.rows(`
+      SELECT event.event_type, event.actor_user_id,
+             json_extract(event.payload_json, '$.payload.requesterUserID') AS requester
+      FROM shared_plan_events AS event
+      JOIN shared_plan_event_recipients AS recipient ON recipient.event_id = event.id
+      WHERE recipient.user_id = ${me.id} AND event.created_at = ${start}
+      ORDER BY event.event_type`),
+    [
+      {
+        event_type: revised.type,
+        actor_user_id: ren.id,
+        requester: me.publicID,
+      },
+      {
+        event_type: "shared_plan.need.delete.v1",
+        actor_user_id: ren.id,
+        requester: null,
+      },
+    ],
+  );
+  assert.equal(plan.queued.length, 1);
+  assert.equal(
+    await plan.deliver(0, start + pushWindows.personal.quiet),
+    undefined,
+  );
+  const sent = await plan.deliver(0, start + pushWindows.routine.quiet);
+  assert.equal(sent?.push.aps.alert.body, "Ren updated “Revised Book”");
+  assert.deepEqual(plan.statuses(), ["delivered"]);
+});
+
+test("adding a different purchase in the same frame preserves the removal alert", async () => {
+  const plan = setup({ locale: "en" });
+  await plan.seedItem();
+  const other = operation("need.create", {
+    needID: "33333333-3333-4333-8333-333333333333",
+    requesterUserID: me.publicID,
+    wantedQuantity: 1,
+    itemName: "Book",
+    unitPrice: 500,
+  });
+  await plan.edit([edits["purchase removed"]!, other], { at: start });
+  const removal = await plan.deliver(0, start + pushWindows.personal.quiet);
+  assert.equal(removal?.push.aps.alert.body, "Ren removed your “新刊セット”");
+  const addition = await plan.deliver(1, start + pushWindows.routine.quiet);
+  assert.equal(addition?.push.aps.alert.body, "Ren added “Book”");
+});
+
 test("only the removal of the recipient's own item rings", async () => {
   for (const [requester, level, body] of [
     [me, "active", "Renさんがあなたの「新刊セット」を削除しました"],
@@ -463,36 +524,44 @@ function setup(options: { locale?: string | null } = {}) {
   let sequence = 0;
 
   async function edit(
-    { type, payload }: Edit,
+    changes: Edit | Edit[],
     { at, by = ren }: { at: number; by?: typeof me },
   ): Promise<void> {
-    sequence += 1;
-    const isConflict = type === "shared_plan.conflict.v1";
-    for (const recipient of [me, ren, sora])
-      await fanoutSharedPlanOutboxEvent(
-        database.binding,
-        queue,
-        {
-          eventID: sequence.toString(16).padStart(64, "0"),
-          planID,
-          sourceKind: isConflict ? "conflict" : "operation",
-          sourceID: `source-${sequence}`,
-          actorUserID: by.id,
-          eventType: type,
-          i18nKey: type.replace(/\.v1$/, ""),
-          payloadVersion: 1,
-          payloadJSON: JSON.stringify(
-            isConflict
-              ? { v: 1, planID, path: ["circles", String(wcID), "memo"] }
-              : { v: 1, planID, actorUserID: by.publicID, payload },
-          ),
-          membershipEpoch: 1,
-          planNotificationEpoch: 1,
-          createdAt: at,
-        },
-        { userID: recipient.id, membershipNotificationEpoch: 1 },
-        at * 1_000,
-      );
+    const events: SharedPlanOutboxEvent[] = [];
+    for (const { type, payload } of Array.isArray(changes)
+      ? changes
+      : [changes]) {
+      sequence += 1;
+      const isConflict = type === "shared_plan.conflict.v1";
+      events.push({
+        eventID: sequence.toString(16).padStart(64, "0"),
+        planID,
+        sourceKind: isConflict ? "conflict" : "operation",
+        sourceID: `source-${sequence}`,
+        actorUserID: by.id,
+        eventType: type,
+        i18nKey: type.replace(/\.v1$/, ""),
+        payloadVersion: 1,
+        payloadJSON: JSON.stringify(
+          isConflict
+            ? { v: 1, planID, path: ["circles", String(wcID), "memo"] }
+            : { v: 1, planID, actorUserID: by.publicID, payload },
+        ),
+        membershipEpoch: 1,
+        planNotificationEpoch: 1,
+        createdAt: at,
+      });
+    }
+    coalescePurchaseEdits(events);
+    for (const event of events)
+      for (const recipient of [me, ren, sora])
+        await fanoutSharedPlanOutboxEvent(
+          database.binding,
+          queue,
+          event,
+          { userID: recipient.id, membershipNotificationEpoch: 1 },
+          at * 1_000,
+        );
   }
 
   async function deliver(
