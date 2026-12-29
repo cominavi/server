@@ -191,14 +191,13 @@ export function isCanonicalSyncUUID(value: unknown): value is string {
   return canonicalUUID(value) !== null;
 }
 
-export function hasPlanSessionCapacity(
+export function planSessionAdmission(
   sessions: ReadonlyArray<{ userID: number }>,
   userID: number,
-): boolean {
-  return (
-    sessions.length < 100 &&
-    sessions.filter((session) => session.userID === userID).length < 5
-  );
+): "accept" | "replace" | "reject" {
+  if (sessions.filter((session) => session.userID === userID).length >= 5)
+    return "replace";
+  return sessions.length < 100 ? "accept" : "reject";
 }
 
 function canonicalUUID(value: unknown): string | null {

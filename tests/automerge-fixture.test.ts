@@ -13,7 +13,7 @@ import {
 } from "../src/lib/server/plan-document";
 import {
   classifySyncFrame,
-  hasPlanSessionCapacity,
+  planSessionAdmission,
   parseSyncEnvelope,
   planSyncErrorEnvelope,
 } from "../src/lib/server/sync-protocol";
@@ -599,26 +599,29 @@ test("literal receipt vectors distinguish exact retry, changed bytes, and sequen
 
 test("live session and receipt authority is bounded and purged with its session", () => {
   assert.equal(
-    hasPlanSessionCapacity(
+    planSessionAdmission(
       Array.from({ length: 4 }, () => ({ userID: 1 })),
       1,
     ),
-    true,
+    "accept",
   );
   assert.equal(
-    hasPlanSessionCapacity(
+    planSessionAdmission(
       Array.from({ length: 5 }, () => ({ userID: 1 })),
       1,
     ),
-    false,
+    "replace",
   );
   assert.equal(
-    hasPlanSessionCapacity(
+    planSessionAdmission(
       Array.from({ length: 100 }, (_, index) => ({ userID: index + 1 })),
       101,
     ),
-    false,
+    "reject",
   );
+  const full = Array.from({ length: 100 }, (_, i) => ({ userID: i % 20 }));
+  assert.equal(planSessionAdmission(full, 1), "replace");
+  assert.equal(planSessionAdmission(full, 21), "reject");
   const source = readFileSync("src/lib/server/plan-sync-object.ts", "utf8");
   assert.match(source, /maximumFrameReceiptsPerSession = 2_048/);
   assert.match(
