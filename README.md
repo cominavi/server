@@ -257,7 +257,7 @@ fence with TLA+. Agents: see `.claude/skills/verify-shared-plan-sync/SKILL.md`.
 
 ## Deployment
 
-Pull requests and deployments share `checks.yml`. Four test shards run in
+Pull requests and deployments share `checks.yml`. Eight test shards run in
 parallel with `pnpm build`. Each shard runs its files serially. Cross-repository
 fixture parity is checked when the sibling repositories are available and
 remains part of the `meta` rollout gate.

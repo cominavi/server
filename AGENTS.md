@@ -29,8 +29,8 @@ wrong; other versions produce misleading failures. Then
   `tests/favorites.test.ts`. Several names may be given.
 - Any other `--test-*` flag goes to `node --test` unchanged.
 - `pnpm test` is the same run with Node's full spec reporter. PRs and deployments
-  run four test shards in parallel with `pnpm build` via `checks.yml`. Each shard
-  runs serially. Reproduce one with `pnpm test:ci --test-shard=1/4` or run the
+  run eight test shards in parallel with `pnpm build` via `checks.yml`. Each shard
+  runs serially. Reproduce one with `pnpm test:ci --test-shard=1/8` or run the
   whole suite serially with `pnpm test:ci`.
 - Each test has a 180s timeout, so a hang fails with the test's name.
 
