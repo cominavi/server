@@ -1,5 +1,6 @@
 #!/bin/sh
-# Mirror the telemetry steps in deploy.yml on a manual Wrangler deploy.
+# Mirror the release build and Sentry steps of the deploy job in deploy.yml.
+# Manual deployments leave the checks.yml suite and D1 migrations to the operator.
 set -eu
 export SENTRY_ORG=cominavi SENTRY_PROJECT=cominavi-server
 commit=$(git rev-parse HEAD)

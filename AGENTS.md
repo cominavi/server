@@ -28,8 +28,10 @@ wrong; other versions produce misleading failures. Then
 - `<name>` is a path or a bare file name: `favorites` means
   `tests/favorites.test.ts`. Several names may be given.
 - Any other `--test-*` flag goes to `node --test` unchanged.
-- `pnpm test` is the same run with Node's full spec reporter. CI runs
-  `pnpm test:ci` (serial) before `pnpm build`.
+- `pnpm test` is the same run with Node's full spec reporter. PRs and deployments
+  run four test shards in parallel with `pnpm build` via `checks.yml`. Each shard
+  runs serially. Reproduce one with `pnpm test:ci --test-shard=1/4` or run the
+  whole suite serially with `pnpm test:ci`.
 - Each test has a 180s timeout, so a hang fails with the test's name.
 
 ## Writing tests

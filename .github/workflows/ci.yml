@@ -1,7 +1,5 @@
 name: CI
 
-# Runs the checks of the deploy job on every pull request, so a failing test
-# is found before the merge and not inside the production deploy.
 on:
   pull_request:
 
@@ -13,31 +11,5 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test and build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Test
-        run: pnpm test:ci
-
-      - name: Build
-        run: pnpm build
+  checks:
+    uses: ./.github/workflows/checks.yml
