@@ -24,6 +24,8 @@ export interface SocketAttachment {
    * do not present one, and in attachments serialized before this field.
    */
   presentedGeneration?: number;
+  /** Admitted in place of this member's oldest session. */
+  replacement?: boolean;
 }
 
 export const membershipGenerationHeader = "X-ComiNavi-Membership-Generation";
@@ -192,11 +194,14 @@ export function isCanonicalSyncUUID(value: unknown): value is string {
 }
 
 export function planSessionAdmission(
-  sessions: ReadonlyArray<{ userID: number }>,
+  sessions: ReadonlyArray<Pick<SocketAttachment, "userID" | "replacement">>,
   userID: number,
 ): "accept" | "replace" | "reject" {
-  if (sessions.filter((session) => session.userID === userID).length >= 5)
-    return "replace";
+  const own = sessions.filter((session) => session.userID === userID);
+  // A displaced client retries too. Allow only one live replacement per
+  // member so six healthy clients cannot keep evicting one another.
+  if (own.length >= 5)
+    return own.some((session) => session.replacement) ? "reject" : "replace";
   return sessions.length < 100 ? "accept" : "reject";
 }
 

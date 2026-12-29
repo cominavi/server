@@ -323,6 +323,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         authVersion: authority.authVersion,
         membershipEpoch,
         ...(presentedGeneration === undefined ? {} : { presentedGeneration }),
+        ...(admission === "replace" ? { replacement: true } : {}),
       };
       server.serializeAttachment(attachment);
       this.ctx.acceptWebSocket(server);
@@ -1223,15 +1224,12 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
   }
 
   private activeSessions(planID: string) {
-    const sockets = new Map<string, { socket: WebSocket; userID: number }>();
+    const sockets = new Map<string, SocketAttachment & { socket: WebSocket }>();
     for (const socket of this.ctx.getWebSockets()) {
       const attachment = attachmentFor(socket);
       // getWebSockets may still list peers awaiting a close handshake.
       if (attachment?.planID === planID && socket.readyState === WebSocket.OPEN)
-        sockets.set(attachment.sessionID, {
-          socket,
-          userID: attachment.userID,
-        });
+        sockets.set(attachment.sessionID, { ...attachment, socket });
     }
 
     // Socket enumeration has no age ordering. Use insertion order to
@@ -1244,7 +1242,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
       .toArray();
     return stored.flatMap(({ session_id: sessionID }) => {
       const peer = sockets.get(sessionID);
-      if (peer) return [{ ...peer, sessionID }];
+      if (peer) return [peer];
       this.removeSession(sessionID);
       return [];
     });

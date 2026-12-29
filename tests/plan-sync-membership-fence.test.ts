@@ -100,9 +100,12 @@ test("a reconnect at five sessions replaces only that member's oldest socket", a
   assert.equal(observer.socket.closed, null);
   for (const session of other) assert.equal(session.socket.closed, null);
   assert.deepEqual(plan.sessionCounts(first), [0, 0]);
-  const seventh = await plan.connect(device);
-  assert.equal(other[0]!.socket.closed?.reason, "session_replaced");
-  for (const session of [...other.slice(1), sixth, seventh, observer])
+  // Even a healthy displaced client retries. It must not start an
+  // eviction chain while this replacement is still connected.
+  for (let i = 0; i < 6; i++) {
+    assert.equal(await plan.connectStatus("1"), 409);
+  }
+  for (const session of [...other, sixth, observer])
     assert.equal(session.socket.closed, null);
 
   // A late frame cannot commit on the retired session.
@@ -111,10 +114,17 @@ test("a reconnect at five sessions replaces only that member's oldest socket", a
   assert.equal(plan.serverHasOperation(edit), false);
   // A late close for the old connection cannot affect the new session.
   await plan.disconnect(first);
-  assert.equal(await plan.syncUntilQuiet(device, seventh), null);
+  assert.equal(await plan.syncUntilQuiet(device, sixth), null);
   assert.equal(plan.serverHasOperation(edit), true);
   assert.equal(observer.socket.closed, null);
   assert.ok(observer.socket.sent.some(isSync));
+
+  // Once the replacement goes away, a new reconnect can take over again.
+  await plan.disconnect(sixth);
+  await plan.connect(device);
+  await plan.connect(device);
+  assert.equal(other[0]!.socket.closed?.reason, "session_replaced");
+  assert.equal(observer.socket.closed, null);
 });
 
 test("an open socket cannot carry an edit made while removed across a reinstatement", async () => {

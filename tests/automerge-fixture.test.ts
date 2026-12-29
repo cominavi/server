@@ -622,6 +622,13 @@ test("live session and receipt authority is bounded and purged with its session"
   const full = Array.from({ length: 100 }, (_, i) => ({ userID: i % 20 }));
   assert.equal(planSessionAdmission(full, 1), "replace");
   assert.equal(planSessionAdmission(full, 21), "reject");
+  const guarded = full.map((session, i) => ({
+    ...session,
+    replacement: i === 1,
+  }));
+  assert.equal(planSessionAdmission(guarded, 1), "reject");
+  assert.equal(planSessionAdmission(guarded, 2), "replace");
+  assert.equal(planSessionAdmission(guarded.slice(0, 4), 1), "accept");
   const source = readFileSync("src/lib/server/plan-sync-object.ts", "utf8");
   assert.match(source, /maximumFrameReceiptsPerSession = 2_048/);
   assert.match(
