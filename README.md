@@ -257,19 +257,24 @@ fence with TLA+. Agents: see `.claude/skills/verify-shared-plan-sync/SKILL.md`.
 
 ## Deployment
 
-GitHub Actions deploys production after every push to `main`, with a manual
-`workflow_dispatch` fallback. The workflow installs the locked dependencies,
-runs the test suite serially and the production build, applies pending remote
-D1 migrations, and then deploys the Worker. Cross-repository fixture parity is
-checked when the sibling repositories are available and remains part of the
-`meta` rollout gate. Deployments are serialized so two pushes cannot race the
-same production resources. Both CI and `pnpm deploy` build with the release
-`cominavi-server@<git SHA>`, upload source maps from that build before Wrangler
-runs, and record the production deployment in Sentry after Wrangler succeeds.
+Pull requests and deployments share `checks.yml`. Eight test shards run in
+parallel with `pnpm build`. Each shard runs its files serially. Cross-repository
+fixture parity is checked when the sibling repositories are available and
+remains part of the `meta` rollout gate.
 
-Configure both GitHub Actions repository secrets. The workflow checks for
-missing values before the build. A failed release creation or source map
-upload stops CI before migrations or deployment.
+GitHub Actions deploys production after every push to `main`, with a manual
+`workflow_dispatch` fallback. Deployments run one at a time. The workflow
+checks for both secrets below before starting the shared checks. Once all
+checks pass, the deploy job rebuilds with `PUBLIC_COMINAVI_RELEASE` set to
+`cominavi-server@<git SHA>`, creates the Sentry release and uploads source
+maps from that build. Only then does it apply pending remote D1 migrations
+and deploy the Worker. It finalizes the release and records the production
+deployment in Sentry after Wrangler succeeds.
+
+The local `pnpm deploy` command follows the same build and Sentry steps.
+Run tests and handle migrations separately for manual deployments.
+
+Configure both repository secrets in GitHub Actions.
 
 - `SENTRY_AUTH_TOKEN` must allow release creation, artifact uploads, release
   finalization and deploy recording for `cominavi/cominavi-server`. Keep it
