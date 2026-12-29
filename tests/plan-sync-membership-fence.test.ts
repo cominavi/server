@@ -75,6 +75,58 @@ const editorPublicID = "00000000000000000000000000000002";
 const friendPublicID = "00000000000000000000000000000003";
 const strangerPublicID = "00000000000000000000000000000004";
 
+test("a reconnect at five sessions replaces only that member's oldest socket", async () => {
+  const plan = await planFixture({ retainClosing: true });
+  const observer = await plan.connectObserver();
+  const device = await plan.bootstrapDevice();
+  const first = await plan.connect(device);
+  assert.equal(await plan.syncUntilQuiet(device, first), null);
+  const other: Session[] = [];
+  for (let i = 0; i < 4; i++) other.push(await plan.connect(device));
+  assert.equal(first.socket.closed, null);
+  assert.equal(await plan.connectStatus("bad"), 400);
+  assert.equal(first.socket.closed, null);
+
+  // No close callback arrived for any of the previous connections. The
+  // runtime still lists sockets during the close handshake, in any order.
+  const [sessions, receipts] = plan.sessionCounts(first);
+  assert.equal(sessions, 1);
+  assert.ok(Number(receipts) > 0);
+  const sixth = await plan.connect(device);
+  assert.deepEqual(first.socket.closed, {
+    code: 4000,
+    reason: "session_replaced",
+  });
+  assert.equal(observer.socket.closed, null);
+  for (const session of other) assert.equal(session.socket.closed, null);
+  assert.deepEqual(plan.sessionCounts(first), [0, 0]);
+  // Even a healthy displaced client retries. It must not start an
+  // eviction chain while this replacement is still connected.
+  for (let i = 0; i < 6; i++) {
+    assert.equal(await plan.connectStatus("1"), 409);
+  }
+  for (const session of [...other, sixth, observer])
+    assert.equal(session.socket.closed, null);
+
+  // A late frame cannot commit on the retired session.
+  const edit = device.edit(9001);
+  assert.equal(await plan.deliverNextFrame(device, first), true);
+  assert.equal(plan.serverHasOperation(edit), false);
+  // A late close for the old connection cannot affect the new session.
+  await plan.disconnect(first);
+  assert.equal(await plan.syncUntilQuiet(device, sixth), null);
+  assert.equal(plan.serverHasOperation(edit), true);
+  assert.equal(observer.socket.closed, null);
+  assert.ok(observer.socket.sent.some(isSync));
+
+  // Once the replacement goes away, a new reconnect can take over again.
+  await plan.disconnect(sixth);
+  await plan.connect(device);
+  await plan.connect(device);
+  assert.equal(other[0]!.socket.closed?.reason, "session_replaced");
+  assert.equal(observer.socket.closed, null);
+});
+
 test("an open socket cannot carry an edit made while removed across a reinstatement", async () => {
   const plan = await planFixture();
   const device = await plan.bootstrapDevice();
@@ -1326,6 +1378,10 @@ class FakeSocket {
   private attachment: unknown = null;
   read = 0;
 
+  get readyState(): number {
+    return this.closed ? WebSocket.CLOSING : WebSocket.OPEN;
+  }
+
   failNextAck = false;
   send(message: string): void {
     const parsed = JSON.parse(message) as ServerMessage;
@@ -1449,6 +1505,7 @@ async function twoDevices(options: Parameters<typeof planFixture>[0] = {}) {
 
 async function planFixture(
   options: {
+    retainClosing?: boolean;
     requireGeneration?: boolean;
     events?: Sentry.ErrorEvent[];
     /** The saved document that the object finds in its storage. */
@@ -1540,7 +1597,10 @@ async function planFixture(
       },
       deleteAll: async () => {},
     },
-    getWebSockets: () => accepted.filter((socket) => socket.closed === null),
+    getWebSockets: () =>
+      options.retainClosing
+        ? accepted.toReversed()
+        : accepted.filter((socket) => socket.closed === null),
     acceptWebSocket: (socket: FakeSocket) => accepted.push(socket),
     waitUntil: (promise: Promise<unknown>) =>
       background.push(promise.catch(() => undefined)),
@@ -1790,6 +1850,15 @@ async function planFixture(
           "SELECT SUM(entry_count) AS total FROM operation_ledger_batches_v2",
         )
         .get()?.total;
+    },
+
+    sessionCounts(session: Session) {
+      return ["sync_sessions", "frame_receipts"].map(
+        (table) =>
+          storage
+            .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE session_id = ?`)
+            .get(session.sessionID)?.n,
+      );
     },
 
     async disconnect(session: Session): Promise<void> {

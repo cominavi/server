@@ -4,7 +4,7 @@ import { base64URL, decodeBase64URL, sha256Hex } from "./auth-sessions";
 import {
   classifySyncFrame,
   SyncProtocolError,
-  hasPlanSessionCapacity,
+  planSessionAdmission,
   isCanonicalSyncUUID,
   membershipGenerationHeader,
   parsePresentedMembershipGeneration,
@@ -295,17 +295,16 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         );
       }
 
-      this.cleanupStaleSessions();
-      const activeAttachments = this.ctx
-        .getWebSockets()
-        .map(attachmentFor)
-        .filter(
-          (attachment): attachment is SocketAttachment =>
-            attachment !== null && attachment.planID === authority.planID,
-        );
-      if (!hasPlanSessionCapacity(activeAttachments, authority.userID)) {
+      const active = this.activeSessions(authority.planID);
+      const admission = planSessionAdmission(active, authority.userID);
+      if (admission === "replace") {
+        const oldest = active.find((s) => s.userID === authority.userID)!;
+        oldest.socket.close(4000, "session_replaced");
+        // Fence late frames even if webSocketClose has not arrived yet.
+        this.removeSession(oldest.sessionID);
+      } else if (admission === "reject") {
         this.diagnostics.report(
-          { stage: "upgrade", sessions: activeAttachments.length },
+          { stage: "upgrade", sessions: active.length },
           { code: "session_limit", retryable: true },
         );
         return Response.json({ error: "session_limit" }, { status: 409 });
@@ -324,6 +323,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         authVersion: authority.authVersion,
         membershipEpoch,
         ...(presentedGeneration === undefined ? {} : { presentedGeneration }),
+        ...(admission === "replace" ? { replacement: true } : {}),
       };
       server.serializeAttachment(attachment);
       this.ctx.acceptWebSocket(server);
@@ -809,17 +809,7 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
   async webSocketClose(socket: WebSocket): Promise<void> {
     await this.runSerialized(async () => {
       const attachment = attachmentFor(socket);
-      if (!attachment) return;
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.sql.exec(
-          "DELETE FROM frame_receipts WHERE session_id = ?",
-          attachment.sessionID,
-        );
-        this.ctx.storage.sql.exec(
-          "DELETE FROM sync_sessions WHERE session_id = ?",
-          attachment.sessionID,
-        );
-      });
+      if (attachment) this.removeSession(attachment.sessionID);
     });
   }
 
@@ -1220,31 +1210,41 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
-  private cleanupStaleSessions(): void {
-    const activeSessionIDs = new Set(
-      this.ctx
-        .getWebSockets()
-        .map(attachmentFor)
-        .filter(
-          (attachment): attachment is SocketAttachment => attachment !== null,
-        )
-        .map((attachment) => attachment.sessionID),
-    );
-    const stored = this.ctx.storage.sql
-      .exec<{ session_id: string }>("SELECT session_id FROM sync_sessions")
-      .toArray();
+  private removeSession(sessionID: string): void {
     this.ctx.storage.transactionSync(() => {
-      for (const session of stored) {
-        if (activeSessionIDs.has(session.session_id)) continue;
-        this.ctx.storage.sql.exec(
-          "DELETE FROM frame_receipts WHERE session_id = ?",
-          session.session_id,
-        );
-        this.ctx.storage.sql.exec(
-          "DELETE FROM sync_sessions WHERE session_id = ?",
-          session.session_id,
-        );
-      }
+      this.ctx.storage.sql.exec(
+        "DELETE FROM frame_receipts WHERE session_id = ?",
+        sessionID,
+      );
+      this.ctx.storage.sql.exec(
+        "DELETE FROM sync_sessions WHERE session_id = ?",
+        sessionID,
+      );
+    });
+  }
+
+  private activeSessions(planID: string) {
+    const sockets = new Map<string, SocketAttachment & { socket: WebSocket }>();
+    for (const socket of this.ctx.getWebSockets()) {
+      const attachment = attachmentFor(socket);
+      // getWebSockets may still list peers awaiting a close handshake.
+      if (attachment?.planID === planID && socket.readyState === WebSocket.OPEN)
+        sockets.set(attachment.sessionID, { ...attachment, socket });
+    }
+
+    // Socket enumeration has no age ordering. Use insertion order to
+    // break ties when several connections arrived in the same second.
+    const stored = this.ctx.storage.sql
+      .exec<{ session_id: string }>(
+        "SELECT session_id FROM sync_sessions WHERE plan_id = ? ORDER BY created_at, rowid",
+        planID,
+      )
+      .toArray();
+    return stored.flatMap(({ session_id: sessionID }) => {
+      const peer = sockets.get(sessionID);
+      if (peer) return [peer];
+      this.removeSession(sessionID);
+      return [];
     });
   }
 
