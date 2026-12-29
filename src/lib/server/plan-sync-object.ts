@@ -91,6 +91,7 @@ interface PreparedNotificationOutbox {
   events: SharedPlanOutboxEvent[];
 }
 
+const replacementWaitMs = 25_000;
 const maximumSyncPayloadBytes = 1024 * 1024;
 const maximumSavedDocumentBytes = 1_500_000;
 const maximumFrameReceiptsPerSession = 2_048;
@@ -297,8 +298,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
 
       const active = this.activeSessions(authority.planID);
       const admission = planSessionAdmission(active, authority.userID);
+      let replacedSessionID: string | undefined;
       if (admission === "replace") {
         const oldest = active.find((s) => s.userID === authority.userID)!;
+        replacedSessionID = oldest.sessionID;
         oldest.socket.close(4000, "session_replaced");
         // Fence late frames even if webSocketClose has not arrived yet.
         this.removeSession(oldest.sessionID);
@@ -323,10 +326,19 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         authVersion: authority.authVersion,
         membershipEpoch,
         ...(presentedGeneration === undefined ? {} : { presentedGeneration }),
-        ...(admission === "replace" ? { replacement: true } : {}),
+        ...(replacedSessionID
+          ? {
+              replacement: true,
+              replacementRetryAt: Date.now() + replacementWaitMs,
+            }
+          : {}),
       };
       server.serializeAttachment(attachment);
-      this.ctx.acceptWebSocket(server);
+      // A late close can only refer to the socket that replaced it.
+      this.ctx.acceptWebSocket(
+        server,
+        replacedSessionID ? [replacedSessionID] : [],
+      );
       const syncState = Automerge.encodeSyncState(Automerge.initSyncState());
       this.ctx.storage.sql.exec(
         `INSERT INTO sync_sessions (
@@ -806,10 +818,32 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
-  async webSocketClose(socket: WebSocket): Promise<void> {
+  async webSocketClose(
+    socket: WebSocket,
+    _code?: number,
+    _reason?: string,
+    wasClean = false,
+  ): Promise<void> {
     await this.runSerialized(async () => {
       const attachment = attachmentFor(socket);
-      if (attachment) this.removeSession(attachment.sessionID);
+      if (!attachment) return;
+      this.removeSession(attachment.sessionID);
+      if (!wasClean) return;
+
+      // A live client answered our close and may reconnect. Stop six live
+      // clients evicting one another. Without a reply the wait expires.
+      for (const peer of this.ctx.getWebSockets(attachment.sessionID)) {
+        if (peer.readyState !== WebSocket.OPEN) continue;
+        const successor = attachmentFor(peer);
+        if (
+          successor?.userID === attachment.userID &&
+          successor.planID === attachment.planID &&
+          typeof successor.replacementRetryAt === "number" &&
+          Date.now() < successor.replacementRetryAt
+        ) {
+          peer.serializeAttachment({ ...successor, replacementRetryAt: null });
+        }
+      }
     });
   }
 

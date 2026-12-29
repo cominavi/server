@@ -622,9 +622,20 @@ test("live session and receipt authority is bounded and purged with its session"
   const full = Array.from({ length: 100 }, (_, i) => ({ userID: i % 20 }));
   assert.equal(planSessionAdmission(full, 1), "replace");
   assert.equal(planSessionAdmission(full, 21), "reject");
-  const guarded = full.map((session, i) => ({
-    ...session,
-    replacement: i === 1,
+  // A replacement admitted by an earlier Worker has no deadline.
+  const legacy = full.map((s, i) => ({ ...s, replacement: i === 1 }));
+  assert.equal(planSessionAdmission(legacy, 1), "replace");
+  const waiting = legacy.map((s) => ({
+    ...s,
+    replacementRetryAt: s.replacement ? 25_000 : undefined,
+  }));
+  assert.equal(planSessionAdmission(waiting, 1, 24_999), "reject");
+  assert.equal(planSessionAdmission(waiting, 1, 25_000), "replace");
+  assert.equal(planSessionAdmission(waiting, 2, 0), "replace");
+  assert.equal(planSessionAdmission(waiting, 21, 25_000), "reject");
+  const guarded = legacy.map((s) => ({
+    ...s,
+    replacementRetryAt: s.replacement ? null : undefined,
   }));
   assert.equal(planSessionAdmission(guarded, 1), "reject");
   assert.equal(planSessionAdmission(guarded, 2), "replace");
