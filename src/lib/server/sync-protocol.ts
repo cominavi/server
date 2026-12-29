@@ -24,8 +24,14 @@ export interface SocketAttachment {
    * do not present one, and in attachments serialized before this field.
    */
   presentedGeneration?: number;
-  /** Admitted in place of this member's oldest session. */
-  replacement?: boolean;
+  // Older Workers store a boolean and treat any truthy value as guarded.
+  replacement?:
+    | boolean
+    | {
+        startedAt: number;
+        sameSlot: boolean;
+        acknowledged?: boolean;
+      };
 }
 
 export const membershipGenerationHeader = "X-ComiNavi-Membership-Generation";
@@ -193,16 +199,28 @@ export function isCanonicalSyncUUID(value: unknown): value is string {
   return canonicalUUID(value) !== null;
 }
 
+export const replacementWaitMs = 25_000;
+const contestedWaitMs = 120_000;
+
+/** Sessions are in creation order. A natural refill starts a fresh window. */
 export function planSessionAdmission(
   sessions: ReadonlyArray<Pick<SocketAttachment, "userID" | "replacement">>,
   userID: number,
-): "accept" | "replace" | "reject" {
+  now = Date.now(),
+): "accept" | "replaceOldest" | "replaceNewest" | "reject" {
   const own = sessions.filter((session) => session.userID === userID);
-  // A displaced client retries too. Allow only one live replacement per
-  // member so six healthy clients cannot keep evicting one another.
-  if (own.length >= 5)
-    return own.some((session) => session.replacement) ? "reject" : "replace";
-  return sessions.length < 100 ? "accept" : "reject";
+  if (own.length < 5) return sessions.length < 100 ? "accept" : "reject";
+
+  // A clean reply proves only that the previous peer was reachable.
+  // Reuse that slot to avoid rotating the other four healthy phones.
+  const last = own.at(-1)?.replacement;
+  if (typeof last === "object") {
+    const wait =
+      last.sameSlot && last.acknowledged ? contestedWaitMs : replacementWaitMs;
+    if (now < last.startedAt + wait) return "reject";
+    if (last.acknowledged) return "replaceNewest";
+  }
+  return "replaceOldest";
 }
 
 function canonicalUUID(value: unknown): string | null {

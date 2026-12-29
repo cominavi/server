@@ -127,6 +127,121 @@ test("a reconnect at five sessions replaces only that member's oldest socket", a
   assert.equal(observer.socket.closed, null);
 });
 
+test("one phone survives twenty silent losses in ten minutes", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const plan = await planFixture({ retainClosing: true });
+  const observer = await plan.connectObserver();
+  const device = await plan.bootstrapDevice();
+  const sessions: Session[] = [];
+  // No close frame or callback reaches the server. Even retired sockets
+  // remain visible in getWebSockets() while the close handshake is pending.
+  for (let loss = 0; loss <= 20; loss++) {
+    if (loss) now += 30_000;
+    const next = await plan.connect(device);
+    sessions.push(next);
+    assert.equal(await plan.syncUntilQuiet(device, next), null);
+    assert.equal(observer.socket.closed, null);
+    assert.equal(
+      sessions.filter((s) => !s.socket.closed).length,
+      Math.min(5, loss + 1),
+    );
+    if (loss >= 5) {
+      const retired = sessions[loss - 5]!;
+      assert.equal(retired.socket.closed?.reason, "session_replaced");
+      assert.deepEqual(plan.sessionCounts(retired), [0, 0]);
+    }
+  }
+  const edit = device.edit(9002);
+  assert.equal(await plan.syncUntilQuiet(device, sessions.at(-1)!), null);
+  assert.equal(plan.serverHasOperation(edit), true);
+  assert.ok(observer.socket.sent.some(isSync));
+});
+
+test("a silent replacement waits at most 25 seconds even after a late close", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const plan = await planFixture({ retainClosing: true });
+  const device = await plan.bootstrapDevice();
+  const first = await plan.connect(device);
+  for (let i = 0; i < 5; i++) await plan.connect(device);
+  now += 24_999;
+  assert.equal(await plan.connectStatus("1"), 409);
+  now += 1;
+  await plan.connect(device);
+  await plan.disconnect(first);
+  now += 25_000;
+  await plan.connect(device);
+});
+
+test("a clean close followed by silent loss still frees the replacement slot", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const plan = await planFixture({ retainClosing: true });
+  const observer = await plan.connectObserver();
+  const a = await plan.bootstrapDevice();
+  const b = await plan.bootstrapDevice();
+  const live = await plan.connect(a);
+  const oldestLost = await plan.connect(b);
+  let replacement = oldestLost;
+  for (let i = 0; i < 4; i++) {
+    now += 30_000;
+    replacement = await plan.connect(b);
+  }
+  // A answers the close. B's new connection then disappears silently.
+  await plan.disconnect(live);
+  now += 25_000;
+  const next = await plan.connect(b);
+  assert.equal(replacement.socket.closed?.reason, "session_replaced");
+  assert.equal(oldestLost.socket.readyState, WebSocket.OPEN);
+  // No reply from B. Resume reclaiming the oldest stale sessions.
+  now += 25_000;
+  const current = await plan.connect(b);
+  assert.equal(oldestLost.socket.closed?.reason, "session_replaced");
+  assert.equal(next.socket.closed, null);
+  assert.equal(await plan.syncUntilQuiet(b, current), null);
+  assert.equal(observer.socket.closed, null);
+});
+
+test("six healthy phones contend for just one slot with bounded replacements", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const plan = await planFixture({ retainClosing: true });
+  const observer = await plan.connectObserver();
+  const phones: Device[] = [];
+  for (let i = 0; i < 6; i++) phones.push(await plan.bootstrapDevice());
+  const active: Session[] = [];
+  for (const phone of phones) active.push(await plan.connect(phone));
+  let current = active.pop()!;
+  const first = active.shift()!;
+  assert.equal(first.socket.closed?.reason, "session_replaced");
+  await plan.disconnect(first);
+  // The first clean reply costs only 25 s. Subsequent clean replies on
+  // this same slot bound turnover to one per two minutes.
+  let displaced = 0;
+  for (const second of [25, 145, 265, 385, 505]) {
+    now += second === 25 ? 24_999 : 119_999;
+    assert.equal(await plan.connectStatus("1"), 409);
+    now += 1;
+    const next = await plan.connect(phones[displaced]!);
+    assert.equal(current.socket.closed?.reason, "session_replaced");
+    await plan.disconnect(current);
+    current = next;
+    displaced = displaced === 0 ? 5 : 0;
+    for (const peer of [...active, observer])
+      assert.equal(peer.socket.closed, null);
+  }
+  now += 95_000;
+  assert.equal(await plan.connectStatus("1"), 409);
+  // A natural vacancy is immediately usable and clears the contention.
+  await plan.disconnect(active.shift()!);
+  await plan.connect(phones[displaced]!);
+  await plan.connect(phones[1]!);
+  assert.equal(active[0]!.socket.closed?.reason, "session_replaced");
+  assert.equal(current.socket.closed, null);
+  assert.equal(observer.socket.closed, null);
+});
+
 test("an open socket cannot carry an edit made while removed across a reinstatement", async () => {
   const plan = await planFixture();
   const device = await plan.bootstrapDevice();
@@ -1373,6 +1488,7 @@ interface ServerMessage {
 }
 
 class FakeSocket {
+  tags: string[] = [];
   readonly sent: ServerMessage[] = [];
   closed: { code: number; reason: string } | null = null;
   private attachment: unknown = null;
@@ -1597,11 +1713,18 @@ async function planFixture(
       },
       deleteAll: async () => {},
     },
-    getWebSockets: () =>
-      options.retainClosing
+    getWebSockets: (tag?: string) => {
+      const all = options.retainClosing
         ? accepted.toReversed()
-        : accepted.filter((socket) => socket.closed === null),
-    acceptWebSocket: (socket: FakeSocket) => accepted.push(socket),
+        : accepted.filter((socket) => socket.closed === null);
+      return tag === undefined
+        ? all
+        : all.filter((socket) => socket.tags.includes(tag));
+    },
+    acceptWebSocket: (socket: FakeSocket, tags: string[] = []) => {
+      socket.tags = tags;
+      accepted.push(socket);
+    },
     waitUntil: (promise: Promise<unknown>) =>
       background.push(promise.catch(() => undefined)),
   };
@@ -1649,7 +1772,12 @@ async function planFixture(
   const object = new SyncObject(ctx as never, env as never) as unknown as {
     fetch(request: Request): Promise<Response>;
     webSocketMessage(socket: FakeSocket, message: string): Promise<void>;
-    webSocketClose(socket: FakeSocket): Promise<void>;
+    webSocketClose(
+      socket: FakeSocket,
+      code: number,
+      reason: string,
+      wasClean: boolean,
+    ): Promise<void>;
     operations: { run<T>(operation: () => Promise<T>): Promise<T> };
   };
   if (options.stored)
@@ -1863,7 +1991,8 @@ async function planFixture(
 
     async disconnect(session: Session): Promise<void> {
       session.socket.close(1000, "client_closed");
-      await object.webSocketClose(session.socket);
+      const { code, reason } = session.socket.closed!;
+      await object.webSocketClose(session.socket, code, reason, true);
     },
 
     async deliverNextFrame(device: Device, session: Session): Promise<boolean> {

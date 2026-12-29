@@ -5,6 +5,7 @@ import {
   classifySyncFrame,
   SyncProtocolError,
   planSessionAdmission,
+  replacementWaitMs,
   isCanonicalSyncUUID,
   membershipGenerationHeader,
   parsePresentedMembershipGeneration,
@@ -297,17 +298,22 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
 
       const active = this.activeSessions(authority.planID);
       const admission = planSessionAdmission(active, authority.userID);
-      if (admission === "replace") {
-        const oldest = active.find((s) => s.userID === authority.userID)!;
-        oldest.socket.close(4000, "session_replaced");
-        // Fence late frames even if webSocketClose has not arrived yet.
-        this.removeSession(oldest.sessionID);
-      } else if (admission === "reject") {
+      if (admission === "reject") {
         this.diagnostics.report(
           { stage: "upgrade", sessions: active.length },
           { code: "session_limit", retryable: true },
         );
         return Response.json({ error: "session_limit" }, { status: 409 });
+      }
+
+      let replacedSessionID: string | undefined;
+      if (admission !== "accept") {
+        const own = active.filter((s) => s.userID === authority.userID);
+        const victim = admission === "replaceNewest" ? own.at(-1)! : own[0]!;
+        replacedSessionID = victim.sessionID;
+        victim.socket.close(4000, "session_replaced");
+        // Fence late frames even if webSocketClose has not arrived yet.
+        this.removeSession(replacedSessionID);
       }
 
       const sessionID = crypto.randomUUID();
@@ -323,10 +329,21 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         authVersion: authority.authVersion,
         membershipEpoch,
         ...(presentedGeneration === undefined ? {} : { presentedGeneration }),
-        ...(admission === "replace" ? { replacement: true } : {}),
+        ...(replacedSessionID
+          ? {
+              replacement: {
+                startedAt: Date.now(),
+                sameSlot: admission === "replaceNewest",
+              },
+            }
+          : {}),
       };
       server.serializeAttachment(attachment);
-      this.ctx.acceptWebSocket(server);
+      // A late close can only refer to the socket that replaced it.
+      this.ctx.acceptWebSocket(
+        server,
+        replacedSessionID ? [replacedSessionID] : [],
+      );
       const syncState = Automerge.encodeSyncState(Automerge.initSyncState());
       this.ctx.storage.sql.exec(
         `INSERT INTO sync_sessions (
@@ -806,10 +823,34 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
-  async webSocketClose(socket: WebSocket): Promise<void> {
+  async webSocketClose(
+    socket: WebSocket,
+    _code?: number,
+    _reason?: string,
+    wasClean = false,
+  ): Promise<void> {
     await this.runSerialized(async () => {
       const attachment = attachmentFor(socket);
-      if (attachment) this.removeSession(attachment.sessionID);
+      if (!attachment) return;
+      this.removeSession(attachment.sessionID);
+      if (!wasClean) return;
+
+      // Only a timely close handshake can affect the tagged successor.
+      for (const peer of this.ctx.getWebSockets(attachment.sessionID)) {
+        if (peer.readyState !== WebSocket.OPEN) continue;
+        const successor = attachmentFor(peer);
+        if (
+          successor?.userID === attachment.userID &&
+          successor.planID === attachment.planID &&
+          typeof successor.replacement === "object" &&
+          Date.now() < successor.replacement.startedAt + replacementWaitMs
+        ) {
+          peer.serializeAttachment({
+            ...successor,
+            replacement: { ...successor.replacement, acknowledged: true },
+          });
+        }
+      }
     });
   }
 
