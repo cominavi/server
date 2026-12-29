@@ -24,14 +24,14 @@ export interface SocketAttachment {
    * do not present one, and in attachments serialized before this field.
    */
   presentedGeneration?: number;
-  /** Kept for earlier Workers that only understand the boolean guard. */
-  replacement?: boolean;
-  /**
-   * Earliest replacement time in Unix milliseconds. A clean reply to the
-   * close protects the successor while it is connected (null). Older
-   * attachments have no deadline and allow a fresh attempt.
-   */
-  replacementRetryAt?: number | null;
+  // Older Workers store a boolean and treat any truthy value as guarded.
+  replacement?:
+    | boolean
+    | {
+        startedAt: number;
+        sameSlot: boolean;
+        acknowledged?: boolean;
+      };
 }
 
 export const membershipGenerationHeader = "X-ComiNavi-Membership-Generation";
@@ -199,23 +199,28 @@ export function isCanonicalSyncUUID(value: unknown): value is string {
   return canonicalUUID(value) !== null;
 }
 
+export const replacementWaitMs = 25_000;
+const contestedWaitMs = 120_000;
+
+/** Sessions are in creation order. A natural refill starts a fresh window. */
 export function planSessionAdmission(
-  sessions: ReadonlyArray<
-    Pick<SocketAttachment, "userID" | "replacementRetryAt">
-  >,
+  sessions: ReadonlyArray<Pick<SocketAttachment, "userID" | "replacement">>,
   userID: number,
   now = Date.now(),
-): "accept" | "replace" | "reject" {
+): "accept" | "replaceOldest" | "replaceNewest" | "reject" {
   const own = sessions.filter((session) => session.userID === userID);
-  if (own.length >= 5) {
-    const guarded = own.some(
-      ({ replacementRetryAt }) =>
-        replacementRetryAt === null ||
-        (replacementRetryAt !== undefined && now < replacementRetryAt),
-    );
-    return guarded ? "reject" : "replace";
+  if (own.length < 5) return sessions.length < 100 ? "accept" : "reject";
+
+  // A clean reply proves only that the previous peer was reachable.
+  // Reuse that slot to avoid rotating the other four healthy phones.
+  const last = own.at(-1)?.replacement;
+  if (typeof last === "object") {
+    const wait =
+      last.sameSlot && last.acknowledged ? contestedWaitMs : replacementWaitMs;
+    if (now < last.startedAt + wait) return "reject";
+    if (last.acknowledged) return "replaceNewest";
   }
-  return sessions.length < 100 ? "accept" : "reject";
+  return "replaceOldest";
 }
 
 function canonicalUUID(value: unknown): string | null {

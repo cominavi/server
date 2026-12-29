@@ -174,29 +174,72 @@ test("a silent replacement waits at most 25 seconds even after a late close", as
   await plan.connect(device);
 });
 
-test("six healthy phones cannot keep displacing each other after a clean close", async (t) => {
+test("a clean close followed by silent loss still frees the replacement slot", async (t) => {
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
   const plan = await planFixture({ retainClosing: true });
   const observer = await plan.connectObserver();
-  const sessions: Session[] = [];
-  for (let i = 0; i < 6; i++) {
-    const device = await plan.bootstrapDevice();
-    const session = await plan.connect(device);
-    assert.equal(await plan.syncUntilQuiet(device, session), null);
-    sessions.push(session);
+  const a = await plan.bootstrapDevice();
+  const b = await plan.bootstrapDevice();
+  const live = await plan.connect(a);
+  const oldestLost = await plan.connect(b);
+  let replacement = oldestLost;
+  for (let i = 0; i < 4; i++) {
+    now += 30_000;
+    replacement = await plan.connect(b);
   }
-  const first = sessions.shift()!;
+  // A answers the close. B's new connection then disappears silently.
+  await plan.disconnect(live);
+  now += 25_000;
+  const next = await plan.connect(b);
+  assert.equal(replacement.socket.closed?.reason, "session_replaced");
+  assert.equal(oldestLost.socket.readyState, WebSocket.OPEN);
+  // No reply from B. Resume reclaiming the oldest stale sessions.
+  now += 25_000;
+  const current = await plan.connect(b);
+  assert.equal(oldestLost.socket.closed?.reason, "session_replaced");
+  assert.equal(next.socket.closed, null);
+  assert.equal(await plan.syncUntilQuiet(b, current), null);
+  assert.equal(observer.socket.closed, null);
+});
+
+test("six healthy phones contend for just one slot with bounded replacements", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const plan = await planFixture({ retainClosing: true });
+  const observer = await plan.connectObserver();
+  const phones: Device[] = [];
+  for (let i = 0; i < 6; i++) phones.push(await plan.bootstrapDevice());
+  const active: Session[] = [];
+  for (const phone of phones) active.push(await plan.connect(phone));
+  let current = active.pop()!;
+  const first = active.shift()!;
   assert.equal(first.socket.closed?.reason, "session_replaced");
   await plan.disconnect(first);
-  for (let second = 0; second < 600; second += 25) {
-    now += 25_000;
+  // The first clean reply costs only 25 s. Subsequent clean replies on
+  // this same slot bound turnover to one per two minutes.
+  let displaced = 0;
+  for (const second of [25, 145, 265, 385, 505]) {
+    now += second === 25 ? 24_999 : 119_999;
     assert.equal(await plan.connectStatus("1"), 409);
+    now += 1;
+    const next = await plan.connect(phones[displaced]!);
+    assert.equal(current.socket.closed?.reason, "session_replaced");
+    await plan.disconnect(current);
+    current = next;
+    displaced = displaced === 0 ? 5 : 0;
+    for (const peer of [...active, observer])
+      assert.equal(peer.socket.closed, null);
   }
-  for (const peer of [...sessions, observer])
-    assert.equal(peer.socket.closed, null);
-  await plan.disconnect(sessions.at(-1)!);
-  await plan.connect(await plan.bootstrapDevice());
+  now += 95_000;
+  assert.equal(await plan.connectStatus("1"), 409);
+  // A natural vacancy is immediately usable and clears the contention.
+  await plan.disconnect(active.shift()!);
+  await plan.connect(phones[displaced]!);
+  await plan.connect(phones[1]!);
+  assert.equal(active[0]!.socket.closed?.reason, "session_replaced");
+  assert.equal(current.socket.closed, null);
+  assert.equal(observer.socket.closed, null);
 });
 
 test("an open socket cannot carry an edit made while removed across a reinstatement", async () => {

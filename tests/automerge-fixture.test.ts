@@ -610,7 +610,7 @@ test("live session and receipt authority is bounded and purged with its session"
       Array.from({ length: 5 }, () => ({ userID: 1 })),
       1,
     ),
-    "replace",
+    "replaceOldest",
   );
   assert.equal(
     planSessionAdmission(
@@ -620,26 +620,27 @@ test("live session and receipt authority is bounded and purged with its session"
     "reject",
   );
   const full = Array.from({ length: 100 }, (_, i) => ({ userID: i % 20 }));
-  assert.equal(planSessionAdmission(full, 1), "replace");
+  assert.equal(planSessionAdmission(full, 1), "replaceOldest");
   assert.equal(planSessionAdmission(full, 21), "reject");
   // A replacement admitted by an earlier Worker has no deadline.
-  const legacy = full.map((s, i) => ({ ...s, replacement: i === 1 }));
-  assert.equal(planSessionAdmission(legacy, 1), "replace");
+  const legacy = full.map((s, i) => ({ ...s, replacement: i === 81 }));
+  assert.equal(planSessionAdmission(legacy, 1), "replaceOldest");
   const waiting = legacy.map((s) => ({
     ...s,
-    replacementRetryAt: s.replacement ? 25_000 : undefined,
+    replacement: s.replacement ? { startedAt: 0, sameSlot: true } : undefined,
   }));
   assert.equal(planSessionAdmission(waiting, 1, 24_999), "reject");
-  assert.equal(planSessionAdmission(waiting, 1, 25_000), "replace");
-  assert.equal(planSessionAdmission(waiting, 2, 0), "replace");
+  assert.equal(planSessionAdmission(waiting, 1, 25_000), "replaceOldest");
+  assert.equal(planSessionAdmission(waiting, 2, 0), "replaceOldest");
   assert.equal(planSessionAdmission(waiting, 21, 25_000), "reject");
-  const guarded = legacy.map((s) => ({
+  const guarded = waiting.map((s) => ({
     ...s,
-    replacementRetryAt: s.replacement ? null : undefined,
+    replacement: s.replacement && { ...s.replacement, acknowledged: true },
   }));
-  assert.equal(planSessionAdmission(guarded, 1), "reject");
-  assert.equal(planSessionAdmission(guarded, 2), "replace");
-  assert.equal(planSessionAdmission(guarded.slice(0, 4), 1), "accept");
+  assert.equal(planSessionAdmission(guarded, 1, 119_999), "reject");
+  assert.equal(planSessionAdmission(guarded, 1, 120_000), "replaceNewest");
+  assert.equal(planSessionAdmission(guarded, 2, 0), "replaceOldest");
+  assert.equal(planSessionAdmission(guarded.slice(20), 1, 0), "accept");
   const source = readFileSync("src/lib/server/plan-sync-object.ts", "utf8");
   assert.match(source, /maximumFrameReceiptsPerSession = 2_048/);
   assert.match(

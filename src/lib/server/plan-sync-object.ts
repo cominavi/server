@@ -5,6 +5,7 @@ import {
   classifySyncFrame,
   SyncProtocolError,
   planSessionAdmission,
+  replacementWaitMs,
   isCanonicalSyncUUID,
   membershipGenerationHeader,
   parsePresentedMembershipGeneration,
@@ -91,7 +92,6 @@ interface PreparedNotificationOutbox {
   events: SharedPlanOutboxEvent[];
 }
 
-const replacementWaitMs = 25_000;
 const maximumSyncPayloadBytes = 1024 * 1024;
 const maximumSavedDocumentBytes = 1_500_000;
 const maximumFrameReceiptsPerSession = 2_048;
@@ -298,19 +298,22 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
 
       const active = this.activeSessions(authority.planID);
       const admission = planSessionAdmission(active, authority.userID);
-      let replacedSessionID: string | undefined;
-      if (admission === "replace") {
-        const oldest = active.find((s) => s.userID === authority.userID)!;
-        replacedSessionID = oldest.sessionID;
-        oldest.socket.close(4000, "session_replaced");
-        // Fence late frames even if webSocketClose has not arrived yet.
-        this.removeSession(oldest.sessionID);
-      } else if (admission === "reject") {
+      if (admission === "reject") {
         this.diagnostics.report(
           { stage: "upgrade", sessions: active.length },
           { code: "session_limit", retryable: true },
         );
         return Response.json({ error: "session_limit" }, { status: 409 });
+      }
+
+      let replacedSessionID: string | undefined;
+      if (admission !== "accept") {
+        const own = active.filter((s) => s.userID === authority.userID);
+        const victim = admission === "replaceNewest" ? own.at(-1)! : own[0]!;
+        replacedSessionID = victim.sessionID;
+        victim.socket.close(4000, "session_replaced");
+        // Fence late frames even if webSocketClose has not arrived yet.
+        this.removeSession(replacedSessionID);
       }
 
       const sessionID = crypto.randomUUID();
@@ -328,8 +331,10 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
         ...(presentedGeneration === undefined ? {} : { presentedGeneration }),
         ...(replacedSessionID
           ? {
-              replacement: true,
-              replacementRetryAt: Date.now() + replacementWaitMs,
+              replacement: {
+                startedAt: Date.now(),
+                sameSlot: admission === "replaceNewest",
+              },
             }
           : {}),
       };
@@ -830,18 +835,20 @@ export class PlanSyncObject extends DurableObject<Cloudflare.Env> {
       this.removeSession(attachment.sessionID);
       if (!wasClean) return;
 
-      // A live client answered our close and may reconnect. Stop six live
-      // clients evicting one another. Without a reply the wait expires.
+      // Only a timely close handshake can affect the tagged successor.
       for (const peer of this.ctx.getWebSockets(attachment.sessionID)) {
         if (peer.readyState !== WebSocket.OPEN) continue;
         const successor = attachmentFor(peer);
         if (
           successor?.userID === attachment.userID &&
           successor.planID === attachment.planID &&
-          typeof successor.replacementRetryAt === "number" &&
-          Date.now() < successor.replacementRetryAt
+          typeof successor.replacement === "object" &&
+          Date.now() < successor.replacement.startedAt + replacementWaitMs
         ) {
-          peer.serializeAttachment({ ...successor, replacementRetryAt: null });
+          peer.serializeAttachment({
+            ...successor,
+            replacement: { ...successor.replacement, acknowledged: true },
+          });
         }
       }
     });
